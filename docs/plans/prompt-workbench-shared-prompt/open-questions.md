@@ -67,30 +67,38 @@ Resolved for current implementation: yes. Data-only `when` conditions are includ
 
 Resolved for current implementation: yes, bounded artifact metadata/content rendering is included and tested. Reads require inline content or explicit resolver services; shared still performs no implicit filesystem reads.
 
-13. Should render manifests be stored anywhere by Prompt Workbench, or only returned in memory initially?
+13. Should malformed external fragment data throw or return diagnostics?
 
-14. What exact fields are included in deterministic hash input?
+Resolved for current implementation: malformed top-level fragments and malformed known-kind fragments return diagnostics. `validatePromptFragment()` and `validatePromptCondition()` are exported for parser/loader boundaries, while `materializePrompt()` includes minimal runtime guards as a safety net.
+
+14. Should byte truncation strictly preserve byte limits even if it splits UTF-8 code points?
+
+Resolved for current implementation: byte truncation preserves UTF-8 boundaries and avoids replacement characters. It may return fewer bytes than the requested limit when the limit falls inside a multibyte sequence.
+
+15. Should render manifests be stored anywhere by Prompt Workbench, or only returned in memory initially?
+
+16. What exact fields are included in deterministic hash input?
 
 Current implementation: output hash is over final rendered text; input/options hashes are stable hashes of explicit context fields. `generatedAt` is not populated by the materializer and must not be included in deterministic hash calculations if added by callers later.
 
 ## Prompt Workbench migration
 
-15. How should external recipe packs be installed or distributed?
+17. How should external recipe packs be installed or distributed?
 
-16. Should the repo contain sample recipe packs that are not loaded as built-in runtime data?
+18. Should the repo contain sample recipe packs that are not loaded as built-in runtime data?
 
-17. During migration, if an external recipe collides with a hardcoded command, should legacy or recipe-backed command win?
+19. During migration, if an external recipe collides with a hardcoded command, should legacy or recipe-backed command win?
 
-18. Should recipe-generated commands reload dynamically when recipe files change, or only on extension reload?
+20. Should recipe-generated commands reload dynamically when recipe files change, or only on extension reload?
 
-19. Should project-local recipe commands appear only for the active cwd?
+21. Should project-local recipe commands appear only for the active cwd?
 
 ## PAM relationship
 
-20. Should PAM ever import shared prompt materializer directly, or only shared prompt types/manifests?
+22. Should PAM ever import shared prompt materializer directly, or only shared prompt types/manifests?
 
-21. Should PAM invocation manifests include shared `PromptRenderManifest` as nested provenance?
+23. Should PAM invocation manifests include shared `PromptRenderManifest` as nested provenance?
 
-22. Should shared represent opaque trusted-code refs, or should that wait until a concrete PAM adapter exists?
+24. Should shared represent opaque trusted-code refs, or should that wait until a concrete PAM adapter exists?
 
-23. Should any part of PAM's current `PromptFragment` DSL be renamed to avoid confusion with shared fragments?
+25. Should any part of PAM's current `PromptFragment` DSL be renamed to avoid confusion with shared fragments?

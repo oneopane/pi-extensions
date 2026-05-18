@@ -133,7 +133,7 @@ Source metadata should stay separate from raw asset content so loaded assets can
 
 ## Data-only prompt fragments
 
-Recommended v1 shared fragment name is still open. To avoid collision with PAM, consider `PromptMaterialFragment` or `SharedPromptFragment` instead of plain `PromptFragment`.
+Current implementation exports `PromptMaterialFragment` as the primary shared data-only fragment name and `PromptFragment` as a compatibility/convenience alias. This avoids confusing the shared data model with PAM's trusted callback-oriented prompt DSL.
 
 Implemented v1 subset:
 
@@ -153,9 +153,21 @@ export type PromptFragment =
 
 Scope decision: keep `firstAvailable`, `dedupe`, `artifact`, and data-only `when` in v1 because they are serializable, deterministic, and covered by tests. Continue to defer all function-valued callbacks from shared v1.
 
+### Fragment validation
+
+Current implementation exports:
+
+```ts
+validatePromptFragment(value, path?)
+```
+
+Validation is intended for external-data boundaries such as recipe parsing/loading. It checks known fragment shapes, child arrays, artifact refs, heading levels, data-only conditions, and cycles. Reused object references that are not recursive cycles are allowed.
+
+The materializer also performs minimal runtime guards for known fragment kinds so malformed data such as `{ kind: "compose" }` produces an `unsupported-fragment` diagnostic instead of throwing a raw JavaScript error.
+
 ## Conditions
 
-If condition fragments ship in v1, conditions should be data-only:
+Condition fragments are included in v1 and must be data-only:
 
 ```ts
 export type PromptCondition =
@@ -167,6 +179,14 @@ export type PromptCondition =
   | { op: "all"; conditions: PromptCondition[] }
   | { op: "any"; conditions: PromptCondition[] };
 ```
+
+Current implementation exports:
+
+```ts
+validatePromptCondition(value, path?)
+```
+
+This validator is used by fragment validation and materializer guards. It detects malformed conditions and recursive condition cycles.
 
 ## Artifact refs
 
@@ -314,6 +334,14 @@ materializePrompt(
 ```
 
 Recipe-aware rendering is provided by `renderRecipeGuidance(recipe, options)` in `recipe-renderer.ts`; `materializePrompt()` remains the lower-level fragment materializer.
+
+Runtime hardening behavior:
+
+- malformed top-level fragments produce `unsupported-fragment` diagnostics;
+- malformed known-kind fragments, such as missing `fragments`, `fragment`, `condition`, or `ref` fields, produce diagnostics instead of raw exceptions;
+- cyclic refs produce `cycle-detected` diagnostics;
+- cyclic data-only conditions produce invalid-fragment diagnostics through condition validation;
+- byte truncation is UTF-8 boundary-safe and should not emit replacement characters from split multibyte sequences.
 
 Determinism rule:
 

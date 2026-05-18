@@ -67,7 +67,7 @@ Acceptance criteria:
 
 ## Phase 2 — Deterministic materializer
 
-Status: initial implementation and hardening complete as of 2026-05-18. Remaining future manifest population for `rootAsset`, `assetRefs`, and `primitiveApplications` belongs to later recipe/asset phases.
+Status: implementation and validation hardening complete as of 2026-05-18. Fragment-only materialization is implemented, known malformed fragment shapes diagnose instead of throwing, UTF-8 truncation is safe, and later recipe rendering now populates recipe/primitive manifest provenance.
 
 Goal: implement minimal deterministic rendering.
 
@@ -96,6 +96,10 @@ Items:
 7. Add tests for missing-ref policies, root budget policies, cycle detection, unsupported runtime fragments, and artifact rendering.
 8. Add coupling test proving `shared/src/prompt` does not import PAM or Prompt Workbench.
 9. Keep the extra data-only fragment kinds implemented in Phase 2 because they are deterministic, serializable, and covered by tests; do not add trusted callback fragments.
+10. Add `validatePromptFragment()` for external-data boundary validation.
+11. Add `validatePromptCondition()` for data-only condition validation and cyclic-condition detection.
+12. Add materializer guards for malformed known-kind fragments, including missing `fragments`, `fragment`, `condition`, and `ref` fields.
+13. Make byte truncation UTF-8 boundary-safe.
 
 Acceptance criteria:
 
@@ -104,6 +108,9 @@ Acceptance criteria:
 - Missing refs diagnose according to policy.
 - No model/UI/runtime imports.
 - Unsupported runtime fragment shapes produce diagnostics instead of throwing where practical.
+- Malformed known-kind fragments produce diagnostics instead of throwing. ✅
+- Fragment and condition validators are exported for loader/parser boundaries. ✅
+- UTF-8 byte truncation avoids replacement characters from split multibyte sequences. ✅
 
 ## Phase 3 — Primitive and recipe model
 

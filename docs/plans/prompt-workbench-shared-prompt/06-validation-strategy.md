@@ -28,6 +28,11 @@ Validate:
 - root budget policies cover `truncate`, `error`, and `omit`;
 - ref cycles produce `cycle-detected` diagnostics;
 - unsupported runtime fragment shapes/kinds produce `unsupported-fragment` diagnostics;
+- malformed known-kind fragments, such as missing `fragments`, `fragment`, `condition`, or `ref`, diagnose instead of throwing;
+- `validatePromptFragment()` rejects malformed known-kind fragments;
+- fragment validation allows reused object references that are not recursive cycles;
+- cyclic data-only conditions diagnose instead of throwing;
+- byte truncation preserves UTF-8 boundaries and avoids replacement characters from split multibyte sequences;
 - artifact metadata/content rendering records refs and truncations;
 - render output hash is stable;
 - diagnostics are included in manifest;
@@ -79,6 +84,26 @@ Validate:
 - primitive validation warnings/errors are surfaced as render diagnostics;
 - recipe fragments materialize with effective options;
 - render manifests include recipe provenance and primitive application hashes.
+
+## Latest shared validation commands
+
+Recent shared prompt validation run after materializer validation hardening:
+
+```bash
+tsc -p packages/shared/tsconfig.json --pretty false
+tsc -p packages/shared/tsconfig.test.json --pretty false
+cd packages/shared && bun test test
+```
+
+Result at the time of this doc update:
+
+```text
+51 pass
+1 skip
+0 fail
+```
+
+The skipped test is the opt-in Pi RPC smoke test.
 
 ## Prompt Workbench tests/smokes
 
