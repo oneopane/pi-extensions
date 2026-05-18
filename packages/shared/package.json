@@ -9,7 +9,8 @@
     "./forms": "./src/forms/index.ts",
     "./toolbox": "./src/toolbox/index.ts",
     "./storage": "./src/storage/index.ts",
-    "./pi": "./src/pi/index.ts"
+    "./pi": "./src/pi/index.ts",
+    "./prompt": "./src/prompt/index.ts"
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "0.74.1",
