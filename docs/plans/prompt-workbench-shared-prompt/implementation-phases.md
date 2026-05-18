@@ -67,6 +67,8 @@ Acceptance criteria:
 
 ## Phase 2 — Deterministic materializer
 
+Status: initial implementation and hardening complete as of 2026-05-18. Remaining future manifest population for `rootAsset`, `assetRefs`, and `primitiveApplications` belongs to later recipe/asset phases.
+
 Goal: implement minimal deterministic rendering.
 
 Items:
@@ -78,7 +80,11 @@ Items:
    - `join`,
    - `section`,
    - `ref`,
-   - `truncate`.
+   - `truncate`,
+   - data-only `when`,
+   - `firstAvailable`,
+   - `dedupe`,
+   - bounded artifact metadata/content rendering.
 3. Add render context and optional resolver services.
 4. Add diagnostics for:
    - missing refs,
@@ -87,6 +93,9 @@ Items:
    - truncation.
 5. Add stable output hashing and manifest creation.
 6. Add tests for deterministic output.
+7. Add tests for missing-ref policies, root budget policies, cycle detection, unsupported runtime fragments, and artifact rendering.
+8. Add coupling test proving `shared/src/prompt` does not import PAM or Prompt Workbench.
+9. Keep the extra data-only fragment kinds implemented in Phase 2 because they are deterministic, serializable, and covered by tests; do not add trusted callback fragments.
 
 Acceptance criteria:
 
@@ -94,8 +103,11 @@ Acceptance criteria:
 - Truncation is recorded in manifest.
 - Missing refs diagnose according to policy.
 - No model/UI/runtime imports.
+- Unsupported runtime fragment shapes produce diagnostics instead of throwing where practical.
 
 ## Phase 3 — Primitive and recipe model
+
+Status: implementation complete as of 2026-05-18. Shared now exports primitive types/registry, recipe types, parsed-object/JSON recipe validation, and tests. YAML file parsing remains intentionally outside shared.
 
 Goal: add typed metadata primitives and recipe schemas.
 
@@ -111,6 +123,10 @@ Items:
 4. Add parsed-object recipe validation.
 5. Validate primitive IDs against registry.
 6. Keep YAML parsing out of shared v1 unless explicitly decided otherwise.
+7. Accept `prompt-workbench.recipe.v1` as a migration alias with a warning and normalize to `prompt.recipe.v1`.
+8. Allow omitted `assetType` by default and normalize to `recipe`; support a strict option to require authored `assetType`.
+9. Keep Prompt Workbench-specific `ImproveOptions` validation out of shared; shared accepts generic JSON defaults.
+10. Add tests for primitive registry, param validation, recipe validation, schema aliasing, command-name normalization, and Prompt Workbench-independent defaults.
 
 Acceptance criteria:
 
@@ -118,6 +134,8 @@ Acceptance criteria:
 - Valid recipe object parses/validates.
 - Missing required fields produce clear errors.
 - Unknown primitive IDs produce clear validation issues.
+- Primitive param shape/type errors are detected shallowly from JSON-schema-ish metadata.
+- Recipe validation does not import or depend on Prompt Workbench.
 
 ## Phase 4 — Recipe rendering
 

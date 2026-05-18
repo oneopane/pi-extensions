@@ -135,7 +135,7 @@ Source metadata should stay separate from raw asset content so loaded assets can
 
 Recommended v1 shared fragment name is still open. To avoid collision with PAM, consider `PromptMaterialFragment` or `SharedPromptFragment` instead of plain `PromptFragment`.
 
-Minimum useful v1 subset:
+Implemented v1 subset:
 
 ```ts
 export type PromptFragment =
@@ -144,19 +144,14 @@ export type PromptFragment =
   | { kind: "section"; title: string; level?: 1 | 2 | 3 | 4 | 5 | 6; fragments: PromptFragment[] }
   | { kind: "compose"; fragments: PromptFragment[]; separator?: string }
   | { kind: "join"; fragments: PromptFragment[]; separator: string }
-  | { kind: "truncate"; maxBytes: number; marker?: string; fragment: PromptFragment };
+  | { kind: "firstAvailable"; fragments: PromptFragment[] }
+  | { kind: "dedupe"; fragments: PromptFragment[] }
+  | { kind: "truncate"; maxBytes: number; marker?: string; fragment: PromptFragment }
+  | { kind: "artifact"; ref: PromptArtifactRef; include?: "metadata" | "content"; maxBytes?: number }
+  | { kind: "when"; condition: PromptCondition; fragment: PromptFragment };
 ```
 
-Potential later additions:
-
-```ts
-| { kind: "firstAvailable"; fragments: PromptFragment[] }
-| { kind: "dedupe"; fragments: PromptFragment[] }
-| { kind: "artifact"; ref: PromptArtifactRef; include?: "metadata" | "content"; maxBytes?: number }
-| { kind: "when"; condition: PromptCondition; fragment: PromptFragment }
-```
-
-Defer function-valued callbacks from shared v1.
+Scope decision: keep `firstAvailable`, `dedupe`, `artifact`, and data-only `when` in v1 because they are serializable, deterministic, and covered by tests. Continue to defer all function-valued callbacks from shared v1.
 
 ## Conditions
 
@@ -304,17 +299,21 @@ export interface PromptRenderManifest {
 
 `generatedAt` is diagnostic metadata and should not be included in deterministic output hashes.
 
+Current implementation note: fragment-only materialization populates `outputSha256`, `outputBytes`, `artifactRefs`, `truncations`, `diagnostics`, and input/options hashes. `rootAsset`, `assetRefs`, and `primitiveApplications` are intentionally left empty/undefined until recipe, asset, and primitive rendering phases provide those inputs.
+
 ## Materializer
 
-Target API:
+Current fragment API:
 
 ```ts
 materializePrompt(
-  fragmentOrRecipe: PromptFragment | PromptRecipe,
+  fragment: PromptFragment,
   context: PromptRenderContext,
   services?: PromptRenderServices,
 ): Promise<PromptRenderResult>
 ```
+
+Later recipe-aware API may accept `PromptRecipe` once recipe rendering exists.
 
 Determinism rule:
 
@@ -367,6 +366,19 @@ Param merge order:
 ```text
 primitive.defaultParams -> recipe params -> user params
 ```
+
+Current implementation exports:
+
+```ts
+listPromptPrimitives()
+getPromptPrimitive(id)
+hasPromptPrimitive(id)
+validatePromptPrimitiveRegistry()
+validatePrimitiveApplication(app)
+mergePrimitiveParams(definition, application)
+```
+
+Primitive param validation is intentionally shallow: params must be JSON objects, closed JSON-schema-ish primitive schemas can warn on unknown params, and simple scalar/enum mismatches produce errors. This is not a full JSON Schema validator.
 
 ## Initial primitive catalog
 
@@ -422,7 +434,24 @@ export interface PromptRecipe extends PromptAssetBase {
 }
 ```
 
-Shared should validate parsed recipe objects. Prompt Workbench should own file discovery and YAML parsing in v1.
+Shared validates parsed recipe objects and JSON recipe strings. Prompt Workbench should own file discovery and YAML parsing in v1.
+
+Current implementation exports:
+
+```ts
+validatePromptRecipe(value)
+normalizePromptRecipe(value)
+parsePromptRecipe(value)
+```
+
+Validation decisions:
+
+- canonical schema version is `prompt.recipe.v1`;
+- `prompt-workbench.recipe.v1` is accepted as a migration alias with a warning and normalized to `prompt.recipe.v1`;
+- omitted `assetType` is allowed by default and normalized to `recipe`;
+- callers can require authored `assetType` via validation options;
+- recipe `defaults` are generic JSON objects, not Prompt Workbench `ImproveOptions`;
+- shared does not parse YAML in v1.
 
 ## Transformer contracts
 

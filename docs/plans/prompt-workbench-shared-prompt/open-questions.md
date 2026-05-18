@@ -7,6 +7,8 @@
    - `PromptMaterialFragment`, or
    - `SharedPromptFragment`?
 
+Current implementation choice: export `PromptMaterialFragment` as the primary name and `PromptFragment` as a compatibility/convenience alias from `@oneopane/shared/prompt`.
+
 2. Should recipe schema version be only:
 
    ```text
@@ -21,6 +23,8 @@
 
    as a migration alias?
 
+Resolved for current implementation: canonical output is `prompt.recipe.v1`; `prompt-workbench.recipe.v1` is accepted as a migration alias with a warning.
+
 ## Shared package scope
 
 3. Should `packages/shared/src/prompt/` avoid all Pi/TUI imports even though other shared subpackages use Pi/TUI?
@@ -33,17 +37,21 @@ Recommendation: types only in shared v1; keep parser behavior in Prompt Workbenc
 
 5. Should shared parse YAML directly?
 
-Recommendation: no for v1. Prompt Workbench parses YAML/JSON files and passes parsed objects to shared validation.
+Resolved for current implementation: no for v1. Shared validates parsed objects and JSON strings; Prompt Workbench will parse YAML/JSON files and pass parsed objects to shared validation.
 
 6. Should shared know Prompt Workbench's `ImproveOptions`?
 
-Recommendation: no. Shared validates generic JSON shape. Prompt Workbench validates product-specific option keys/values.
+Resolved for current implementation: no. Shared validates generic JSON shape. Prompt Workbench validates product-specific option keys/values.
 
 7. Should recipe validation unknown primitive params warn or error by default?
+
+Resolved for current implementation: unknown params warn when a primitive declares a closed JSON-schema-ish params object; invalid param object shape/type errors.
 
 ## Primitive model
 
 8. How many primitive IDs should be implemented in the initial registry?
+
+Resolved for current implementation: the full generic domain-neutral catalog from the plan is present. Domain-specific primitives remain out of core v1.
 
 9. Are primitives useful enough as metadata/guidance, or do they risk becoming named snippets?
 
@@ -53,11 +61,17 @@ Recommendation: no. Shared validates generic JSON shape. Prompt Workbench valida
 
 11. Should condition fragments ship in the first materializer slice?
 
+Resolved for current implementation: yes. Data-only `when` conditions are included and tested. Function-valued conditions remain excluded.
+
 12. Should artifact content rendering ship in v1, or should artifact refs initially render metadata only?
+
+Resolved for current implementation: yes, bounded artifact metadata/content rendering is included and tested. Reads require inline content or explicit resolver services; shared still performs no implicit filesystem reads.
 
 13. Should render manifests be stored anywhere by Prompt Workbench, or only returned in memory initially?
 
 14. What exact fields are included in deterministic hash input?
+
+Current implementation: output hash is over final rendered text; input/options hashes are stable hashes of explicit context fields. `generatedAt` is not populated by the materializer and must not be included in deterministic hash calculations if added by callers later.
 
 ## Prompt Workbench migration
 

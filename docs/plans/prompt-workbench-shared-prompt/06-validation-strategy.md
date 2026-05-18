@@ -23,6 +23,11 @@ Validate:
 - `ref` resolves from render context;
 - missing ref produces diagnostic according to policy;
 - `truncate` byte-truncates and records manifest truncation;
+- missing ref policies cover `warn`, `error`, and `omit`;
+- root budget policies cover `truncate`, `error`, and `omit`;
+- ref cycles produce `cycle-detected` diagnostics;
+- unsupported runtime fragment shapes/kinds produce `unsupported-fragment` diagnostics;
+- artifact metadata/content rendering records refs and truncations;
 - render output hash is stable;
 - diagnostics are included in manifest;
 - no current time/random ID affects deterministic hashes.
@@ -32,9 +37,15 @@ Validate:
 Validate:
 
 - valid parsed recipe object passes;
+- JSON recipe strings parse;
 - missing required fields fail clearly;
-- unsupported schema version fails or aliases intentionally;
-- unknown primitive ID fails or warns according to policy;
+- unsupported schema version fails;
+- legacy `prompt-workbench.recipe.v1` aliases intentionally with warning;
+- omitted `assetType` normalizes by default and can be required by option;
+- unknown primitive ID fails;
+- invalid primitive params shape fails;
+- command names default to `prompt:<recipe.id>` when enabled and omitted;
+- options UI primitive param refs are validated;
 - defaults are accepted as generic JSON in shared;
 - Prompt Workbench-specific option validation remains outside shared.
 
@@ -43,8 +54,12 @@ Validate:
 Validate:
 
 - registry lists non-empty core primitives;
-- duplicate non-repeatable primitive policy is deterministic;
-- disabled primitives are omitted and diagnosed;
+- primitive IDs are unique;
+- known/unknown primitive lookup behaves predictably;
+- primitive application validation catches unknown primitives and invalid param shapes/types;
+- closed JSON-schema-ish primitive schemas warn on unknown params;
+- duplicate non-repeatable primitive policy is deterministic in the later renderer phase;
+- disabled primitives are omitted and diagnosed in the later renderer phase;
 - param merge order is stable:
 
 ```text
@@ -66,7 +81,7 @@ Validate:
 
 ## PAM boundary checks
 
-Before and after adding shared prompt:
+Before and after adding shared prompt, run or rely on the coupling test in `packages/shared/test/prompt-coupling.test.ts`:
 
 ```bash
 rg "@oneopane/persistent-agent-mesh|packages/pam|packages/prompt-workbench" packages/shared/src/prompt
