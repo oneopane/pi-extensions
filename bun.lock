@@ -3,7 +3,42 @@
   "configVersion": 1,
   "workspaces": {
     "": {
+      "name": "@oneopane/pi-extensions",
+    },
+    "packages/improvement-kit": {
+      "name": "@oneopane/improvement-kit",
+      "dependencies": {
+        "@earendil-works/pi-coding-agent": "0.74.1",
+        "@earendil-works/pi-tui": "0.74.1",
+        "@oneopane/shared": "workspace:*",
+        "typebox": "^1.1.24",
+      },
+    },
+    "packages/pam": {
       "name": "@oneopane/persistent-agent-mesh",
+      "bin": {
+        "oneopane-agent-mesh": "./src/cli.ts",
+      },
+      "dependencies": {
+        "@earendil-works/pi-coding-agent": "0.74.1",
+        "@earendil-works/pi-tui": "0.74.1",
+        "@oneopane/shared": "workspace:*",
+        "typebox": "^1.1.24",
+      },
+    },
+    "packages/prompt-workbench": {
+      "name": "@oneopane/prompt-workbench",
+      "version": "0.0.0",
+      "dependencies": {
+        "@earendil-works/pi-ai": "0.74.1",
+        "@earendil-works/pi-coding-agent": "0.74.1",
+        "@earendil-works/pi-tui": "0.74.1",
+        "@oneopane/shared": "workspace:*",
+      },
+    },
+    "packages/shared": {
+      "name": "@oneopane/shared",
+      "version": "0.0.0",
       "dependencies": {
         "@earendil-works/pi-coding-agent": "0.74.1",
         "@earendil-works/pi-tui": "0.74.1",
@@ -101,6 +136,14 @@
     "@mistralai/mistralai": ["@mistralai/mistralai@2.2.1", "", { "dependencies": { "ws": "^8.18.0", "zod": "^3.25.0 || ^4.0.0", "zod-to-json-schema": "^3.25.0" } }, "sha512-uKU8CZmL2RzYKmplsU01hii4p3pe4HqJefpWNRWXm1Tcm0Sm4xXfwSLIy4k7ZCPlbETCGcp69E7hZs+WOJ5itQ=="],
 
     "@nodable/entities": ["@nodable/entities@2.1.0", "", {}, "sha512-nyT7T3nbMyBI/lvr6L5TyWbFJAI9FTgVRakNoBqCD+PmID8DzFrrNdLLtHMwMszOtqZa8PAOV24ZqDnQrhQINA=="],
+
+    "@oneopane/improvement-kit": ["@oneopane/improvement-kit@workspace:packages/improvement-kit"],
+
+    "@oneopane/persistent-agent-mesh": ["@oneopane/persistent-agent-mesh@workspace:packages/pam"],
+
+    "@oneopane/prompt-workbench": ["@oneopane/prompt-workbench@workspace:packages/prompt-workbench"],
+
+    "@oneopane/shared": ["@oneopane/shared@workspace:packages/shared"],
 
     "@protobufjs/aspromise": ["@protobufjs/aspromise@1.1.2", "", {}, "sha512-j+gKExEuLmKwvz3OgROXtrJ2UG2x8Ch2YZUxahh+s1F2HZ+wAceUNLkvy6zKCPVRkU++ZWQrdxsUeQXmcg4uoQ=="],
 
@@ -218,7 +261,7 @@
 
     "long": ["long@5.3.2", "", {}, "sha512-mNAgZ1GmyNhD7AuqnTG3/VQ26o760+ZYBPKjPvugO8+nLbYfX6TVpJPseBvopbdY+qpZ/lKUnmEc1LeZYS3QAA=="],
 
-    "lru-cache": ["lru-cache@11.3.6", "", {}, "sha512-Gf/KoL3C/MlI7Bt0PGI9I+TeTC/I6r/csU58N4BSNc4lppLBeKsOdFYkK+dX0ABDUMJNfCHTyPpzwwO21Awd3A=="],
+    "lru-cache": ["lru-cache@11.4.0", "", {}, "sha512-W+R+kFL4HgVxONq2bhXPi3bGpzGe/yEhVOp233qw9wCRtgncJ15P3bC+e4zZMu4Cq7d+WAJjXGW0uUkifhcatA=="],
 
     "marked": ["marked@15.0.12", "", { "bin": { "marked": "bin/marked.js" } }, "sha512-8dD6FusOQSrpv9Z1rdNMdlSgQOIP880DHqnohobOmYLElGEqAL/JvxvuxZO16r4HtjTlfPRDC1hbvxC9dPN2nA=="],
 

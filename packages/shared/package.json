@@ -4,7 +4,12 @@
   "type": "module",
   "version": "0.0.0",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./improvement": "./src/improvement/index.ts",
+    "./forms": "./src/forms/index.ts",
+    "./toolbox": "./src/toolbox/index.ts",
+    "./storage": "./src/storage/index.ts",
+    "./pi": "./src/pi/index.ts"
   },
   "dependencies": {
     "@earendil-works/pi-coding-agent": "0.74.1",

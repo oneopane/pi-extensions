@@ -2,6 +2,13 @@
   "name": "@oneopane/pi-extensions",
   "private": true,
   "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/oneopane/pi-extensions.git"
+  },
+  "keywords": [
+    "pi-package"
+  ],
   "workspaces": [
     "packages/*"
   ],
@@ -13,6 +20,12 @@
     ]
   },
   "scripts": {
+    "typecheck": "bun run typecheck:improvement-kit && bun run typecheck:pam && bun run typecheck:prompt-workbench && bun run typecheck:shared",
+    "typecheck:shared": "tsc -p packages/shared/tsconfig.json",
+    "typecheck:improvement-kit": "tsc -p packages/improvement-kit/tsconfig.json",
+    "typecheck:pam": "tsc -p packages/pam/tsconfig.json",
+    "typecheck:prompt-workbench": "tsc -p packages/prompt-workbench/tsconfig.json",
+    "test": "bun run test:improvement-kit && bun run test:pam",
     "test:improvement-kit": "cd packages/improvement-kit && bun test test",
     "test:pam": "cd packages/pam && bun test test"
   }

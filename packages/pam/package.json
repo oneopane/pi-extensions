@@ -5,6 +5,14 @@
   "bin": {
     "oneopane-agent-mesh": "./src/cli.ts"
   },
+  "exports": {
+    ".": "./src/sdk/index.ts",
+    "./extension": "./index.ts",
+    "./programs": "./src/programs/index.ts",
+    "./policy": "./src/sdk/policy.ts",
+    "./prompt": "./src/sdk/prompt.ts",
+    "./schema": "./src/sdk/schema.ts"
+  },
   "scripts": {
     "selftest": "bun run src/selftest-main.ts",
     "test": "bun test test",
@@ -12,6 +20,7 @@
     "smoke:real-sdk-events": "bun run src/realSdkEventSmoke.ts"
   },
   "dependencies": {
+    "@oneopane/shared": "workspace:*",
     "@earendil-works/pi-coding-agent": "0.74.1",
     "@earendil-works/pi-tui": "0.74.1",
     "typebox": "^1.1.24"

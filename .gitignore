@@ -3,6 +3,7 @@ node_modules/
 packages/**/node_modules/
 
 # Runtime / temporary outputs
+.ralph/
 .tmp-*/
 packages/**/.tmp-*/
 *.log
