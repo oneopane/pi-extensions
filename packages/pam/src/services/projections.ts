@@ -945,7 +945,7 @@ function projectProgramRunObject(ctx: ServiceContext, index: DurableExecutionInd
     status: run.status,
     severity: severityForStatus(run.status),
     summary: `${nodes.length} node(s), ${checkpoints.length} checkpoint(s), ${observations.length} observation(s)`,
-    provenance: run.parentProgramRunId ? [{ type: "programRun", id: run.parentProgramRunId }] : [],
+    provenance: run.parentProgramRunId ? [{ type: "programRun", id: run.parentProgramRunId } as PamObjectRef] : [],
     relations,
     timeline: durableTimeline(index, ref),
     actions: [],

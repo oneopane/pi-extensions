@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { appendLineSection, appendSection, createSectionBuilder, fromAppender, renderSections, section } from "../src/ui/toolBox/sections";
+import { appendLineSection, appendSection, createSectionBuilder, fromAppender, renderSections, section } from "@oneopane/shared/toolbox";
 
 describe("toolBox sections", () => {
   test("empty sections are skipped", () => {

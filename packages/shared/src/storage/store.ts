@@ -1,4 +1,4 @@
-import type { StoreEvent, StoreState } from "../types";
+import type { StoreEvent, StoreState } from "../improvement/types";
 import { createStoreEvent } from "./events";
 import { JsonImprovementKitBackend } from "./jsonBackend";
 import { resolveStoreDir } from "./paths";

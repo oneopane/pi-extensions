@@ -2,7 +2,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { access, readFile, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { ackMessageService, auditGatesService, auditRunService, auditSessionService, buildThinkMessage, dispatchService, improveService, interruptAgentService, linkArtifactService, protocolService, queueListService, readArtifactExcerptService, readMessageService, reportOperationsService, resumeAgentService, resumePamRefService, serviceContext, sessionFindService, showRunService, tailEventsService, validateSchemaService, reloadTypedRegistryService, listTypedRegistryAgentsService, showTypedRegistryAgentService, listTypedRegistryPromptsService, showTypedRegistryPromptService, listTypedRegistryPoliciesService, showTypedRegistryPolicyService, approveTypedAgentRevisionService, listProgramsService, showProgramService, reloadProgramRegistryService } from "./services";
-import { getImprovementKit } from "../../improvement-kit/src/sdk";
+import { getImprovementKit } from "@oneopane/shared/improvement";
 import { parsePamObjectRef } from "./core/objects";
 import { auditUsage, commandParts, getSessionPath, logDir, nonFlags, notify, pamUsage, refreshPamUi, sendCustom, serviceContextForPi, setStatus, snapshotLines, store, telemetry, usageImprove, usageProtocol, usageSessionFind, value, withPamToolServiceContext } from "./registerSupport";
 import { openPamObjectInspector } from "./ui/inspectView";

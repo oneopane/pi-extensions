@@ -1,7 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import type { ImprovementKitApi } from "../../../improvement-kit/src/sdk";
-import { getImprovementKit } from "../../../improvement-kit/src/sdk";
-import { createImprovementKitRuntime } from "../../../improvement-kit/src/runtime";
+import type { ImprovementKitApi } from "@oneopane/shared/improvement";
+import { getImprovementKit } from "@oneopane/shared/improvement";
+import { createImprovementKitRuntime } from "@oneopane/shared/improvement";
 
 export function registerPamImprovementKitDomain(pi: ExtensionAPI): ImprovementKitApi {
   const kit = getImprovementKit(pi);

@@ -1,7 +1,8 @@
-import { getMarkdownTheme } from "@earendil-works/pi-coding-agent";
+import * as PiCodingAgent from "@earendil-works/pi-coding-agent";
 import { Key, Markdown, matchesKey, truncateToWidth, visibleWidth, type Component, type MarkdownTheme } from "@earendil-works/pi-tui";
 import { readFile } from "node:fs/promises";
 
+const getMarkdownTheme = ((PiCodingAgent as any).getMarkdownTheme ?? (() => ({}))) as () => MarkdownTheme;
 const MANUAL_URL = new URL("../../docs/pam-user-manual.md", import.meta.url);
 const BODY_LINES = 28;
 

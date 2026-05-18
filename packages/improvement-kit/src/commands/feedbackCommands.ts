@@ -1,8 +1,8 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import type { ImprovementKitApi } from "../api";
-import { importPamFeedback } from "../storage/importPam";
-import { buildThinkMessage } from "../feedback/think";
-import type { FeedbackKind, FeedbackSeverity } from "../types";
+import type { ImprovementKitApi } from "@oneopane/shared/improvement";
+import { importPamFeedback } from "@oneopane/shared/storage";
+import { buildThinkMessage } from "@oneopane/shared/improvement";
+import type { FeedbackKind, FeedbackSeverity } from "@oneopane/shared/improvement";
 import { feedbackCommandCompletions } from "./completions";
 import { commandParts, hasFlag, nonFlags, numberValue, parseTargetRef, splitCsv, value } from "./args";
 import { handleProposalCommand } from "./proposalCommands";

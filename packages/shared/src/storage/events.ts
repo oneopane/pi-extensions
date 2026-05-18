@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import type { StoreEvent } from "../types";
+import type { StoreEvent } from "../improvement/types";
 import { id, nowIso } from "./ids";
 
 export function createStoreEvent<TPayload>(type: string, payload: TPayload, options: Partial<Pick<StoreEvent<TPayload>, "id" | "timestamp">> = {}): StoreEvent<TPayload> {

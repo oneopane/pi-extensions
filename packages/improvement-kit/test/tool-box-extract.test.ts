@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { asRecord, collectFields, findArray, findObject, findScalar, firstContentText } from "../src/ui/toolBox/extract";
+import { asRecord, collectFields, findArray, findObject, findScalar, firstContentText } from "@oneopane/shared/toolbox";
 
 describe("toolBox extract", () => {
   test("asRecord and firstContentText handle common result shapes", () => {

@@ -1,8 +1,8 @@
 import { DEFAULT_DOMAIN_ID } from "../constants";
 import type { FeedbackFilter, FeedbackRecord, ImprovementCandidateInput, RecordFeedbackInput, StoreState } from "../types";
 import type { DomainRegistry } from "../domains/registry";
-import type { ImprovementKitStore } from "../storage/store";
-import { nowIso } from "../storage/ids";
+import type { ImprovementKitStore } from "../../storage/store";
+import { nowIso } from "../../storage/ids";
 import { buildFeedbackRecord } from "./records";
 
 export interface FeedbackServiceOptions {

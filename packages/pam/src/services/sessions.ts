@@ -1,7 +1,7 @@
 import { appendFile, mkdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parsePiSession } from "../sessionParser";
-import type { SessionSearchParams } from "../../../improvement-kit/src/evidence/sessionSearch";
+import type { SessionSearchParams } from "@oneopane/shared/improvement";
 import type { ServiceContext } from "./context";
 import { createPamImprovementKitForServices } from "../integrations/improvementKit";
 

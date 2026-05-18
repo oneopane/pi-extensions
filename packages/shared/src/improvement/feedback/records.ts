@@ -1,6 +1,6 @@
 import { DEFAULT_DOMAIN_ID } from "../constants";
 import type { FeedbackDomain, FeedbackKind, FeedbackRecord, FeedbackSeverity, RecordFeedbackInput } from "../types";
-import { id, nowIso } from "../storage/ids";
+import { id, nowIso } from "../../storage/ids";
 import { normalizeEvidenceRefs } from "../evidence/evidenceRefs";
 
 export function buildFeedbackRecord(input: RecordFeedbackInput, domain: FeedbackDomain): FeedbackRecord {

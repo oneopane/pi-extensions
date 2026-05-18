@@ -1,4 +1,4 @@
-import type { ImprovementCandidate, ImprovementProposal } from "../types";
+import type { ImprovementCandidate, ImprovementProposal } from "@oneopane/shared/improvement";
 
 export function candidateLine(candidate: ImprovementCandidate): string {
   return `${candidate.id} ${candidate.domain} ${candidate.status} priority=${candidate.priority} frequency=${candidate.frequency} severity=${candidate.severity} ${candidate.proposedChange.targetType}: ${candidate.proposedChange.summary}`;

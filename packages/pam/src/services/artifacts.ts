@@ -2,7 +2,7 @@ import { id } from "../store";
 import { RuntimeRepo } from "../core/storage/runtimeRepo";
 import { createPamImprovementKitForServices } from "../integrations/improvementKit";
 import type { ServiceContext } from "./context";
-import type { FeedbackSeverity } from "../../../improvement-kit/src/types";
+import type { FeedbackSeverity } from "@oneopane/shared/improvement";
 
 export type PamAnnotationClassification = "GAP" | "FIX" | "learning" | "note";
 

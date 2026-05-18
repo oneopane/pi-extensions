@@ -1,7 +1,7 @@
 import { DEFAULT_DOMAIN_ID } from "../constants";
 import type { ImprovementCandidate, ImprovementCandidateInput } from "../types";
 import { dedupeEvidence, normalizeEvidenceRefs } from "../evidence/evidenceRefs";
-import { id, nowIso } from "../storage/ids";
+import { id, nowIso } from "../../storage/ids";
 
 export function candidateKey(domain: string, dedupeKey: string): string {
   return `${domain}\0${dedupeKey}`;

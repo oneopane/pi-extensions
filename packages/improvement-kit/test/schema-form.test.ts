@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { collectSchemaInput } from "../src/forms/collect";
-import { jsonSkeletonFromSchema, schemaFormUsesFallback } from "../src/forms/schemaForm";
+import { collectSchemaInput } from "@oneopane/shared/forms";
+import { jsonSkeletonFromSchema, schemaFormUsesFallback } from "@oneopane/shared/forms";
 
 describe("schema form utilities", () => {
   test("builds skeletons for objects, arrays, enums, defaults, and anyOf", () => {

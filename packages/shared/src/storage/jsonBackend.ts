@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import type { StoreEvent, StoreState } from "../types";
+import type { StoreEvent, StoreState } from "../improvement/types";
 import { appendJsonl, readJsonl } from "./events";
 
 export function emptyStoreState(): StoreState {

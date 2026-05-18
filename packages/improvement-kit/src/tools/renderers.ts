@@ -1,4 +1,4 @@
-import type { FeedbackRecord } from "../types";
+import type { FeedbackRecord } from "@oneopane/shared/improvement";
 
 export function feedbackRecordSummary(record: FeedbackRecord): string {
   const target = record.target ? ` target=${record.target.type}:${record.target.id}` : "";

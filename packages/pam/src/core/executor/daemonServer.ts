@@ -44,7 +44,7 @@ function waitForBackgroundNotification(backgroundId: string, timeoutMs?: number)
 async function readJson(req: IncomingMessage): Promise<unknown> {
   const chunks: Buffer[] = [];
   for await (const chunk of req) chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
-  return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}");
+  return JSON.parse(Buffer.concat(chunks as any).toString("utf8") || "{}");
 }
 
 function send(res: ServerResponse, status: number, payload: unknown): void {
@@ -101,7 +101,7 @@ async function dispatch(ctx: ServiceContext, method: PamDaemonMethod, request: a
     const background = await repo.findBackgroundInvocation(request);
     if (!background) return executor.await(request);
     const first = await executor.status({ backgroundId: background.backgroundId, includeResult: request.includeResult, maxResultBytes: request.maxResultBytes });
-    if (!first.timedOut && TERMINAL_BACKGROUND_STATUSES.has(first.status)) {
+    if (TERMINAL_BACKGROUND_STATUSES.has(first.status)) {
       await active.release({ workerId, backgroundId: first.backgroundId }).catch(() => undefined);
       notifyBackgroundTerminal(first.backgroundId);
       return { ...first, timedOut: false };
@@ -141,7 +141,7 @@ export async function startPamDaemonServer(ctx: ServiceContext, options: { host?
     let payload: PamDaemonRequest;
     try { payload = await readJson(req) as PamDaemonRequest; }
     catch (error) { return send(res, 400, { protocolVersion: PAM_DAEMON_PROTOCOL_VERSION, ok: false, method, error: { message: `invalid JSON: ${error instanceof Error ? error.message : String(error)}` } }); }
-    if (payload.protocolVersion !== PAM_DAEMON_PROTOCOL_VERSION || payload.method !== method) return send(res, 400, { protocolVersion: PAM_DAEMON_PROTOCOL_VERSION, ok: false, method, error: { message: "daemon protocol mismatch" } satisfies PamDaemonResponse["error"] });
+    if (payload.protocolVersion !== PAM_DAEMON_PROTOCOL_VERSION || payload.method !== method) return send(res, 400, { protocolVersion: PAM_DAEMON_PROTOCOL_VERSION, ok: false, method, error: { message: "daemon protocol mismatch" } });
     try {
       const result = await dispatch(ctx, method, (payload as any).request, daemonId);
       return send(res, 200, { protocolVersion: PAM_DAEMON_PROTOCOL_VERSION, ok: true, method, result });

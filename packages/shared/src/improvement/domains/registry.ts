@@ -1,8 +1,8 @@
 import { readFileSync } from "node:fs";
 import { DEFAULT_DOMAIN_ID } from "../constants";
 import type { FeedbackCategory, FeedbackDomain, FeedbackDomainRegistration, FeedbackTargetType, StoreState } from "../types";
-import { nowIso } from "../storage/ids";
-import type { ImprovementKitStore } from "../storage/store";
+import { nowIso } from "../../storage/ids";
+import type { ImprovementKitStore } from "../../storage/store";
 
 export class DomainRegistry {
   private hooks = new Map<string, FeedbackDomainRegistration["hooks"]>();

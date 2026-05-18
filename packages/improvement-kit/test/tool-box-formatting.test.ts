@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { compactArgValue, compactValue, entriesByPriority, expandedArgLines, formatDuration, previewLines, safeJson, tableCell, valueSize } from "../src/ui/toolBox/formatting";
+import { compactArgValue, compactValue, entriesByPriority, expandedArgLines, formatDuration, previewLines, safeJson, tableCell, valueSize } from "@oneopane/shared/toolbox";
 
 describe("toolBox formatting", () => {
   test("truncates long scalar values", () => {

@@ -1,7 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { auditRunService, auditSessionService, linkArtifactService, readArtifactExcerptService, reportOperationsService, serviceContext, tailEventsService, validateSchemaService } from "./services";
-import { searchSessions, sessionExcerpt } from "../../improvement-kit/src/evidence/sessionSearch";
+import { searchSessions, sessionExcerpt } from "@oneopane/shared/improvement";
 import { queryStructuredArtifact, readStructuredReferences, validateStructuredArtifact } from "./structuredRefs";
 import { store, withPamToolServiceContext } from "./registerSupport";
 import { pamToolRenderers } from "./ui/renderers";

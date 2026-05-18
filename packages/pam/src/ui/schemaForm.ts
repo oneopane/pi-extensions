@@ -1,7 +1,7 @@
-export type { SchemaFormOptions } from "../../../improvement-kit/src/forms/types";
-export { jsonSkeletonFromSchema, schemaFormUsesFallback } from "../../../improvement-kit/src/forms/schemaForm";
-import { collectSchemaInput as collectImprovementKitSchemaInput } from "../../../improvement-kit/src/forms/collect";
-import type { SchemaFormOptions } from "../../../improvement-kit/src/forms/types";
+export type { SchemaFormOptions } from "@oneopane/shared/forms";
+export { jsonSkeletonFromSchema, schemaFormUsesFallback } from "@oneopane/shared/forms";
+import { collectSchemaInput as collectImprovementKitSchemaInput } from "@oneopane/shared/forms";
+import type { SchemaFormOptions } from "@oneopane/shared/forms";
 
 export async function collectSchemaInput(ctx: unknown, options: SchemaFormOptions): Promise<unknown | undefined> {
   if (options.initial !== undefined) return options.initial;

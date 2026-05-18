@@ -429,7 +429,7 @@ class FlowRuntimeImpl implements FlowRuntime {
       const parsed = typed.definition.input.parse(input);
       const promptRefs = await loadPromptRefs(this.store);
       systemPrompt = await renderPromptFragment((typed.definition as any).system, { input: parsed, agentId }, promptRefs);
-      task = await typed.definition.task({ input: parsed, agentId });
+      task = await (typed.definition as any).task({ input: parsed, agentId });
       policy ??= typed.definition.defaults?.policy;
       model ??= typed.definition.defaults?.model;
     }
@@ -447,7 +447,7 @@ class FlowRuntimeImpl implements FlowRuntime {
       if (typed.definition.__pamDefinition === "compositeAgent") return this.invokeComposite<TOutput>(agentId, parsed, typed.definition, options);
       const promptRefs = await loadPromptRefs(this.store);
       systemPrompt = await renderPromptFragment((typed.definition as any).system, { input: parsed, agentId }, promptRefs);
-      task = await typed.definition.task({ input: parsed, agentId });
+      task = await (typed.definition as any).task({ input: parsed, agentId });
       policy ??= typed.definition.defaults?.policy;
       model ??= typed.definition.defaults?.model;
     }

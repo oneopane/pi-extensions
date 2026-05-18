@@ -66,7 +66,7 @@ async function main() {
   await runBackgroundInvocation(config);
 }
 
-if (import.meta.main) {
+if ((import.meta as any).main) {
   main().catch(error => {
     console.error(error instanceof Error ? error.stack ?? error.message : String(error));
     process.exit(1);

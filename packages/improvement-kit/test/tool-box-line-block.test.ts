@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { visibleWidth } from "@earendil-works/pi-tui";
-import { createLineBlock } from "../src/ui/toolBox/lineBlock";
+import { createLineBlock } from "@oneopane/shared/toolbox";
 
 const red = (text: string) => `\x1b[31m${text}\x1b[39m`;
 

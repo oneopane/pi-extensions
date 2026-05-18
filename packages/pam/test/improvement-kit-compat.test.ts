@@ -7,7 +7,7 @@ import { serviceContext } from "../src/services/context";
 import { improveService, protocolService } from "../src/services/improvement";
 import { sessionFindService } from "../src/services/sessions";
 import { createLearningProposalService, enqueueLearningsService, listLearningCandidatesService, transitionLearningProposalService } from "../src/services/learning";
-import { ImprovementKitStore } from "../../improvement-kit/src/storage/store";
+import { ImprovementKitStore } from "@oneopane/shared/storage";
 import { registerGovernanceTools } from "../src/registerGovernanceTools";
 
 let root = "";

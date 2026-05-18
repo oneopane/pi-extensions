@@ -3,7 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { getImprovementKit } from "../src/sdk";
-import { ImprovementKitStore } from "../src/storage/store";
+import { ImprovementKitStore } from "@oneopane/shared/storage";
 import { registerPamImprovementKitDomain } from "../../pam/src/integrations/improvementKit";
 import { MeshStore } from "../../pam/src/store";
 import { serviceContext } from "../../pam/src/services/context";

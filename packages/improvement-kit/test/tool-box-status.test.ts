@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { defaultStatusGlyph, defaultStatusThemeToken, normalizeToolBoxStatus } from "../src/ui/toolBox/status";
+import { defaultStatusGlyph, defaultStatusThemeToken, normalizeToolBoxStatus } from "@oneopane/shared/toolbox";
 
 describe("toolBox status", () => {
   test("normalizes common statuses", () => {

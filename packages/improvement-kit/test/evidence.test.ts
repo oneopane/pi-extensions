@@ -2,10 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DomainRegistry } from "../src/domains/registry";
-import { linkEvidence, normalizeEvidenceRef } from "../src/evidence/evidenceRefs";
-import { FeedbackService } from "../src/feedback/service";
-import { ImprovementKitStore } from "../src/storage/store";
+import { DomainRegistry } from "@oneopane/shared/improvement";
+import { linkEvidence, normalizeEvidenceRef } from "@oneopane/shared/improvement";
+import { FeedbackService } from "@oneopane/shared/improvement";
+import { ImprovementKitStore } from "@oneopane/shared/storage";
 
 async function setup() {
   const root = await mkdtemp(join(tmpdir(), "improvement-kit-evidence-test-"));

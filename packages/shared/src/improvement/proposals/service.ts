@@ -1,6 +1,6 @@
 import { DEFAULT_DOMAIN_ID } from "../constants";
 import type { CreateProposalOptions, ImprovementActionRunner, ImprovementCandidate, ImprovementCandidateInput, ImprovementProposal, StoreState, TransitionProposalOptions } from "../types";
-import type { ImprovementKitStore } from "../storage/store";
+import type { ImprovementKitStore } from "../../storage/store";
 import { ActionRunnerRegistry } from "./actionRunners";
 import { buildCandidate, candidateKey, mergeCandidate } from "./candidates";
 import { buildProposal, transitionProposal as transitionProposalRecord, type ProposalAction } from "./proposals";

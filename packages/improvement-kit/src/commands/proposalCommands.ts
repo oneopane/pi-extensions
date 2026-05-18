@@ -1,4 +1,4 @@
-import type { ImprovementKitApi } from "../api";
+import type { ImprovementKitApi } from "@oneopane/shared/improvement";
 import { candidateLine, proposalLine } from "../ui/proposalView";
 import { notify } from "../ui/notify";
 import { nonFlags, numberValue, splitCsv, value } from "./args";

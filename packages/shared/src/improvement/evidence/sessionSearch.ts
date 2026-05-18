@@ -4,7 +4,7 @@ import { homedir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import type { EvidenceRef } from "../types";
-import type { ImprovementKitStore } from "../storage/store";
+import type { ImprovementKitStore } from "../../storage/store";
 import { linkEvidence } from "./evidenceRefs";
 
 export type JsonObject = Record<string, unknown>;

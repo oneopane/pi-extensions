@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { createModeStore } from "../src/ui/toolBox/modes";
-import { createRenderers } from "../src/ui/toolBox/renderer";
+import { createModeStore } from "@oneopane/shared/toolbox";
+import { createRenderers } from "@oneopane/shared/toolbox";
 
 const theme = { fg: (_name: string, text: string) => text, bold: (text: string) => text };
 

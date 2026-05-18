@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { cp, mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { DomainRegistry } from "../src/domains/registry";
-import { searchSessions, searchSessionsWithStore, sessionExcerpt } from "../src/evidence/sessionSearch";
-import { FeedbackService } from "../src/feedback/service";
-import { ImprovementKitStore } from "../src/storage/store";
+import { DomainRegistry } from "@oneopane/shared/improvement";
+import { searchSessions, searchSessionsWithStore, sessionExcerpt } from "@oneopane/shared/improvement";
+import { FeedbackService } from "@oneopane/shared/improvement";
+import { ImprovementKitStore } from "@oneopane/shared/storage";
 
 let root = "";
 let oldRoots: string | undefined;

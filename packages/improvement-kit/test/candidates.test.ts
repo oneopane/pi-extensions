@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ImprovementsService } from "../src/improvements/service";
-import { ImprovementKitStore } from "../src/storage/store";
+import { ImprovementsService } from "@oneopane/shared/improvement";
+import { ImprovementKitStore } from "@oneopane/shared/storage";
 
 async function service() {
   const root = await mkdtemp(join(tmpdir(), "improvement-kit-candidates-test-"));

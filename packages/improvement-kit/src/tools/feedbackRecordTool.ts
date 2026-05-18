@@ -1,7 +1,7 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { createRequire } from "node:module";
-import type { ImprovementKitApi } from "../api";
-import type { FeedbackKind, FeedbackSeverity } from "../types";
+import type { ImprovementKitApi } from "@oneopane/shared/improvement";
+import type { FeedbackKind, FeedbackSeverity } from "@oneopane/shared/improvement";
 import { feedbackRecordSummary } from "./renderers";
 
 const require = createRequire(import.meta.url);

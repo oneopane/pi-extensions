@@ -1,10 +1,10 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
-import type { ImprovementKitApi } from "../api";
+import type { ImprovementKitApi } from "@oneopane/shared/improvement";
 import { commandParts, value } from "./args";
 import { notify } from "../ui/notify";
-import { formatIssues, formatJson } from "../ui/schemaFormView";
+import { formatIssues, formatJson } from "@oneopane/shared/forms";
 
 export function registerFormCommands(pi: ExtensionAPI, kit: ImprovementKitApi): void {
   pi.registerCommand("form", {

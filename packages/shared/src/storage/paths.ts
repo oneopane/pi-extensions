@@ -1,5 +1,5 @@
 import { isAbsolute, join, resolve } from "node:path";
-import { DEFAULT_GLOBAL_STORE_DIR, DEFAULT_PROJECT_STORE_DIR } from "../constants";
+import { DEFAULT_GLOBAL_STORE_DIR, DEFAULT_PROJECT_STORE_DIR } from "../improvement/constants";
 
 export type StoreScope = "global" | "project";
 

@@ -233,7 +233,8 @@ function addBudget(index: DurableExecutionIndex, event: PamExecutionEvent): void
   pushUnique(ledger.eventIds, event.eventId);
   ledger.updatedAt = event.timestamp;
   Object.assign(ledger, budgetStatus(ledger.used, ledger.max, ledger.threshold));
-  const blockedKeys = p.metadata && typeof p.metadata === "object" && !Array.isArray(p.metadata) && Array.isArray((p.metadata as Record<string, unknown>).exhaustedKeys) ? (p.metadata as Record<string, unknown>).exhaustedKeys!.map(String) : [];
+  const exhaustedKeys = p.metadata && typeof p.metadata === "object" && !Array.isArray(p.metadata) ? (p.metadata as Record<string, unknown>).exhaustedKeys : undefined;
+  const blockedKeys = Array.isArray(exhaustedKeys) ? exhaustedKeys.map(String) : [];
   if (blockedKeys.length) {
     ledger.exhaustedKeys = [...new Set([...(ledger.exhaustedKeys ?? []), ...blockedKeys])].sort();
     ledger.status = "exhausted";

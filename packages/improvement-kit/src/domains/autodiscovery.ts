@@ -1,5 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import type { DomainRegistry } from "./registry";
+import type { DomainRegistry } from "@oneopane/shared/improvement";
 
 interface SourceInfo {
   source?: string;

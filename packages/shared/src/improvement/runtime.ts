@@ -5,12 +5,9 @@ import { DomainRegistry } from "./domains/registry";
 import { linkEvidence } from "./evidence/evidenceRefs";
 import { searchSessionsWithStore, sessionExcerpt } from "./evidence/sessionSearch";
 import { FeedbackService } from "./feedback/service";
-import { collectSchemaInput } from "./forms/collect";
-import { jsonSkeletonFromSchema, schemaFormUsesFallback } from "./forms/schemaForm";
-import { validateSchemaValue } from "./forms/validation";
-import { runWizard } from "./forms/wizard";
-import { ImprovementsService } from "./improvements/service";
-import { getImprovementKitStore, type ImprovementKitStore } from "./storage/store";
+import { collectSchemaInput, jsonSkeletonFromSchema, runWizard, schemaFormUsesFallback, validateSchemaValue } from "../forms";
+import { ImprovementsService } from "./proposals/service";
+import { getImprovementKitStore, type ImprovementKitStore } from "../storage/store";
 
 export interface RuntimeOptions {
   storeDir?: string;
@@ -83,4 +80,8 @@ export function getImprovementKitRuntime(pi: ExtensionAPI, options: RuntimeOptio
     host[IMPROVEMENT_KIT_SINGLETON_KEY] = runtime;
   }
   return runtime;
+}
+
+export function getImprovementKit(pi: ExtensionAPI, options?: RuntimeOptions): ImprovementKitApi {
+  return getImprovementKitRuntime(pi, options).api;
 }

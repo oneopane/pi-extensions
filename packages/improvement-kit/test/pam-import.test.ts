@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { importPamFeedback } from "../src/storage/importPam";
-import { ImprovementKitStore } from "../src/storage/store";
+import { importPamFeedback } from "@oneopane/shared/storage";
+import { ImprovementKitStore } from "@oneopane/shared/storage";
 
 describe("PAM legacy importer", () => {
   test("imports legacy JSONL logs and state idempotently", async () => {

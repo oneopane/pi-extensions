@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { MeshStore, SCHEMA_VERSION, now } from "./store";
 import { RuntimeRepo } from "./core/storage/runtimeRepo";
 import { createPamImprovementKitForServices } from "./integrations/improvementKit";
-import type { EvidenceRef, ImprovementCandidate, ImprovementProposal, TransitionProposalOptions } from "../../improvement-kit/src/types";
+import type { EvidenceRef, ImprovementCandidate, ImprovementProposal, TransitionProposalOptions } from "@oneopane/shared/improvement";
 
 const DEFAULT_OUT = "docs/plans/persistent-agent-mesh-audit-learning/artifacts";
 const severityWeight: Record<string, number> = { critical: 100, error: 70, high: 70, warn: 40, medium: 40, info: 10, low: 10 };

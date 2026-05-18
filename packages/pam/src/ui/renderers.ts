@@ -1,4 +1,4 @@
-import { toolBox } from "../../../improvement-kit/src/sdk";
+import * as toolBox from "@oneopane/shared/toolbox";
 import type { PamObjectAction, PamObjectProjection } from "../core/objects";
 import { formatPamObjectRef } from "../core/objects";
 import { textBlock } from "./components";
@@ -150,7 +150,7 @@ function collectPamFields(value: unknown): Record<string, string> {
 function compactDetailsSummary(details: Record<string, any>): string[] {
   const parts: string[] = [];
   if (details.status && typeof details.status === "object") {
-    const status = asRecord(details.status);
+    const status = asRecord(details.status) as Record<string, any>;
     if (status.agents !== undefined) parts.push(`agents=${status.agents}`);
     if (status.runs !== undefined) parts.push(`runs=${status.runs}`);
     if (status.queued !== undefined) parts.push(`queued=${status.queued}`);
@@ -564,7 +564,7 @@ function parallelCounts(details: Record<string, any>, children = parallelChildre
 }
 
 function appendPamStatusSections(lines: string[], details: Record<string, any>): void {
-  const status = asRecord(details.status);
+  const status = asRecord(details.status) as Record<string, any>;
   appendSection(lines, "Health counts:", [
     status.ok !== undefined ? `ok: ${status.ok}` : undefined,
     status.agents !== undefined ? `agents: ${status.agents}` : undefined,

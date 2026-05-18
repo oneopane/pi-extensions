@@ -2,9 +2,9 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
-import type { FeedbackRecord, ImprovementCandidate, ImprovementProposal } from "../types";
-import { mergeDomain } from "../domains/registry";
-import { dedupeEvidence, normalizeEvidenceRefs } from "../evidence/evidenceRefs";
+import type { FeedbackRecord, ImprovementCandidate, ImprovementProposal } from "../improvement/types";
+import { mergeDomain } from "../improvement/domains/registry";
+import { dedupeEvidence, normalizeEvidenceRefs } from "../improvement/evidence/evidenceRefs";
 import { ImprovementKitStore } from "./store";
 
 export interface PamImportOptions {

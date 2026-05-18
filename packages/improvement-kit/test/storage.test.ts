@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { ImprovementKitStore } from "../src/storage/store";
+import { ImprovementKitStore } from "@oneopane/shared/storage";
 
 async function tempStore(): Promise<ImprovementKitStore> {
   const root = await mkdtemp(join(tmpdir(), "improvement-kit-store-test-"));

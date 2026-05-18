@@ -1,4 +1,4 @@
-import type { toolBox } from "../../../improvement-kit/src/sdk";
+import type * as toolBox from "@oneopane/shared/toolbox";
 
 export const PAM_CALL_ARG_PRIORITY = ["agent", "action", "kind", "topic", "target", "mode", "cwd", "runId", "invocationId", "backgroundId", "taskId", "messageId", "revisionId", "policy", "timeoutMs", "live", "includeEvents"];
 

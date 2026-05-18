@@ -93,7 +93,7 @@ function isFlowNodeArray(value: unknown): value is FlowNode[] {
 
 function visitFlowNodes(rawNode: unknown, visit: (node: FlowNode, path: string) => void, path = "root"): void {
   if (!isRecord(rawNode)) return;
-  const node = rawNode as FlowNode;
+  const node = rawNode as unknown as FlowNode;
   if (typeof node.kind !== "string" || !FLOW_NODE_KINDS.has(node.kind)) return;
   visit(node, path);
   if (node.kind === "sequence") node.steps?.forEach((child, index) => visitFlowNodes(child, visit, `${path}.steps[${index}]`));
@@ -137,7 +137,7 @@ export function validateFlowProgramIR(program: FlowProgramIR): string[] {
   const seenNodeIds = new Set<string>();
   const visit = (rawNode: unknown, path: string) => {
     if (!isRecord(rawNode)) { issues.push(`${path}: node must be an object`); return; }
-    const node = rawNode as FlowNode;
+    const node = rawNode as unknown as FlowNode;
     if (typeof node.nodeId !== "string" || !node.nodeId.trim()) issues.push(`${path}: missing nodeId`);
     else if (seenNodeIds.has(node.nodeId)) issues.push(`${path}: duplicate nodeId ${node.nodeId}`);
     else seenNodeIds.add(node.nodeId);

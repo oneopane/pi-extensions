@@ -1,15 +1,15 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import type { ImprovementKitApi } from "./api";
+import type { ImprovementKitApi } from "@oneopane/shared/improvement";
 import { registerFeedbackCommands } from "./commands/feedbackCommands";
 import { registerFormCommands } from "./commands/formCommands";
 import { discoverExtensionDomains } from "./domains/autodiscovery";
 import { registerFeedbackRecordTool } from "./tools/feedbackRecordTool";
-import { getImprovementKitRuntime, type RuntimeOptions } from "./runtime";
+import { getImprovementKitRuntime, type RuntimeOptions } from "@oneopane/shared/improvement";
 
 export interface InstallOptions extends RuntimeOptions {}
 
-export type { ImprovementKitRuntime } from "./runtime";
-export { createImprovementKitRuntime, getImprovementKitRuntime } from "./runtime";
+export type { ImprovementKitRuntime } from "@oneopane/shared/improvement";
+export { createImprovementKitRuntime, getImprovementKitRuntime } from "@oneopane/shared/improvement";
 
 export function installImprovementKit(pi: ExtensionAPI, options: InstallOptions = {}): ImprovementKitApi {
   const runtime = getImprovementKitRuntime(pi, options);

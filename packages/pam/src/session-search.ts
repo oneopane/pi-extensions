@@ -6,7 +6,7 @@ export {
   searchSessions,
   sessionExcerpt,
   sessionSearchTerms
-} from "../../improvement-kit/src/evidence/sessionSearch";
+} from "@oneopane/shared/improvement";
 
 export type {
   JsonObject,
@@ -17,4 +17,4 @@ export type {
   SessionSearchResponse,
   SessionSearchResult,
   SessionSnippet
-} from "../../improvement-kit/src/evidence/sessionSearch";
+} from "@oneopane/shared/improvement";

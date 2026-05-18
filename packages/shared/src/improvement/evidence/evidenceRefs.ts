@@ -1,5 +1,5 @@
 import type { EvidenceRef, StoreState } from "../types";
-import type { ImprovementKitStore } from "../storage/store";
+import type { ImprovementKitStore } from "../../storage/store";
 
 export function normalizeEvidenceRef(input: EvidenceRef | string): EvidenceRef {
   if (typeof input !== "string") return input;

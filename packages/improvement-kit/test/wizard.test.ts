@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { collectSchemaInput } from "../src/forms/collect";
-import { widgetCapabilities } from "../src/forms/widgets";
-import { runWizard } from "../src/forms/wizard";
+import { collectSchemaInput } from "@oneopane/shared/forms";
+import { widgetCapabilities } from "@oneopane/shared/forms";
+import { runWizard } from "@oneopane/shared/forms";
 
 describe("forms wizard and widgets placeholder", () => {
   test("wizard collects steps sequentially", async () => {

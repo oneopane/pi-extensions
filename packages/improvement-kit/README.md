@@ -19,7 +19,7 @@ Improvement Kit is intentionally generic. PAM uses it for feedback and learning 
 
 ```ts
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { getImprovementKit } from "../improvement-kit/src/sdk";
+import { getImprovementKit } from "@oneopane/improvement-kit";
 
 export default function myExtension(pi: ExtensionAPI) {
   const kit = getImprovementKit(pi);

@@ -3,8 +3,8 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { discoverExtensionDomains } from "../src/domains/autodiscovery";
-import { DomainRegistry } from "../src/domains/registry";
-import { ImprovementKitStore } from "../src/storage/store";
+import { DomainRegistry } from "@oneopane/shared/improvement";
+import { ImprovementKitStore } from "@oneopane/shared/storage";
 
 async function registry(): Promise<DomainRegistry> {
   const root = await mkdtemp(join(tmpdir(), "improvement-kit-autodiscovery-test-"));

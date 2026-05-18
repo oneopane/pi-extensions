@@ -1,6 +1,6 @@
 import type { CreateProposalOptions, ImprovementCandidate, ImprovementProposal, TransitionProposalOptions } from "../types";
 import { normalizeEvidenceRefs } from "../evidence/evidenceRefs";
-import { id, nowIso } from "../storage/ids";
+import { id, nowIso } from "../../storage/ids";
 
 export function buildProposal(candidate: ImprovementCandidate, options: CreateProposalOptions = {}): ImprovementProposal {
   const now = nowIso();

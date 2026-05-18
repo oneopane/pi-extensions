@@ -65,7 +65,7 @@ function normalizeProviderStatus(status: string | ToolBoxStatusInfo | undefined)
   return typeof status === "string" ? { status } : status;
 }
 
-function collectProviderSections(providers: readonly ToolBoxSectionProvider[] | undefined, ctx: ToolBoxRenderContext): ToolBoxSection[] {
+function collectProviderSections(providers: readonly ToolBoxSectionProvider<any>[] | undefined, ctx: ToolBoxRenderContext<any>): ToolBoxSection[] {
   const sections: ToolBoxSection[] = [];
   for (const provider of providers ?? []) {
     const provided = provider(ctx);

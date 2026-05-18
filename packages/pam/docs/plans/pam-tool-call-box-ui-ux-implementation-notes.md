@@ -4,7 +4,7 @@ Implemented from `docs/plans/pam-tool-call-box-ui-ux-plan.md`.
 
 ## Shared renderer extraction
 
-The reusable tool-box shell now lives in `agent/extensions/improvement-kit/src/ui/toolBox` and is exported as the `toolBox` namespace. Improvement Kit owns:
+The reusable tool-box shell now lives in `@oneopane/shared/toolbox` and is exported as the `toolBox` namespace. Improvement Kit owns:
 
 - `createModeStore()` per-extension display mode state.
 - `createLineBlock()` ANSI/display-width-safe line rendering.

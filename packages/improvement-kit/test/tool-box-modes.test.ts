@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { createModeStore, standardModes } from "../src/ui/toolBox/modes";
+import { createModeStore, standardModes } from "@oneopane/shared/toolbox";
 
 describe("toolBox mode store", () => {
   test("starts at default mode", () => {
