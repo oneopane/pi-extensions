@@ -1,0 +1,312 @@
+# 03 — Prompt Workbench recipes
+
+This document describes Prompt Workbench-specific behavior on top of `packages/shared/src/prompt/`.
+
+## Responsibility split
+
+Shared prompt substrate owns:
+
+- recipe types,
+- primitive types,
+- parsed-object recipe validation,
+- deterministic recipe/primitive guidance rendering,
+- render diagnostics and manifests.
+
+Prompt Workbench owns:
+
+- recipe path discovery,
+- reading YAML/JSON files,
+- command registration,
+- UI and overlays,
+- capture/context/editor behavior,
+- model invocation,
+- output parsing and apply behavior.
+
+## Recipe purpose
+
+A recipe answers:
+
+```text
+How should rough capture be transformed into an improved prompt for this kind of downstream task?
+```
+
+A recipe does not answer:
+
+```text
+How should the downstream task be executed now?
+```
+
+## Recipe schema example
+
+```yaml
+schemaVersion: prompt.recipe.v1
+assetType: recipe
+
+id: prd
+label: PRD request
+description: Improve rough product notes into a prompt for requesting a PRD.
+tags:
+  - product
+  - prd
+
+command:
+  enabled: true
+  name: prompt:prd
+  description: Prepare a PRD-writing prompt; does not write the PRD.
+
+primitives:
+  - id: capture.clean
+    params:
+      removeFiller: true
+
+  - id: capture.resolve-chronology
+    params:
+      latestWins: true
+
+  - id: intent.extract-objective
+
+  - id: prompt.add-downstream-response-guidance
+
+defaults:
+  verbosity: detailed
+  questionsPolicy: include-in-output
+  acceptanceCriteria: required
+  tone: direct
+
+optionsUi:
+  groups:
+    - id: output
+      label: Output style
+      options:
+        - verbosity
+        - tone
+
+improvementGuidance: |
+  Interpret the raw capture as product discovery notes.
+  Produce a downstream prompt, not the PRD itself.
+
+downstreamResponseGuidance: |
+  The improved prompt should ask the eventual model to produce a PRD with:
+  - Summary
+  - Problem / opportunity
+  - Goals
+  - Non-goals
+  - Functional requirements
+  - Acceptance criteria
+  - Risks
+  - Open questions
+```
+
+## Schema version note
+
+Preferred v1 schema version:
+
+```text
+prompt.recipe.v1
+```
+
+The earlier proposal used:
+
+```text
+prompt-workbench.recipe.v1
+```
+
+Implementation may accept the earlier value as an alias during migration, but docs should standardize on `prompt.recipe.v1` if recipes are shared prompt assets rather than Prompt Workbench-only objects.
+
+## Current template to recipe mapping
+
+```text
+PromptTemplate.id              -> PromptRecipe.id
+PromptTemplate.label           -> PromptRecipe.label
+PromptTemplate.description     -> PromptRecipe.description
+PromptTemplate.defaultOptions  -> PromptRecipe.defaults
+PromptTemplate.selectionHints  -> PromptRecipe.selectionHints/tags
+PromptTemplate.body            -> improvementGuidance initially
+PromptTemplate.sourcePath      -> loaded source metadata
+```
+
+Later, current template body text should be manually split:
+
+```text
+instructions about transforming rough capture -> improvementGuidance
+instructions to include in final downstream prompt -> downstreamResponseGuidance
+```
+
+## Recipe lifecycle in Prompt Workbench
+
+```text
+resolve recipe paths
+  -> read *.recipe.yaml/*.recipe.yml/*.recipe.json
+  -> parse YAML/JSON
+  -> validate parsed object via shared recipe validator
+  -> validate Prompt Workbench option defaults
+  -> validate primitive IDs and params
+  -> attach source metadata
+  -> merge by recipe ID according to precedence
+  -> generate command map
+  -> use in workbench state/prompt builder
+```
+
+## Recipe paths
+
+Proposed low-to-high precedence:
+
+```text
+${XDG_CONFIG_HOME:-~/.config}/pi/prompt-workbench/recipes/
+~/.pi/agent/prompt-workbench/recipes/
+<cwd>/.pi/prompt-workbench/recipes/
+explicit configured paths
+```
+
+Explicit env var:
+
+```text
+PROMPT_WORKBENCH_RECIPE_PATHS=/path/a:/path/b
+```
+
+Open decision: exact precedence of env paths relative to project-local paths. The original proposal recommends explicit configured paths highest precedence.
+
+## File matching
+
+V1:
+
+```text
+*.recipe.yaml
+*.recipe.yml
+*.recipe.json
+```
+
+Defer Markdown/frontmatter recipes unless needed for compatibility.
+
+## Generated commands
+
+Recipe command field:
+
+```yaml
+command:
+  enabled: true
+  name: prompt:prd
+  description: Prepare a PRD-writing prompt; does not write the PRD.
+```
+
+If `name` is omitted and `enabled: true`, default to:
+
+```text
+prompt:<recipe.id>
+```
+
+Reserved core commands:
+
+```text
+prompt:workbench
+prompt:improve
+prompt:refine
+```
+
+Collision policy:
+
+- recipe command colliding with core command: skip and warn;
+- two recipes with same command: higher-precedence recipe wins;
+- during migration, recipe command colliding with hardcoded command: initially skip or prefer legacy, then later recipe-backed flow wins once parity is proven.
+
+## Base commands
+
+Core extension should always provide:
+
+```text
+/prompt:workbench
+/prompt:improve
+/prompt:refine
+```
+
+Domain/task commands should eventually be recipe-generated.
+
+## Manual primitive composition
+
+`/prompt:workbench` should eventually support:
+
+```text
+1. Choose recipe
+2. Compose primitives manually
+```
+
+Manual composition creates an ephemeral recipe-like state:
+
+```ts
+type AdHocRecipe = {
+  id: "adhoc";
+  label: "Manual primitive composition";
+  primitives: PromptPrimitiveApplication[];
+  defaults?: Record<string, Json>;
+  improvementGuidance?: string;
+  downstreamResponseGuidance?: string;
+};
+```
+
+Saving ad hoc compositions as recipes is later work.
+
+## Prompt builder changes
+
+Target Prompt Workbench builder flow:
+
+```text
+recipe + primitives + options
+  -> shared recipe renderer/materializer
+  -> deterministic guidance + manifest/diagnostics
+  -> Prompt Workbench internal transformation prompt
+  -> model call
+```
+
+The internal transformation prompt should include:
+
+- core no-execution instructions,
+- raw capture semantics,
+- correction note rules,
+- context rules,
+- output contract,
+- rendered primitive guidance,
+- recipe improvement guidance,
+- recipe downstream response guidance,
+- options,
+- raw capture,
+- correction notes,
+- current draft,
+- context XML.
+
+## Output parser/apply behavior
+
+Current parser can remain in Prompt Workbench, but state and preview behavior should separate:
+
+```ts
+parsedOutput.improvedPrompt
+parsedOutput.workbenchNotes?
+parsedOutput.assumptions?
+parsedOutput.questions?
+parsedOutput.changeLog?
+```
+
+Default accept/copy should use only:
+
+```ts
+parsedOutput.improvedPrompt
+```
+
+Preview may show assumptions/questions/change log separately and expose explicit actions:
+
+- copy improved prompt,
+- copy improved prompt + notes,
+- copy notes,
+- insert improved prompt.
+
+## Recipe pack distribution
+
+The proposal's largest migration risk is removing built-in domain templates without an explicit recipe-pack distribution story.
+
+Before deleting built-ins, define one of:
+
+1. separate installable recipe pack;
+2. migration command that writes external recipes to user config;
+3. checked-in sample recipe pack not loaded as built-in runtime data;
+4. keep legacy templates until users have a reliable migration path.
+
+Do not remove current built-ins until current command parity is verified with external recipes installed.

@@ -1,0 +1,141 @@
+# 06 — Validation strategy
+
+This document lists validation needed during implementation.
+
+## Shared prompt tests
+
+Suggested test files:
+
+```text
+packages/shared/test/prompt-materializer.test.ts
+packages/shared/test/prompt-recipes.test.ts
+packages/shared/test/prompt-primitives.test.ts
+packages/shared/test/prompt-coupling.test.ts
+```
+
+### Materializer tests
+
+Validate:
+
+- `text` renders exact text;
+- `compose` joins children deterministically;
+- `section` renders Markdown heading and body;
+- `ref` resolves from render context;
+- missing ref produces diagnostic according to policy;
+- `truncate` byte-truncates and records manifest truncation;
+- render output hash is stable;
+- diagnostics are included in manifest;
+- no current time/random ID affects deterministic hashes.
+
+### Recipe tests
+
+Validate:
+
+- valid parsed recipe object passes;
+- missing required fields fail clearly;
+- unsupported schema version fails or aliases intentionally;
+- unknown primitive ID fails or warns according to policy;
+- defaults are accepted as generic JSON in shared;
+- Prompt Workbench-specific option validation remains outside shared.
+
+### Primitive tests
+
+Validate:
+
+- registry lists non-empty core primitives;
+- duplicate non-repeatable primitive policy is deterministic;
+- disabled primitives are omitted and diagnosed;
+- param merge order is stable:
+
+```text
+defaultParams -> recipe params -> user params
+```
+
+## Prompt Workbench tests/smokes
+
+Validate:
+
+- existing hardcoded commands still work during migration;
+- `templateToRecipe()` preserves template metadata;
+- recipe-backed prompt builder includes improvement guidance and downstream response guidance separately;
+- recipe loader returns diagnostics instead of crashing on invalid files;
+- command collisions are deterministic and visible;
+- `/prompt:workbench` works with no recipes installed;
+- `/prompt:improve` works with no external recipes installed;
+- default accept inserts only `parsedOutput.improvedPrompt` after apply cleanup.
+
+## PAM boundary checks
+
+Before and after adding shared prompt:
+
+```bash
+rg "@oneopane/persistent-agent-mesh|packages/pam|packages/prompt-workbench" packages/shared/src/prompt
+```
+
+Expected: no matches, except comments/tests if intentionally allowed.
+
+Check Prompt Workbench does not import PAM for normal flows:
+
+```bash
+rg "@oneopane/persistent-agent-mesh|packages/pam|pam_" packages/prompt-workbench
+```
+
+Expected: no runtime dependency introduced by recipe migration.
+
+## Type/build checks
+
+Use repository-appropriate commands. Candidate checks:
+
+```bash
+bun test packages/shared/test
+bun test packages/prompt-workbench/test 2>/dev/null || true
+bun test packages/pam/test 2>/dev/null || true
+```
+
+Prompt Workbench bundle smoke from the original proposal:
+
+```bash
+npx esbuild index.ts --bundle --platform=node --format=cjs --target=node20 \
+  --external:@earendil-works/pi-coding-agent \
+  --external:@earendil-works/pi-ai \
+  --external:@earendil-works/pi-tui \
+  --outfile=/tmp/prompt-workbench-check.cjs
+```
+
+Run from `packages/prompt-workbench` if needed.
+
+## Manual validation matrix
+
+With no external recipes:
+
+```text
+/prompt:workbench -> works via generic/manual path or legacy fallback
+/prompt:improve   -> works
+/prompt:prd       -> legacy fallback during migration; absent after hardcoded removal
+```
+
+With external recipes installed:
+
+```text
+/prompt:prd
+/prompt:dictation
+/prompt:investigate
+```
+
+Expected:
+
+- commands appear if recipe commands are enabled;
+- commands disappear after recipe files are removed/reloaded;
+- generated commands do not execute downstream tasks;
+- accept inserts improved prompt only;
+- recipe diagnostics are visible when loading fails.
+
+## Search checks before legacy removal
+
+Before removing hardcoded commands/templates:
+
+```bash
+rg "prompt:prd|prompt:dictation|prompt:investigate|templates/builtin|command-map" packages/prompt-workbench docs
+```
+
+After removal, runtime code should not contain hardcoded domain command IDs except migration docs/tests.
