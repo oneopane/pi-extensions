@@ -138,6 +138,27 @@ describe("typed registry", () => {
     expect(second?.outputSchema.properties).toHaveProperty("second");
   });
 
+  test("persists typed agent routing metadata", async () => {
+    const { root, store } = await tempStore();
+    await writeModule(join(root, ".pi", "pam", "agents", "metadata-agent.ts"), `import { defineAgent, prompt, z } from ${JSON.stringify(sdkUrl)};
+export default defineAgent({
+  id: "metadata-agent",
+  description: "Agent with routing metadata",
+  input: z.object({ task: z.string() }),
+  output: z.object({ summary: z.string() }),
+  defaults: { policy: "read-only" },
+  metadata: { category: "exploration", cost: "FREE", triggers: [{ domain: "Metadata", trigger: "metadata route test" }], useWhen: ["route test"], avoidWhen: ["no metadata needed"] },
+  system: prompt.text("test"),
+  task: ctx => ctx.input.task
+});`);
+    await reloadRegistry(store, { cwd: root });
+    const agent = (await store.load()).typedRegistry?.agents?.["metadata-agent"];
+    expect(agent?.metadata?.category).toBe("exploration");
+    expect(agent?.metadata?.cost).toBe("FREE");
+    expect(agent?.metadata?.triggers?.[0]?.trigger).toBe("metadata route test");
+    expect(agent?.metadata?.useWhen).toContain("route test");
+  });
+
   test("service API wraps reload/list/show registry operations", async () => {
     const { root, store } = await tempStore();
     await writeModule(join(root, ".pi", "pam", "agents", "service-agent.ts"), agentSource("service-agent"));
