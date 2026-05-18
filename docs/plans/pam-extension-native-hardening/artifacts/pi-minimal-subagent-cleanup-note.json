@@ -1,0 +1,35 @@
+{
+  "schemaVersion": "1.0.0",
+  "artifactType": "legacyCleanupNote",
+  "artifactId": "pi-minimal-subagent-compatibility-only-cleanup-note",
+  "runId": "pam-extension-native-hardening-2026-05-14",
+  "producedBy": "worker",
+  "generatedAt": "2026-05-15T00:00:00.000Z",
+  "repoSnapshot": { "cwd": "/Users/oneopane/.pi", "sourceScope": "Phase 4 V12 cleanup documentation" },
+  "inputs": [{ "planIds": ["R8", "P7A", "CLEANUP-3", "DEPRECATE-3", "V12"] }],
+  "status": "documented",
+  "nextHandoff": { "suggestedAgent": "validator" },
+  "cleanupDecision": {
+    "id": "CLEANUP-NOTE-1",
+    "legacySurface": "pi-minimal-subagent",
+    "normalWorkflowPreference": ["pam_run_agent", "pam_run_parallel", "pam_chain_agents", "pam_validate_work"],
+    "remainingReferencesAreIntentional": true,
+    "allowedReasons": [
+      "compatibility adapter naming and telemetry",
+      "legacy input/output/failure contract inventory",
+      "deprecation and migration documentation",
+      "tests that prove the compatibility path is explicit and not preferred"
+    ],
+    "disallowedReasons": ["prompting agents to prefer pi-minimal-subagent for normal orchestration", "silent shell fallback without explicit dispatchBackend=shell"]
+  },
+  "retainedCompatibility": [
+    {
+      "id": "RETAINED-LEGACY-1",
+      "legacyIds": ["LEGACY-4", "DEPRECATE-3", "CLEANUP-3"],
+      "artifact": "pam_minimal_subagent_compat tool and docs/pi-minimal-subagent-compatibility.md",
+      "reason": "temporary compatibility validation and migration evidence only",
+      "compatibilityContract": "explicit adapter or explicit dispatchBackend=shell; normal PAM-native tools remain preferred",
+      "cleanupOwnerPhase": "Phase 4 cleanup/deprecation review"
+    }
+  ]
+}

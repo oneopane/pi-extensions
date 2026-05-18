@@ -1,0 +1,56 @@
+{
+  "schemaVersion": "1.0.0",
+  "artifactType": "phaseValidationEvidence",
+  "artifactId": "phase4-validation-evidence-pam-extension-native-hardening",
+  "runId": "pam-extension-native-hardening-2026-05-14",
+  "producedBy": "worker",
+  "generatedAt": "2026-05-15T16:21:02.000Z",
+  "repoSnapshot": {
+    "cwd": "/Users/oneopane/.pi",
+    "sourceScope": "Phase 4 validation fixes in ~/.pi/agent/extensions/pam plus evidence artifact"
+  },
+  "inputs": [{ "plan": "docs/plans/pam-extension-native-hardening/plan.md", "phase": "Phase 4", "validationIds": ["V6", "V7", "V10", "V11", "V12"] }],
+  "status": "passed",
+  "nextHandoff": { "suggestedAgent": "validator" },
+  "validationMapping": {
+    "V6": {
+      "status": "passed",
+      "evidence": [
+        "schemas/pam-orchestration.schema.json defines pamContextPacket and operation-specific fields for pam_run_agent, pam_run_parallel, pam_chain_agents, pam_validate_work",
+        "src/orchestrationSchema.ts validates operation-specific shapes and actionable context packet metadata diagnostics",
+        "test/fixtures/orchestration-valid.json accepted; test/fixtures/orchestration-invalid.json rejected in selftest"
+      ]
+    },
+    "V7": {
+      "status": "passed",
+      "evidence": [
+        "src/services/dispatch.ts enforces bounded context packet size before prompt handoff",
+        "orchestration reports link metadata-only JSON artifacts and do not embed unbounded artifact bodies"
+      ]
+    },
+    "V10": {
+      "status": "passed",
+      "evidence": [
+        "bun run selftest covers pam_run_agent roles scout, worker, validator, oracle, planner, researcher, reviewer plus unknown-agent and timeout failure paths"
+      ]
+    },
+    "V11": {
+      "status": "passed",
+      "evidence": [
+        "bun run selftest covers deterministic shadow workflow fixtures for scout→worker→validator, oracle-only, planner→worker→validator, parallel workers, and worker/validator retry loop"
+      ]
+    },
+    "V12": {
+      "status": "passed_with_intentional_compatibility_references",
+      "evidence": [
+        "README and tool prompt guidance prefer pam_run_agent/pam_run_parallel/pam_chain_agents/pam_validate_work",
+        "docs/plans/pam-extension-native-hardening/artifacts/pi-minimal-subagent-cleanup-note.json documents remaining compatibility-only references"
+      ]
+    }
+  },
+  "checks": [
+    { "id": "CHECK-1", "command": "cd /Users/oneopane/.pi/agent/extensions/pam && bun test", "timestamp": "2026-05-15T16:20:20Z", "exitStatus": 0, "result": "pass", "stdoutExcerpt": "10 pass, 0 fail, 36 expect() calls" },
+    { "id": "CHECK-2", "command": "cd /Users/oneopane/.pi/agent/extensions/pam && bun run selftest", "timestamp": "2026-05-15T16:21:02Z", "exitStatus": 0, "result": "pass", "stdoutExcerpt": "{ ok: true, stressTasks: 3 }" },
+    { "id": "CHECK-3", "command": "cd /Users/oneopane/.pi/agent/extensions/pam && bun run lint:artifacts", "timestamp": "2026-05-15T16:20:20Z", "exitStatus": 0, "result": "pass", "stdoutExcerpt": "{ ok: true, checked: 0 }" }
+  ]
+}

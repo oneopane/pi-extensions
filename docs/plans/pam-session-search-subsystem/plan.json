@@ -1,0 +1,333 @@
+{
+  "schemaVersion": "1.0.0",
+  "artifactType": "implementationPlan",
+  "artifactId": "plan-pam-session-search-subsystem",
+  "runId": "pam-session-search-subsystem-2026-05-15",
+  "producedBy": "planner",
+  "generatedAt": "2026-05-15T05:53:50Z",
+  "repoSnapshot": {
+    "root": "/Users/oneopane/.pi",
+    "revision": "unknown",
+    "evidence": [
+      "/Users/oneopane/.pi/agent/extensions/pam/index.ts:29-34",
+      "/Users/oneopane/.pi/agent/extensions/pam/index.ts:76-100",
+      "/Users/oneopane/.pi/agent/extensions/pam/index.ts:114-118",
+      "/Users/oneopane/.pi/agent/agents/session-librarian.md:9-23",
+      "/Users/oneopane/.pi/agent/extensions/pam/README.md:22-33",
+      "/opt/homebrew/lib/node_modules/@earendil-works/pi-coding-agent/docs/extensions.md:1-80"
+    ]
+  },
+  "inputs": [
+    {
+      "type": "userRequest",
+      "summary": "Replace unsafe pam_find_sessions with a schema-aware session-librarian backed by bounded JSONL tools; include phases, tasks, file paths, APIs, tests, risks, acceptance criteria, and recommended next subset."
+    },
+    {
+      "type": "sourceExcerpt",
+      "path": "/Users/oneopane/.pi/agent/extensions/pam/index.ts",
+      "lines": "29-34",
+      "summary": "Current code already has bounded root checking, JSONL walking, scoring, and redacted excerpt helpers."
+    },
+    {
+      "type": "sourceExcerpt",
+      "path": "/Users/oneopane/.pi/agent/extensions/pam/index.ts",
+      "lines": "76-100",
+      "summary": "Current pam_find_sessions is explicitly deprecated compatibility; pam_session_excerpt exists as bounded redacted excerpt tool."
+    },
+    {
+      "type": "sourceExcerpt",
+      "path": "/Users/oneopane/.pi/agent/agents/session-librarian.md",
+      "lines": "9-23",
+      "summary": "Session librarian safety workflow: no arbitrary paths, no whole-session dumps, bounded searches, short redacted snippets, exact evidence references."
+    }
+  ],
+  "status": "ready_for_worker",
+  "nextHandoff": {
+    "suggestedAgent": "worker",
+    "recommendedSubset": ["P1", "P2", "P3", "P4", "P5", "P6", "P7"],
+    "notes": "Implement Phase 1 only first: extract session-search library, add schema-aware bounded tools, rewire prompts/agent guidance to prefer session-librarian, and keep pam_find_sessions as a deprecated wrapper that calls the new library."
+  },
+  "planMetadata": {
+    "objective": "Make PAM session evidence gathering safe, schema-aware, bounded, and agent-oriented by replacing direct reliance on pam_find_sessions with a session-librarian workflow backed by small JSONL search/excerpt tools.",
+    "scope": "Global PAM extension under ~/.pi/agent/extensions/pam, session-librarian agent prompt, schemas/tests/docs for the local Pi extension. No Pi core runtime changes unless an API limitation is discovered.",
+    "artifactIdSuggestion": "plan-pam-session-search-subsystem"
+  },
+  "requirements": [
+    {
+      "id": "R1",
+      "requirement": "Introduce schema-aware session JSONL tooling that parses Pi session event records by known fields rather than raw full-line substring search alone.",
+      "source": "user request; current raw line scoring at /Users/oneopane/.pi/agent/extensions/pam/index.ts:31-33",
+      "acceptanceCriteria": ["Search result details include typed matches with event type, role/tool/customType where available, timestamp, path, line, and redacted snippet.", "Malformed JSONL lines are handled as warnings without aborting the whole search."]
+    },
+    {
+      "id": "R2",
+      "requirement": "All session search/excerpt tools must be bounded by allowed roots, max files, max bytes, max lines/context, and redaction.",
+      "source": "session-librarian safety guidance at /Users/oneopane/.pi/agent/agents/session-librarian.md:9-15; current bounds at /Users/oneopane/.pi/agent/extensions/pam/index.ts:29-34",
+      "acceptanceCriteria": ["Tools reject paths outside ~/.pi/agent/sessions and PAM_SESSION_ROOTS.", "Defaults and maximums are documented and enforced.", "Returned snippets are redacted and short."]
+    },
+    {
+      "id": "R3",
+      "requirement": "Make session-librarian the preferred evidence workflow and demote pam_find_sessions to a deprecated compatibility wrapper.",
+      "source": "user request; existing tool description at /Users/oneopane/.pi/agent/extensions/pam/index.ts:77-88; session-librarian guidance at /Users/oneopane/.pi/agent/agents/session-librarian.md:34-36",
+      "acceptanceCriteria": ["Prompt/tool guidelines tell general agents to call session-librarian for multi-step evidence work.", "pam_find_sessions remains available only as a compatibility alias during Phase 1 and emits deprecation language."]
+    },
+    {
+      "id": "R4",
+      "requirement": "Expose bounded JSONL APIs usable by the session-librarian: search, excerpt, optional schema validation/inspect.",
+      "source": "user request; current registered tools at /Users/oneopane/.pi/agent/extensions/pam/index.ts:76-100",
+      "acceptanceCriteria": ["New APIs have explicit JSON schema parameters and typed result details.", "Librarian can perform search then line-window verification without reading a whole session file."]
+    },
+    {
+      "id": "R5",
+      "requirement": "Add tests for safety, bounds, schema parsing, redaction, ranking, excerpts, and deprecated wrapper behavior.",
+      "source": "user request; PAM selftest expectation at /Users/oneopane/.pi/agent/extensions/pam/README.md:33",
+      "acceptanceCriteria": ["Unit tests cover root rejection, symlink skip, maxFiles/maxBytes, malformed JSONL, secret redaction, and excerpt line windows.", "Integration/selftest covers registered tool execution shape."]
+    },
+    {
+      "id": "R6",
+      "requirement": "Document APIs, operating runbook, risks, and migration path for operators and agents.",
+      "source": "user request; PAM README runbook at /Users/oneopane/.pi/agent/extensions/pam/README.md:26-33",
+      "acceptanceCriteria": ["README/agent docs name new tools, bounds, examples, and deprecation timeline.", "Docs clarify outputs are evidence aids, not authoritative source of truth."]
+    }
+  ],
+  "decisions": [
+    {
+      "id": "D1",
+      "decisionOrConstraint": "Keep bounded JSONL access in the PAM extension; do not ask session-librarian to use generic read/bash for session files.",
+      "source": "/Users/oneopane/.pi/agent/agents/session-librarian.md:9-15",
+      "reversible": "partial",
+      "notes": "Can move implementation to Pi core later, but current extension is the low-risk home."
+    },
+    {
+      "id": "D2",
+      "decisionOrConstraint": "Phase 1 retains pam_find_sessions as a compatibility wrapper over the new library, then plans removal in Phase 2.",
+      "source": "user request plus /Users/oneopane/.pi/agent/extensions/pam/index.ts:77-88",
+      "reversible": "yes",
+      "notes": "Avoid breaking existing tool availability while shifting guidance and tests to new APIs."
+    },
+    {
+      "id": "D3",
+      "decisionOrConstraint": "Result payloads must include provenance sufficient for later evidence citation: path, line, timestamp when present, event id/parent id when present, and scan coverage warnings.",
+      "source": "/Users/oneopane/.pi/agent/agents/session-librarian.md:23-31",
+      "reversible": "no",
+      "notes": "Traceability is core to this subsystem."
+    }
+  ],
+  "legacyCompatibilityAssessment": {
+    "summary": "Refactor replaces current ad hoc pam_find_sessions implementation path with a schema-aware library and new tool names. Compatibility is temporarily required because pam_find_sessions is currently exposed to agents and documented as a compatibility wrapper.",
+    "items": [
+      {
+        "id": "LEGACY-1",
+        "kind": "tool",
+        "oldPathOrArtifact": "pam_find_sessions registered at /Users/oneopane/.pi/agent/extensions/pam/index.ts:76-89",
+        "replacedBy": "R3/P4 new pam_session_search wrapper and session-librarian workflow",
+        "compatibilityRequired": true,
+        "oldDataCanBreakOrDiscard": false,
+        "migrationRequired": false,
+        "disposition": "retain-temporarily",
+        "ownerPhase": "Phase 1",
+        "rationale": "Existing agent tool instructions may still mention pam_find_sessions."
+      },
+      {
+        "id": "LEGACY-2",
+        "kind": "source",
+        "oldPathOrArtifact": "inline helpers allowedSessionRoot/walkJsonl/projectEvent/scoreSession/findSessionsSafe/sessionExcerptSafe at /Users/oneopane/.pi/agent/extensions/pam/index.ts:29-34",
+        "replacedBy": "P1/P2 extracted src/session-search.ts and typed parser",
+        "compatibilityRequired": false,
+        "oldDataCanBreakOrDiscard": true,
+        "migrationRequired": false,
+        "disposition": "remove-now",
+        "ownerPhase": "Phase 1",
+        "rationale": "Inline helpers are implementation detail; clean design should centralize and test them."
+      },
+      {
+        "id": "LEGACY-3",
+        "kind": "agent-prompt",
+        "oldPathOrArtifact": "/Users/oneopane/.pi/agent/agents/session-librarian.md:34-36 says use pam_find_sessions if only tool available",
+        "replacedBy": "P5 updated prompt naming new bounded tools as primary",
+        "compatibilityRequired": false,
+        "oldDataCanBreakOrDiscard": true,
+        "migrationRequired": false,
+        "disposition": "remove-now",
+        "ownerPhase": "Phase 1",
+        "rationale": "Prompt should reflect the new design once tools exist."
+      }
+    ],
+    "deprecations": [
+      {
+        "id": "DEPRECATE-1",
+        "legacyIds": ["LEGACY-1"],
+        "decision": "retain-with-compatibility",
+        "compatibilityContract": "temporary agent/tool compatibility only; no external API promise",
+        "expiresOrCleanupPhase": "Phase 2",
+        "rationale": "Low-risk incremental migration."
+      }
+    ],
+    "cleanupTasks": [
+      {
+        "id": "CLEANUP-1",
+        "legacyIds": ["LEGACY-2"],
+        "cleanupTask": "Remove inline duplicate helper code from index.ts after extraction.",
+        "targetPhase": "Phase 1",
+        "blocksCleanFinalDesign": true
+      },
+      {
+        "id": "CLEANUP-2",
+        "legacyIds": ["LEGACY-3"],
+        "cleanupTask": "Update session-librarian prompt to remove fallback-first language and document new tool workflow.",
+        "targetPhase": "Phase 1",
+        "blocksCleanFinalDesign": true
+      },
+      {
+        "id": "CLEANUP-3",
+        "legacyIds": ["LEGACY-1"],
+        "cleanupTask": "Remove pam_find_sessions or hide it from default active tools after telemetry shows no usage.",
+        "targetPhase": "Phase 2",
+        "blocksCleanFinalDesign": false
+      }
+    ]
+  },
+  "phaseBoundaries": [
+    {"id": "R1", "intendedPhase": "Phase 1", "rationale": "Core safety/quality requirement for replacement.", "deferralRisk": "high"},
+    {"id": "R2", "intendedPhase": "Phase 1", "rationale": "Required before any new search API is safe.", "deferralRisk": "high"},
+    {"id": "R3", "intendedPhase": "Phase 1", "rationale": "User asked to replace unsafe usage direction now.", "deferralRisk": "high"},
+    {"id": "R4", "intendedPhase": "Phase 1", "rationale": "Enables session-librarian workflow.", "deferralRisk": "high"},
+    {"id": "R5", "intendedPhase": "Phase 1", "rationale": "Safety-sensitive subsystem needs tests before handoff.", "deferralRisk": "high"},
+    {"id": "R6", "intendedPhase": "Phase 1", "rationale": "Operators and agents need changed workflow documented.", "deferralRisk": "medium"},
+    {"id": "CLEANUP-1", "intendedPhase": "Phase 1", "rationale": "Prevents duplicate untested helper paths.", "deferralRisk": "medium"},
+    {"id": "CLEANUP-2", "intendedPhase": "Phase 1", "rationale": "Prevents agents from preferring deprecated tool.", "deferralRisk": "high"},
+    {"id": "CLEANUP-3", "intendedPhase": "Phase 2", "rationale": "Temporary compatibility is deliberate.", "deferralRisk": "low"}
+  ],
+  "implementationSteps": [
+    {
+      "id": "P1",
+      "phase": "Phase 1",
+      "step": "Create src/session-search.ts and move root validation, bounded JSONL walking, redaction, event projection, and excerpt logic out of index.ts with exported typed functions.",
+      "filesOrModules": ["/Users/oneopane/.pi/agent/extensions/pam/src/session-search.ts", "/Users/oneopane/.pi/agent/extensions/pam/index.ts"],
+      "covers": ["R1", "R2", "D1", "CLEANUP-1"],
+      "legacyCleanupLinks": ["LEGACY-2", "CLEANUP-1"],
+      "dependsOn": [],
+      "risk": "medium"
+    },
+    {
+      "id": "P2",
+      "phase": "Phase 1",
+      "step": "Implement schema-aware parsing helpers for Pi session JSONL records: message, toolResult, custom, timestamp/id/parentId, role, toolName, customType, text extraction from content arrays, and malformed-line warning collection.",
+      "filesOrModules": ["/Users/oneopane/.pi/agent/extensions/pam/src/session-search.ts"],
+      "covers": ["R1", "R2", "D3"],
+      "legacyCleanupLinks": [],
+      "dependsOn": ["P1"],
+      "risk": "medium"
+    },
+    {
+      "id": "P3",
+      "phase": "Phase 1",
+      "step": "Add new tool pam_session_search with parameters {query, root?, since?, until?, limit?, maxFiles?, maxBytesPerFile?, eventTypes?, roles?, toolNames?, cwdHint?} and details {query, root, results[], scanned, warnings}; results must include path, line, score, timestamp?, eventType?, role?, toolName?, matchedTerms, snippet, coverage.",
+      "filesOrModules": ["/Users/oneopane/.pi/agent/extensions/pam/index.ts", "/Users/oneopane/.pi/agent/extensions/pam/src/session-search.ts"],
+      "covers": ["R1", "R2", "R4", "D3"],
+      "legacyCleanupLinks": [],
+      "dependsOn": ["P1", "P2"],
+      "risk": "medium"
+    },
+    {
+      "id": "P4",
+      "phase": "Phase 1",
+      "step": "Keep pam_find_sessions as a deprecated wrapper that calls pam_session_search library defaults; update descriptions/rendered text to say compatibility-only and prefer session-librarian/pam_session_search.",
+      "filesOrModules": ["/Users/oneopane/.pi/agent/extensions/pam/index.ts"],
+      "covers": ["R3", "D2"],
+      "legacyCleanupLinks": ["LEGACY-1", "DEPRECATE-1"],
+      "dependsOn": ["P3"],
+      "risk": "low"
+    },
+    {
+      "id": "P5",
+      "phase": "Phase 1",
+      "step": "Update /Users/oneopane/.pi/agent/agents/session-librarian.md to mandate the new bounded tool sequence: pam_session_search first, pam_session_excerpt for verification, then concise evidence output; remove old fallback-first language.",
+      "filesOrModules": ["/Users/oneopane/.pi/agent/agents/session-librarian.md"],
+      "covers": ["R3", "R4", "R6"],
+      "legacyCleanupLinks": ["LEGACY-3", "CLEANUP-2"],
+      "dependsOn": ["P3"],
+      "risk": "low"
+    },
+    {
+      "id": "P6",
+      "phase": "Phase 1",
+      "step": "Add tests/fixtures for session-search library and tool result shapes. Use small synthetic JSONL fixtures covering message/toolResult/custom, malformed lines, secrets, partial scan limits, and outside-root rejection.",
+      "filesOrModules": ["/Users/oneopane/.pi/agent/extensions/pam/test/session-search.test.ts", "/Users/oneopane/.pi/agent/extensions/pam/test/fixtures/sessions/*.jsonl", "/Users/oneopane/.pi/agent/extensions/pam/package.json"],
+      "covers": ["R1", "R2", "R4", "R5"],
+      "legacyCleanupLinks": [],
+      "dependsOn": ["P1", "P2", "P3", "P4"],
+      "risk": "medium"
+    },
+    {
+      "id": "P7",
+      "phase": "Phase 1",
+      "step": "Update README/operator runbook with API examples, default bounds, redaction contract, session-librarian delegation guidance, and deprecation note for pam_find_sessions.",
+      "filesOrModules": ["/Users/oneopane/.pi/agent/extensions/pam/README.md"],
+      "covers": ["R3", "R6"],
+      "legacyCleanupLinks": [],
+      "dependsOn": ["P3", "P4", "P5"],
+      "risk": "low"
+    },
+    {
+      "id": "P8",
+      "phase": "Phase 2",
+      "step": "Remove or hide pam_find_sessions from default active tools after one release/use window; retain CLI docs only if operators still need manual compatibility.",
+      "filesOrModules": ["/Users/oneopane/.pi/agent/extensions/pam/index.ts", "/Users/oneopane/.pi/agent/agents/session-librarian.md", "/Users/oneopane/.pi/agent/extensions/pam/README.md"],
+      "covers": ["R3"],
+      "legacyCleanupLinks": ["LEGACY-1", "CLEANUP-3", "DEPRECATE-1"],
+      "dependsOn": ["P1", "P2", "P3", "P4", "P5", "P6", "P7"],
+      "risk": "medium"
+    }
+  ],
+  "deferredLaterPhaseWork": [
+    {
+      "id": "DEF-1",
+      "deferredRequirementOrWork": "Remove/hide pam_find_sessions compatibility wrapper.",
+      "targetPhase": "Phase 2",
+      "reasonDeferred": "Temporary compatibility is explicitly required in Phase 1 to avoid breaking existing prompts/tools.",
+      "currentPhaseCompatibilityNote": "Wrapper must call the new schema-aware library and clearly emit deprecation language."
+    },
+    {
+      "id": "DEF-2",
+      "deferredRequirementOrWork": "Build a persistent semantic index or embeddings over sessions.",
+      "targetPhase": "Phase 3",
+      "reasonDeferred": "User asked for bounded JSONL tools; indexing changes storage/performance/security tradeoffs and is not needed for safe replacement.",
+      "currentPhaseCompatibilityNote": "Phase 1 API shapes should not preclude future indexed backend; keep search function interface backend-neutral."
+    }
+  ],
+  "validationPlan": [
+    {"id": "V1", "check": "Type/check PAM extension", "commandOrStaticCheck": "bun --check /Users/oneopane/.pi/agent/extensions/pam/index.ts /Users/oneopane/.pi/agent/extensions/pam/src/session-search.ts", "covers": ["R1", "R4"]},
+    {"id": "V2", "check": "Run session-search unit tests", "commandOrStaticCheck": "bun test --cwd /Users/oneopane/.pi/agent/extensions/pam test/session-search.test.ts", "covers": ["R1", "R2", "R5"]},
+    {"id": "V3", "check": "Run PAM selftest if available", "commandOrStaticCheck": "bun run --cwd /Users/oneopane/.pi/agent/extensions/pam selftest", "covers": ["R4", "R5", "R6"]},
+    {"id": "V4", "check": "Manual tool smoke test after /reload", "commandOrStaticCheck": "Call pam_session_search on a narrow known query, then pam_session_excerpt on a returned path/line; verify redacted snippets and warnings.", "covers": ["R2", "R3", "R4"]},
+    {"id": "V5", "check": "Static prompt/doc inspection", "commandOrStaticCheck": "rg -n \"pam_find_sessions|pam_session_search|pam_session_excerpt|session-librarian\" /Users/oneopane/.pi/agent/agents/session-librarian.md /Users/oneopane/.pi/agent/extensions/pam/README.md /Users/oneopane/.pi/agent/extensions/pam/index.ts", "covers": ["R3", "R6"]}
+  ],
+  "risksMitigations": [
+    {"risk": "Accidental leakage of secrets from historical sessions.", "impact": "high", "mitigation": "Keep short snippets, key/token redaction, no whole-session reads, and add tests with synthetic secrets.", "relatedIds": ["R2", "P2", "P6"]},
+    {"risk": "Path traversal or symlink escape outside allowed roots.", "impact": "high", "mitigation": "Use realpath allowlist, reject outside roots, skip symlinks, test both cases.", "relatedIds": ["R2", "P1", "P6"]},
+    {"risk": "Schema parser misses valid Pi content variants.", "impact": "medium", "mitigation": "Treat unknown shapes as warning-bearing records, preserve event type/id/path/line, and add fixtures as variants are discovered.", "relatedIds": ["R1", "P2", "P6"]},
+    {"risk": "Deprecating pam_find_sessions too quickly breaks current agents.", "impact": "medium", "mitigation": "Retain wrapper in Phase 1; remove only in Phase 2 after prompt updates and usage check.", "relatedIds": ["R3", "P4", "P8"]},
+    {"risk": "Search quality regresses because typed parsing ignores raw useful text.", "impact": "medium", "mitigation": "Score over extracted text plus selected metadata; keep safe fallback projection for unknown JSON object fields without returning raw dumps.", "relatedIds": ["R1", "P2", "P3"]}
+  ],
+  "definitionOfDone": [
+    "R1 satisfied by P1-P3 and verified by V1-V2.",
+    "R2 satisfied by P1-P3/P6 and verified by V2/V4.",
+    "R3 satisfied by P4-P5/P7 and verified by V5.",
+    "R4 satisfied by P3 and verified by V1/V4.",
+    "R5 satisfied by P6 and verified by V2/V3.",
+    "R6 satisfied by P5/P7 and verified by V5."
+  ],
+  "planLinterChecklist": {
+    "everyRequirementHasSourcePhaseAcceptanceCriteria": true,
+    "everyCurrentPhaseRequirementMapsToStep": true,
+    "everyCurrentPhaseStepMapsToRequirementDecisionRiskValidation": true,
+    "noImplicitCurrentPhaseDeferral": true,
+    "deferredItemsHaveTargetPhaseRationaleCompatibilityNote": true,
+    "legacyCompatibilityAssessmentPresent": true,
+    "everyLegacyItemHasRequiredFields": true,
+    "retainedLegacyMapsToDeprecationOrCleanup": true,
+    "compatNotRequiredCleanupInCurrentPhaseUnlessJustified": true
+  },
+  "suggestedNextAgent": "worker"
+}

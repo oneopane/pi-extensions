@@ -1,0 +1,84 @@
+{
+  "schemaVersion": "1.0.0",
+  "artifactType": "validationEvidence",
+  "artifactId": "phase2-validation-evidence-pam-extension-native-hardening",
+  "runId": "pam-extension-native-hardening-2026-05-14",
+  "producedBy": "worker",
+  "generatedAt": "2026-05-15T15:43:58.000Z",
+  "repoSnapshot": {
+    "workingDirectory": "/Users/oneopane/.pi",
+    "sourceScope": "agent/extensions/pam and docs/plans/pam-extension-native-hardening only"
+  },
+  "inputs": [
+    {
+      "plan": "docs/plans/pam-extension-native-hardening/plan.md",
+      "phase": "Phase 2 - SDK dispatch",
+      "items": ["P3", "P4", "P3A", "P4A", "R3", "R8", "CLEANUP-2", "LEGACY-2", "LEGACY-4", "DEPRECATE-1", "DEPRECATE-3", "V3", "V4", "V9", "V10", "V11"]
+    }
+  ],
+  "status": "passed",
+  "nextHandoff": {
+    "suggestedAgent": "validator",
+    "instructions": "Review Phase 2 SDK import smoke, fake SDK dispatch validation, shell telemetry, compatibility adapter, and deterministic shadow fixtures. No real model calls were used."
+  },
+  "validationResults": [
+    {
+      "id": "V-PHASE2-SELFTEST",
+      "command": "cd agent/extensions/pam && bun run selftest",
+      "cwd": "/Users/oneopane/.pi",
+      "timestamp": "2026-05-15T15:43:58Z",
+      "exitStatus": 0,
+      "result": "pass",
+      "safeModelPolicy": "selftest sets PAM_FAKE_SDK_DISPATCH=1 for pam_run_agent SDK dispatch checks; smokeTestPiSdkAdapter verifies the real Pi SDK package/export is importable without prompting a model; shadow comparison uses shell dry-run for legacy path",
+      "stdoutExcerpt": "{\n  \"ok\": true,\n  \"cwd\": \"/var/folders/g8/wc0kfff92c9fcc50c6gf6zj80000gn/T/pam-selftest-rEhkbb\",\n  \"agentId\": \"agent-test\",\n  \"taskId\": \"task-c3da892a-1d2f-4046-b1d8-521c4e9e761b\",\n  \"attachmentId\": \"attachment-ed131028-f00f-4a47-ad7a-dc50ac57014c\",\n  \"annotationId\": \"annotation-7211129b-40f3-42a4-9832-b8770a17c9b7\",\n  \"inquiryId\": \"inquiry-3a45d2a5-d38e-4726-8480-022501210ca4\",\n  \"operationalReportPath\": \"/var/folders/g8/wc0kfff92c9fcc50c6gf6zj80000gn/T/pam-selftest-rEhkbb/reports/operational-report-d1f5d50f-69e6-4741-95cd-de8d62472365.json\",\n  \"stressTasks\": 3\n}",
+      "covers": ["V1", "V3", "V4", "V9", "V10", "V11", "R3", "R8", "CLEANUP-2"]
+    },
+    {
+      "id": "V-PHASE2-BUN-TEST",
+      "command": "cd agent/extensions/pam && bun test",
+      "cwd": "/Users/oneopane/.pi",
+      "timestamp": "2026-05-15T15:43:34Z",
+      "exitStatus": 0,
+      "result": "pass",
+      "stdoutExcerpt": "10 pass, 0 fail, 36 expect() calls",
+      "covers": ["V1"]
+    },
+    {
+      "id": "V-PHASE2-LINT-ARTIFACTS",
+      "command": "cd agent/extensions/pam && bun run lint:artifacts",
+      "cwd": "/Users/oneopane/.pi",
+      "timestamp": "2026-05-15T15:43:34Z",
+      "exitStatus": 0,
+      "result": "pass",
+      "stdoutExcerpt": "{ \"ok\": true, \"checked\": 0, \"results\": [] }",
+      "covers": ["V1"]
+    }
+  ],
+  "coverageNotes": [
+    {
+      "id": "COVERAGE-1",
+      "claim": "Compatibility contract is documented with source refs and mappings.",
+      "evidence": ["agent/extensions/pam/docs/pi-minimal-subagent-compatibility.md", "agent/extensions/pam/README.md"]
+    },
+    {
+      "id": "COVERAGE-2",
+      "claim": "Shadow mode is implemented in safe deterministic mode and records comparison telemetry for scout→worker→validator, oracle-only, planner→worker→validator, parallel workers, and worker/validator retry fixtures.",
+      "evidence": ["agent/extensions/pam/src/services/dispatch.ts", "agent/extensions/pam/src/types.ts", "agent/extensions/pam/src/selftest.ts"]
+    },
+    {
+      "id": "COVERAGE-3",
+      "claim": "pam_run_agent selftest covers scout, worker, validator, oracle, planner, researcher, reviewer plus unknown-agent, timeout, shell compatibility, compatibility adapter, and tool execution paths.",
+      "evidence": ["agent/extensions/pam/src/selftest.ts"]
+    },
+    {
+      "id": "COVERAGE-4",
+      "claim": "Real Pi SDK import/export smoke is validated without a model call via smokeTestPiSdkAdapter; full real model dispatch remains operator-approved because it can incur model/tool side effects.",
+      "evidence": ["agent/extensions/pam/src/sdkDispatch.ts", "agent/extensions/pam/src/selftest.ts"]
+    }
+  ],
+  "knownLimitations": [
+    "Phase 2 shadow mode does not make real legacy/model calls; it validates status parity and telemetry using fake SDK plus shell dry-run. Real output-quality comparison remains a later explicit operator-approved validation activity.",
+    "pi-minimal-subagent package remains installed in agent/settings.json until Phase 4 cleanup/hiding after compatibility validation.",
+    "Full real SDK prompt dispatch was not run because it can invoke a model; the implemented SDK adapter is smoke-tested for package/export availability and fake-dispatch tested for store/event behavior."
+  ]
+}
