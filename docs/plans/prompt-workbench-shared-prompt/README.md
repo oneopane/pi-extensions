@@ -7,6 +7,7 @@ Status: draft plan set, reorganized from `docs/plans/prompt-workbench-proposal.m
 - 2026-05-18: initial `packages/shared/src/prompt/` foundation added with core data types, exports, deterministic fragment materializer, and basic materializer tests.
 - 2026-05-18: Phase 2 materializer hardening completed with policy tests, cycle/unsupported-fragment diagnostics, artifact rendering tests, and a shared prompt coupling test.
 - 2026-05-18: Phase 3 primitive and recipe model completed with shared primitive registry, recipe validation, schema alias handling, and tests.
+- 2026-05-18: Phase 4 recipe rendering completed with deterministic recipe/primitive guidance rendering, effective option merging, primitive diagnostics, manifest provenance, and tests.
 
 ## Core invariant
 

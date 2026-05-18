@@ -10,6 +10,7 @@ Suggested test files:
 packages/shared/test/prompt-materializer.test.ts
 packages/shared/test/prompt-recipes.test.ts
 packages/shared/test/prompt-primitives.test.ts
+packages/shared/test/prompt-recipe-renderer.test.ts
 packages/shared/test/prompt-coupling.test.ts
 ```
 
@@ -65,6 +66,19 @@ Validate:
 ```text
 defaultParams -> recipe params -> user params
 ```
+
+### Recipe renderer tests
+
+Validate:
+
+- recipe guidance renders deterministically;
+- improvement guidance and downstream response guidance remain separated;
+- effective options merge recipe defaults, context options, and user option values;
+- disabled primitives are omitted and diagnosed;
+- duplicate non-repeatable primitives use deterministic last-wins behavior;
+- primitive validation warnings/errors are surfaced as render diagnostics;
+- recipe fragments materialize with effective options;
+- render manifests include recipe provenance and primitive application hashes.
 
 ## Prompt Workbench tests/smokes
 

@@ -11,3 +11,4 @@ export * from "./primitive-types";
 export * from "./primitive-registry";
 export * from "./recipe-types";
 export * from "./recipe-parser";
+export * from "./recipe-renderer";

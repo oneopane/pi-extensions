@@ -139,6 +139,8 @@ Acceptance criteria:
 
 ## Phase 4 — Recipe rendering
 
+Status: complete as of 2026-05-18.
+
 Goal: render recipe and primitive metadata into deterministic prompt material.
 
 Items:
@@ -156,10 +158,15 @@ Items:
 
 Acceptance criteria:
 
-- Recipe guidance render is deterministic.
-- Disabled primitives are omitted and diagnosed.
-- Duplicate primitive policy is deterministic.
-- Unknown primitive params warn/error according to validator policy.
+- Recipe guidance render is deterministic. ✅
+- Disabled primitives are omitted and diagnosed. ✅
+- Duplicate primitive policy is deterministic. ✅
+- Unknown primitive params warn/error according to validator policy. ✅
+
+Implemented artifacts:
+
+- `packages/shared/src/prompt/recipe-renderer.ts`
+- `packages/shared/test/prompt-recipe-renderer.test.ts`
 
 ## Phase 5 — Prompt Workbench compatibility adapter
 

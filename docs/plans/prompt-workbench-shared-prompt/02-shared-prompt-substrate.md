@@ -299,7 +299,7 @@ export interface PromptRenderManifest {
 
 `generatedAt` is diagnostic metadata and should not be included in deterministic output hashes.
 
-Current implementation note: fragment-only materialization populates `outputSha256`, `outputBytes`, `artifactRefs`, `truncations`, `diagnostics`, and input/options hashes. `rootAsset`, `assetRefs`, and `primitiveApplications` are intentionally left empty/undefined until recipe, asset, and primitive rendering phases provide those inputs.
+Current implementation note: fragment-only materialization populates `outputSha256`, `outputBytes`, `artifactRefs`, `truncations`, `diagnostics`, and input/options hashes. Recipe rendering now populates `rootAsset`, `assetRefs`, `primitiveApplications`, and recipe/primitive diagnostics for recipe-backed renders.
 
 ## Materializer
 
@@ -313,7 +313,7 @@ materializePrompt(
 ): Promise<PromptRenderResult>
 ```
 
-Later recipe-aware API may accept `PromptRecipe` once recipe rendering exists.
+Recipe-aware rendering is provided by `renderRecipeGuidance(recipe, options)` in `recipe-renderer.ts`; `materializePrompt()` remains the lower-level fragment materializer.
 
 Determinism rule:
 
@@ -452,6 +452,35 @@ Validation decisions:
 - callers can require authored `assetType` via validation options;
 - recipe `defaults` are generic JSON objects, not Prompt Workbench `ImproveOptions`;
 - shared does not parse YAML in v1.
+
+## Recipe renderer
+
+Current implementation exports:
+
+```ts
+renderRecipeGuidance(recipe, options)
+renderPromptRecipeGuidance(recipe, options)
+mergeRecipeRenderOptions(recipe, contextOptions, optionValues)
+renderRecipeImprovementGuidance(recipe)
+renderRecipeDownstreamResponseGuidance(recipe)
+renderOptionsBlock(options)
+```
+
+Renderer behavior:
+
+- renders recipe metadata, effective options/defaults, recipe improvement guidance, primitive improvement guidance, recipe downstream response guidance, primitive downstream guidance, and optional recipe fragments;
+- keeps improvement guidance and downstream response guidance in separate returned sections;
+- merges effective options in this order:
+
+```text
+recipe.defaults -> render context options -> render optionValues
+```
+
+- validates primitive applications against the supplied registry or the core registry;
+- surfaces primitive validation warnings/errors as render diagnostics;
+- omits disabled primitives and reports `disabled-primitive` diagnostics;
+- applies deterministic last-wins behavior for duplicate non-repeatable primitives;
+- records recipe provenance and primitive application parameter hashes in the render manifest.
 
 ## Transformer contracts
 
