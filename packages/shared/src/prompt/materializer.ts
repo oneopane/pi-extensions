@@ -59,6 +59,7 @@ export async function materializePrompt(
     optionsHash: context.options === undefined ? undefined : stableHash(context.options),
     outputSha256: sha256Hex(text),
     outputBytes: byteLength(text),
+    // Fragment-only materialization has no root asset/asset refs yet. Recipe and asset phases will populate these fields.
     assetRefs: [],
     artifactRefs: state.artifactRefs,
     truncations: state.truncations,
@@ -74,6 +75,11 @@ async function renderFragment(
   state: RenderState,
   path: string,
 ): Promise<string> {
+  if (!fragment || typeof fragment !== "object" || typeof (fragment as { kind?: unknown }).kind !== "string") {
+    state.diagnostics.push(promptDiagnostic("error", "unsupported-fragment", "Unsupported prompt fragment shape", { path }));
+    return "";
+  }
+
   switch (fragment.kind) {
     case "text": return fragment.text;
     case "compose": return joinRendered(await renderChildren(fragment.fragments, context, services, state, path), fragment.separator ?? "\n\n");
@@ -111,6 +117,11 @@ async function renderFragment(
     case "when": return evaluatePromptCondition(fragment.condition, context)
       ? renderFragment(fragment.fragment, context, services, state, `${path}.fragment`)
       : "";
+    default: {
+      const kind = (fragment as { kind?: unknown }).kind;
+      state.diagnostics.push(promptDiagnostic("error", "unsupported-fragment", `Unsupported prompt fragment kind '${String(kind)}'`, { path }));
+      return "";
+    }
   }
 }
 
@@ -224,5 +235,6 @@ function applyRootBudget(text: string, context: PromptRenderContext, state: Rend
     state.diagnostics.push(promptDiagnostic("error", "budget-exceeded", `Rendered prompt exceeded ${maxBytes} bytes`, { path: "$root" }));
     return text;
   }
+  state.diagnostics.push(promptDiagnostic("warning", "budget-exceeded", `Rendered prompt exceeded ${maxBytes} bytes and was truncated`, { path: "$root" }));
   return truncateText(text, maxBytes, "\n[truncated]", state, "$root");
 }
