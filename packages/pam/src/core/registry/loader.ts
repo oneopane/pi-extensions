@@ -64,7 +64,8 @@ async function cacheBustedRelativeImports(source: string, sourcePath: string, ca
     return `${pathToFileURL(cachePath).href}?pamRegistryReload=${encodeURIComponent(cacheToken)}`;
   };
   const staticRewritten = await replaceImportSpecifiers(source, /(\bfrom\s*["'])(\.{1,2}\/[^"']*)(["'])/g, rewriteSpecifier);
-  return replaceImportSpecifiers(staticRewritten, /(\bimport\s*\(\s*["'])(\.{1,2}\/[^"']*)(["']\s*\))/g, rewriteSpecifier);
+  const sideEffectRewritten = await replaceImportSpecifiers(staticRewritten, /(\bimport\s*["'])(\.{1,2}\/[^"']*)(["'])/g, rewriteSpecifier);
+  return replaceImportSpecifiers(sideEffectRewritten, /(\bimport\s*\(\s*["'])(\.{1,2}\/[^"']*)(["']\s*\))/g, rewriteSpecifier);
 }
 
 async function discoverTsFiles(root: string, scope: RegistryScope): Promise<RegistryFile[]> {

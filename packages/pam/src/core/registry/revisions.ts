@@ -16,7 +16,7 @@ export function stableHash(value: unknown): string { return sha256Text(stableStr
 export function safeName(value: string): string { return value.replace(/[^a-zA-Z0-9._-]+/g, "-"); }
 export function revisionSourcePath(store: MeshStore, revisionId: string): string { return join(store.agentRevisionsDir, "sources", `${safeName(revisionId)}.ts`); }
 export function revisionRecordPath(store: MeshStore, revisionId: string): string { return join(store.agentRevisionsDir, `${safeName(revisionId)}.json`); }
-export function asDefinitionSummary(revision: TypedAgentRevisionRecord): TypedDefinitionSummary { return { id: revision.agentId, kind: revision.definitionKind, description: revision.description, currentRevisionId: revision.revisionId, status: revision.status, trustOrigin: revision.trustOrigin, sourcePath: revision.sourcePath, sourceHash: revision.sourceHash, inputSchema: revision.inputSchema, outputSchema: revision.outputSchema, defaults: revision.defaults }; }
+export function asDefinitionSummary(revision: TypedAgentRevisionRecord): TypedDefinitionSummary { return { id: revision.agentId, kind: revision.definitionKind, description: revision.description, currentRevisionId: revision.revisionId, status: revision.status, trustOrigin: revision.trustOrigin, sourcePath: revision.sourcePath, sourceHash: revision.sourceHash, inputSchema: revision.inputSchema, outputSchema: revision.outputSchema, defaults: revision.defaults, metadata: revision.metadata }; }
 
 export function loadedDefinitionToRevision(loaded: LoadedRegistryDefinition<AgentDefinition>, previous?: TypedAgentRevisionRecord, immutableSourcePath?: string): TypedAgentRevisionRecord {
   const definition = loaded.definition;
@@ -37,6 +37,7 @@ export function loadedDefinitionToRevision(loaded: LoadedRegistryDefinition<Agen
     description: definition.description,
     inputSchema: toJsonSchema(definition.input),
     outputSchema: toJsonSchema(definition.output),
-    defaults: definition.defaults
+    defaults: definition.defaults,
+    metadata: definition.metadata
   };
 }

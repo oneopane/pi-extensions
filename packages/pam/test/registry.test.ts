@@ -119,6 +119,25 @@ describe("typed registry", () => {
     expect(await readFile(draftPath, "utf8")).toBe(beforeDraftSource);
   });
 
+  test("reload cache-busts unchanged agent dependencies", async () => {
+    const { root, store } = await tempStore();
+    const libPath = join(root, ".pi", "pam", "lib", "shared.ts");
+    const agentPath = join(root, ".pi", "pam", "agents", "dependency-agent.ts");
+    await writeModule(libPath, `import { z } from ${JSON.stringify(sdkUrl)};\n(globalThis as any).__pamDependencyDescription = "First description";\nexport const Output = z.object({ first: z.string() });`);
+    await writeModule(agentPath, `import { defineAgent, z } from ${JSON.stringify(sdkUrl)};\nimport { Output } from "../lib/shared";\nimport "../lib/shared";\nexport default defineAgent({ id: "dependency-agent", description: (globalThis as any).__pamDependencyDescription, input: z.object({ task: z.string() }), output: Output, task: ctx => ctx.input.task });`);
+
+    await reloadRegistry(store, { cwd: root });
+    const first = (await store.load()).typedRegistry?.agents?.["dependency-agent"];
+    expect(first?.description).toBe("First description");
+    expect(first?.outputSchema.properties).toHaveProperty("first");
+
+    await writeModule(libPath, `import { z } from ${JSON.stringify(sdkUrl)};\n(globalThis as any).__pamDependencyDescription = "Second description";\nexport const Output = z.object({ second: z.string() });`);
+    await reloadRegistry(store, { cwd: root });
+    const second = (await store.load()).typedRegistry?.agents?.["dependency-agent"];
+    expect(second?.description).toBe("Second description");
+    expect(second?.outputSchema.properties).toHaveProperty("second");
+  });
+
   test("service API wraps reload/list/show registry operations", async () => {
     const { root, store } = await tempStore();
     await writeModule(join(root, ".pi", "pam", "agents", "service-agent.ts"), agentSource("service-agent"));

@@ -7,6 +7,17 @@ export type AgentRevisionStatus = "draft" | "approved" | "active" | "archived";
 export type AgentPersistence = "ephemeral" | "saved";
 export type AgentRevisionMode = "create" | "revise" | "supersede" | "split";
 
+export type AgentCost = "FREE" | "CHEAP" | "EXPENSIVE";
+export type AgentCategory = "planning" | "exploration" | "implementation" | "review" | "validation" | "docs" | "advisory" | "utility" | "orchestration" | "other";
+export interface AgentTrigger { domain: string; trigger: string }
+export interface AgentMetadata {
+  category?: AgentCategory;
+  cost?: AgentCost;
+  triggers?: AgentTrigger[];
+  useWhen?: string[];
+  avoidWhen?: string[];
+}
+
 export interface AgentDefaults {
   policy?: string;
   model?: string;
@@ -24,6 +35,7 @@ export interface ModelBackedAgentDefinition<TInput = unknown, TOutput = unknown>
   input: TypedSchema<TInput>;
   output: TypedSchema<TOutput>;
   defaults?: AgentDefaults;
+  metadata?: AgentMetadata;
   system?: string | PromptFragment;
   task: (ctx: AgentTaskContext<TInput>) => string | Promise<string>;
 }
@@ -35,6 +47,7 @@ export interface CompositeAgentDefinition<TInput = unknown, TOutput = unknown> {
   input: TypedSchema<TInput>;
   output: TypedSchema<TOutput>;
   defaults?: AgentDefaults;
+  metadata?: AgentMetadata;
   run: (ctx: CompositeAgentContext<TInput>) => TOutput | Promise<TOutput>;
 }
 

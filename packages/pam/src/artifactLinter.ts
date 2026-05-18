@@ -10,11 +10,31 @@ async function files(root: string): Promise<string[]> { const s = await stat(roo
 function isObject(value: unknown): value is Record<string, unknown> { return !!value && typeof value === "object" && !Array.isArray(value); }
 function ids(items: unknown, key = "id"): Set<string> { return new Set(Array.isArray(items) ? items.map((x: any) => x?.[key]).filter((x: unknown): x is string => typeof x === "string") : []); }
 function hasEvidence(items: unknown): boolean { return Array.isArray(items) && items.length > 0; }
+function evidenceIds(json: any): Set<string> { return ids(json.evidence); }
+function lintEvidenceBackedClaims(json: any, issues: string[]): void {
+  const evidence = evidenceIds(json);
+  for (const claim of Array.isArray(json.claims) ? json.claims : []) {
+    const citationIds = Array.isArray(claim.citationIds) ? claim.citationIds : [];
+    const claimEvidenceIds = Array.isArray(claim.evidenceIds) ? claim.evidenceIds : [];
+    if (!citationIds.length && !claimEvidenceIds.length) issues.push(`claimMissingEvidence:${claim.id ?? "unknown"}`);
+    for (const evidenceId of claimEvidenceIds) if (!evidence.has(evidenceId)) issues.push(`claimReferencesMissingEvidence:${claim.id ?? "unknown"}:${evidenceId}`);
+  }
+  for (const result of Array.isArray(json.results) ? json.results : []) {
+    const status = result.status;
+    const resultEvidenceIds = Array.isArray(result.evidenceIds) ? result.evidenceIds : [];
+    if ((status === "implemented" || status === "pass") && !resultEvidenceIds.length) issues.push(`resultPassMissingEvidence:${result.requirementId ?? result.id ?? "unknown"}`);
+    for (const evidenceId of resultEvidenceIds) if (!evidence.has(evidenceId)) issues.push(`resultReferencesMissingEvidence:${result.requirementId ?? result.id ?? "unknown"}:${evidenceId}`);
+  }
+  for (const gap of [...(Array.isArray(json.gaps) ? json.gaps : []), ...(Array.isArray(json.blockingGaps) ? json.blockingGaps : [])]) {
+    if ((gap.severity === "critical" || gap.severity === "major") && !hasEvidence(gap.evidence)) issues.push(`gapMissingEvidence:${gap.id ?? "unknown"}`);
+  }
+}
 function lintArtifact(json: any): string[] {
   const issues: string[] = [];
   for (const key of required) if (!(key in json)) issues.push(`missing:${key}`);
   if (json.artifactType && !knownTypes.has(json.artifactType)) issues.push(`unknownArtifactType:${json.artifactType}`);
   if (!isObject(json.nextHandoff)) issues.push("nextHandoff:notObject");
+  lintEvidenceBackedClaims(json, issues);
   const fixIds = ids(json.fixes);
   for (const finding of Array.isArray(json.findings) ? json.findings : []) {
     if ((finding.severity === "major" || finding.severity === "critical") && !Array.isArray(finding.fixIds)) issues.push(`findingMissingFixIds:${finding.id ?? "unknown"}`);
