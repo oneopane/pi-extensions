@@ -155,7 +155,7 @@ export class PamDashboardModal implements Component {
     private readonly theme: any,
     private readonly done: (action: DashboardAction) => void,
     private readonly refreshData: () => Promise<DashboardData>,
-    private readonly runAttentionAction: (kind: "acknowledge" | "resolve-attention", ref: PamObjectRef) => Promise<void>
+    private readonly runAttentionAction: (kind: "acknowledge" | "resolve-attention", ref: PamObjectRef) => Promise<void> = async () => {}
   ) {}
 
   private currentSection(): DashboardSectionId { return SECTIONS[this.sectionIndex]?.id ?? "overview"; }

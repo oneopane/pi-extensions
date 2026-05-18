@@ -154,7 +154,7 @@ describe("mesh store durability", () => {
   test("sqlite migration dry-run parses sources without creating sqlite db", async () => {
     const root = await mkdtemp(join(tmpdir(), "pam-sqlite-dry-run-test-"));
     const jsonStore = new MeshStore(join(root, "store"), root);
-    await jsonStore.update("seed", state => { state.runs["run-dry"] = { runId: "run-dry", status: "queued", rootTaskIds: [], createdAt: "2026-05-17T00:00:00.000Z", updatedAt: "2026-05-17T00:00:00.000Z" }; });
+    await jsonStore.update("seed", state => { state.runs["run-dry"] = { runId: "run-dry", status: "open", rootTaskIds: [], createdAt: "2026-05-17T00:00:00.000Z", updatedAt: "2026-05-17T00:00:00.000Z" }; });
     const sqlitePath = join(root, "dry.sqlite");
     const report = await migrateJsonStoreToSqlite({ root: join(root, "store"), cwd: root, sqlitePath, outDir: join(root, "reports"), dryRun: true });
     expect(report.counts.runs).toBe(1);

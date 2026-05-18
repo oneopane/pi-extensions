@@ -20,7 +20,7 @@ describe("RLM workspace standard behavior", () => {
         summary: `processed ${item.itemId}`,
         refs: [`contextHandle:${contextHandleId}`],
         artifactRefs: [`artifact:${item.itemId}`],
-        childItems: item.depth === 0 ? [{ prompt: "Explore branch A", payload: { branch: "A" } }, { prompt: "Explore branch B", payload: { branch: "B" } }] : []
+        childItems: item.depth === 0 ? ([{ prompt: "Explore branch A", payload: { branch: "A" } }, { prompt: "Explore branch B", payload: { branch: "B" } }] as any) : []
       })
     });
 

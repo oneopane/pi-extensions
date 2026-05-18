@@ -6,7 +6,7 @@ export default defineCompositeAgent({
   input: z.object({ task: z.string() }),
   output: z.object({ approved: z.boolean(), summary: z.string(), iterations: z.number() }),
   defaults: { policy: "no-tools" },
-  async run(ctx) {
+  async run(ctx: any) {
     const loop = await ctx.flow.loop({
       maxIterations: 2,
       body: ({ previous }) => ctx.flow.chain()

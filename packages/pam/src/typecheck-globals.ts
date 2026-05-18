@@ -8,6 +8,7 @@ declare module "@earendil-works/pi-coding-agent" {
   export const AgentSession: any;
   export const AgentSessionRuntime: any;
   export function createAgentSession(...args: any[]): any;
+  export function initTheme(...args: any[]): any;
   export function defineTool(...args: any[]): any;
   export function createCodingTools(...args: any[]): any;
   export function createReadTool(...args: any[]): any;

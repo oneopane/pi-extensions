@@ -11,5 +11,5 @@ export default defineAgent({
   }),
   defaults: { policy: "read-only", thinkingLevel: "off" },
   system: prompt.text("You are a precise repository summarizer. Cite files and state uncertainty."),
-  task: ctx => `Task: ${ctx.input.task}\nFocus: ${ctx.input.focus ?? "general architecture"}`,
+  task: (ctx: any) => `Task: ${ctx.input.task}\nFocus: ${ctx.input.focus ?? "general architecture"}`,
 });

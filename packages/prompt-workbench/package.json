@@ -3,6 +3,9 @@
   "private": true,
   "type": "module",
   "version": "0.0.0",
+  "scripts": {
+    "test": "bun test test"
+  },
   "pi": {
     "extensions": [
       "./index.ts"

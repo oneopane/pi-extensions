@@ -20,13 +20,22 @@
     ]
   },
   "scripts": {
-    "typecheck": "bun run typecheck:improvement-kit && bun run typecheck:pam && bun run typecheck:prompt-workbench && bun run typecheck:shared",
+    "typecheck": "bun run typecheck:src && bun run typecheck:test",
+    "typecheck:src": "bun run typecheck:improvement-kit && bun run typecheck:pam && bun run typecheck:prompt-workbench && bun run typecheck:shared",
     "typecheck:shared": "tsc -p packages/shared/tsconfig.json",
     "typecheck:improvement-kit": "tsc -p packages/improvement-kit/tsconfig.json",
     "typecheck:pam": "tsc -p packages/pam/tsconfig.json",
     "typecheck:prompt-workbench": "tsc -p packages/prompt-workbench/tsconfig.json",
-    "test": "bun run test:improvement-kit && bun run test:pam",
+    "typecheck:test": "bun run typecheck:test:shared && bun run typecheck:test:prompt-workbench && bun run typecheck:test:improvement-kit && bun run typecheck:test:pam",
+    "typecheck:test:shared": "tsc -p packages/shared/tsconfig.test.json",
+    "typecheck:test:improvement-kit": "tsc -p packages/improvement-kit/tsconfig.test.json",
+    "typecheck:test:pam": "tsc -p packages/pam/tsconfig.test.json",
+    "typecheck:test:prompt-workbench": "tsc -p packages/prompt-workbench/tsconfig.test.json",
+    "test": "bun run test:shared && bun run test:prompt-workbench && bun run test:improvement-kit && bun run test:pam",
+    "test:shared": "cd packages/shared && bun test test",
     "test:improvement-kit": "cd packages/improvement-kit && bun test test",
-    "test:pam": "cd packages/pam && bun test test"
+    "test:pam": "cd packages/pam && bun test test",
+    "test:prompt-workbench": "cd packages/prompt-workbench && bun test test",
+    "test:pi-rpc": "cd packages/shared && PI_RPC_EXTENSION_SMOKE=1 bun test test/pi-rpc-smoke.test.ts"
   }
 }

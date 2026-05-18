@@ -9,6 +9,7 @@ import { serviceContext } from "../src/services/context";
 import { attentionProjectionService, deriveAttentionItems, inspectPamObject } from "../src/services/projections";
 import { MeshStore, sha256Text } from "../src/store";
 import type { InvocationManifest } from "../src/types";
+import { withEnv } from "./helpers";
 
 async function tempStore(prefix = "pam-attention-test-") {
   const root = await mkdtemp(join(tmpdir(), prefix));
@@ -161,38 +162,40 @@ describe("PAM attention projection", () => {
   test("attention projections and refreshPamUi are attention-first", async () => {
     const { root } = await tempStore("pam-attention-ui-test-");
     const storeRoot = join(root, "runtime-store");
-    process.env.PAM_STORE_DIR = storeRoot;
-    const store = getPamStore(storeRoot, process.cwd());
-    await store.init();
-    await seedAttentionState(store);
+    await withEnv({ PAM_STORE_DIR: storeRoot }, async () => {
+      const store = getPamStore(storeRoot, process.cwd());
+      await store.init();
+      await seedAttentionState(store);
 
-    const attention = await attentionProjectionService(serviceContext(store), { limit: 3 });
-    expect(attention.length).toBeGreaterThan(0);
-    expect(attention[0].ref.type).toBe("attentionItem");
-    expect(formatPamObjectRef(attention[0].ref)).toStartWith("attentionItem:attn-");
+      const attention = await attentionProjectionService(serviceContext(store), { limit: 3 });
+      expect(attention.length).toBeGreaterThan(0);
+      expect(attention[0].ref.type).toBe("attentionItem");
+      expect(formatPamObjectRef(attention[0].ref)).toStartWith("attentionItem:attn-");
 
-    const status: Record<string, string> = {};
-    const widgets: Record<string, string[]> = {};
-    const snapshot = await refreshPamUi({ hasUI: true, ui: { setStatus: (key: string, value: string) => { status[key] = value; }, setWidget: (key: string, lines: string[]) => { widgets[key] = lines; } } });
+      const status: Record<string, string> = {};
+      const widgets: Record<string, string[]> = {};
+      const snapshot = await refreshPamUi({ hasUI: true, ui: { setStatus: (key: string, value: string) => { status[key] = value; }, setWidget: (key: string, lines: string[]) => { widgets[key] = lines; } } });
 
-    expect(snapshot.attention.open).toBeGreaterThan(0);
-    expect(status.pam).toContain("PAM: attention=");
-    expect(widgets.pam).toEqual([]);
+      expect(snapshot.attention.open).toBeGreaterThan(0);
+      expect(status.pam).toContain("PAM: attention=");
+      expect(widgets.pam).toEqual([]);
+    });
   });
 
   test("refreshPamUi suppresses dashboard noise when attention is clear", async () => {
     const { root } = await tempStore("pam-attention-clear-ui-test-");
     const storeRoot = join(root, "runtime-store");
-    process.env.PAM_STORE_DIR = storeRoot;
-    const store = getPamStore(storeRoot, process.cwd());
-    await store.init();
+    await withEnv({ PAM_STORE_DIR: storeRoot }, async () => {
+      const store = getPamStore(storeRoot, process.cwd());
+      await store.init();
 
-    const status: Record<string, string> = {};
-    const widgets: Record<string, string[]> = {};
-    const snapshot = await refreshPamUi({ hasUI: true, ui: { setStatus: (key: string, value: string) => { status[key] = value; }, setWidget: (key: string, lines: string[]) => { widgets[key] = lines; } } });
+      const status: Record<string, string> = {};
+      const widgets: Record<string, string[]> = {};
+      const snapshot = await refreshPamUi({ hasUI: true, ui: { setStatus: (key: string, value: string) => { status[key] = value; }, setWidget: (key: string, lines: string[]) => { widgets[key] = lines; } } });
 
-    expect(snapshot.attention.open).toBe(0);
-    expect(status.pam).toBe("PAM: attention clear");
-    expect(widgets.pam).toEqual([]);
+      expect(snapshot.attention.open).toBe(0);
+      expect(status.pam).toBe("PAM: attention clear");
+      expect(widgets.pam).toEqual([]);
+    });
   });
 });

@@ -32,7 +32,7 @@ describe("PAM renderers", () => {
     expect(expandedCall).toContain("Arguments:");
     expect(expandedCall.length).toBeLessThan(2500);
 
-    const noisyActivities = Array.from({ length: 200 }, (_, i) => ({ type: "message_update", messageType: i % 2 ? "text_delta" : "thinking_delta" }));
+    const noisyActivities: any[] = Array.from({ length: 200 }, (_, i) => ({ type: "message_update", messageType: i % 2 ? "text_delta" : "thinking_delta" }));
     noisyActivities.push({ type: "tool_execution_start", toolName: "read" });
     const result = { content: [{ type: "text", text: Array.from({ length: 100 }, (_, i) => `line ${i}`).join("\n") }], details: { status: { agents: 2, runs: 3, queued: 0, running: 1 }, recentEvents: [{ id: "evt-1" }], activities: noisyActivities, runId: "run-1", invocationId: "inv-1" } };
     const collapsed = renderers.renderResult(result, { expanded: false }, theme).render(120).join("\n");
