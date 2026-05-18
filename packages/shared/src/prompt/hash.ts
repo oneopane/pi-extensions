@@ -1,4 +1,7 @@
 import { createHash } from "node:crypto";
+import { TextDecoder } from "node:util";
+
+const utf8FatalDecoder = new TextDecoder("utf-8", { fatal: true });
 
 export function sha256Hex(value: string | Uint8Array): string {
   return createHash("sha256").update(value).digest("hex");
@@ -11,18 +14,28 @@ export function byteLength(value: string): number {
 export function byteTruncate(value: string, maxBytes: number): { text: string; truncated: boolean; originalBytes: number; renderedBytes: number } {
   const originalBytes = byteLength(value);
   if (originalBytes <= maxBytes) return { text: value, truncated: false, originalBytes, renderedBytes: originalBytes };
+  if (!Number.isFinite(maxBytes) || maxBytes <= 0) return { text: "", truncated: true, originalBytes, renderedBytes: 0 };
+
   const source = Buffer.from(value);
-  let end = Math.max(0, maxBytes);
-  let text = source.subarray(0, end).toString("utf8");
-  while (byteLength(text) > maxBytes && end > 0) {
+  let end = Math.min(source.length, Math.floor(maxBytes));
+  while (end > 0) {
+    const text = decodeUtf8Prefix(source, end);
+    if (text !== undefined) return { text, truncated: true, originalBytes, renderedBytes: byteLength(text) };
     end -= 1;
-    text = source.subarray(0, end).toString("utf8");
   }
-  return { text, truncated: true, originalBytes, renderedBytes: byteLength(text) };
+  return { text: "", truncated: true, originalBytes, renderedBytes: 0 };
 }
 
 export function stableStringify(value: unknown): string {
   return JSON.stringify(sortJson(value));
+}
+
+function decodeUtf8Prefix(source: Buffer, end: number): string | undefined {
+  try {
+    return utf8FatalDecoder.decode(source.subarray(0, end) as unknown as Uint8Array);
+  } catch {
+    return undefined;
+  }
 }
 
 function sortJson(value: unknown): unknown {

@@ -1,5 +1,5 @@
 import type { PromptArtifactRef, PromptResolvedArtifact } from "./artifacts";
-import { evaluatePromptCondition } from "./conditions";
+import { evaluatePromptCondition, validatePromptCondition } from "./conditions";
 import { promptDiagnostic, type PromptRenderDiagnostic } from "./diagnostics";
 import type { PromptMaterialFragment } from "./fragments";
 import { byteLength, byteTruncate, sha256Hex, stableHash } from "./hash";
@@ -76,22 +76,38 @@ async function renderFragment(
   path: string,
 ): Promise<string> {
   if (!fragment || typeof fragment !== "object" || typeof (fragment as { kind?: unknown }).kind !== "string") {
-    state.diagnostics.push(promptDiagnostic("error", "unsupported-fragment", "Unsupported prompt fragment shape", { path }));
-    return "";
+    return invalidFragment(state, path, "Unsupported prompt fragment shape");
   }
 
   switch (fragment.kind) {
-    case "text": return fragment.text;
-    case "compose": return joinRendered(await renderChildren(fragment.fragments, context, services, state, path), fragment.separator ?? "\n\n");
-    case "join": return joinRendered(await renderChildren(fragment.fragments, context, services, state, path), fragment.separator);
+    case "text": return typeof fragment.text === "string"
+      ? fragment.text
+      : invalidFragment(state, `${path}.text`, "Text fragment text must be a string");
+    case "compose": {
+      if (!Array.isArray(fragment.fragments)) return invalidFragment(state, `${path}.fragments`, "Compose fragment fragments must be an array");
+      if (fragment.separator !== undefined && typeof fragment.separator !== "string") return invalidFragment(state, `${path}.separator`, "Compose fragment separator must be a string");
+      return joinRendered(await renderChildren(fragment.fragments, context, services, state, path), fragment.separator ?? "\n\n");
+    }
+    case "join": {
+      if (!Array.isArray(fragment.fragments)) return invalidFragment(state, `${path}.fragments`, "Join fragment fragments must be an array");
+      if (typeof fragment.separator !== "string") return invalidFragment(state, `${path}.separator`, "Join fragment separator must be a string");
+      return joinRendered(await renderChildren(fragment.fragments, context, services, state, path), fragment.separator);
+    }
     case "section": {
+      if (typeof fragment.title !== "string" || !fragment.title.trim()) return invalidFragment(state, `${path}.title`, "Section fragment title must be a non-empty string");
+      if (!Array.isArray(fragment.fragments)) return invalidFragment(state, `${path}.fragments`, "Section fragment fragments must be an array");
       const body = joinRendered(await renderChildren(fragment.fragments, context, services, state, path), "\n\n");
       if (!body.trim()) return "";
-      const level = fragment.level ?? 2;
+      const level = normalizeHeadingLevel(fragment.level, state, `${path}.level`);
       return `${"#".repeat(level)} ${fragment.title}\n\n${body}`;
     }
-    case "ref": return renderRef(fragment.id, Boolean(fragment.optional), context, services, state, path);
+    case "ref": {
+      if (typeof fragment.id !== "string" || !fragment.id.trim()) return invalidFragment(state, `${path}.id`, "Ref fragment id must be a non-empty string");
+      if (fragment.optional !== undefined && typeof fragment.optional !== "boolean") return invalidFragment(state, `${path}.optional`, "Ref fragment optional must be a boolean");
+      return renderRef(fragment.id, Boolean(fragment.optional), context, services, state, path);
+    }
     case "firstAvailable": {
+      if (!Array.isArray(fragment.fragments)) return invalidFragment(state, `${path}.fragments`, "FirstAvailable fragment fragments must be an array");
       for (const [index, child] of fragment.fragments.entries()) {
         const rendered = await renderFragment(child, context, services, state, `${path}.fragments[${index}]`);
         if (rendered.trim()) return rendered;
@@ -99,6 +115,7 @@ async function renderFragment(
       return "";
     }
     case "dedupe": {
+      if (!Array.isArray(fragment.fragments)) return invalidFragment(state, `${path}.fragments`, "Dedupe fragment fragments must be an array");
       const seen = new Set<string>();
       const rendered = [];
       for (const [index, child] of fragment.fragments.entries()) {
@@ -110,17 +127,28 @@ async function renderFragment(
       return rendered.join("\n\n");
     }
     case "truncate": {
+      if (!isNonNegativeFiniteNumber(fragment.maxBytes)) return invalidFragment(state, `${path}.maxBytes`, "Truncate fragment maxBytes must be a non-negative finite number");
+      if (fragment.marker !== undefined && typeof fragment.marker !== "string") return invalidFragment(state, `${path}.marker`, "Truncate fragment marker must be a string");
       const rendered = await renderFragment(fragment.fragment, context, services, state, `${path}.fragment`);
       return truncateText(rendered, fragment.maxBytes, fragment.marker ?? "\n[truncated]", state, path);
     }
-    case "artifact": return renderArtifact(fragment.ref, fragment.include ?? "metadata", fragment.maxBytes, services, state, path);
-    case "when": return evaluatePromptCondition(fragment.condition, context)
-      ? renderFragment(fragment.fragment, context, services, state, `${path}.fragment`)
-      : "";
+    case "artifact": {
+      if (!isPromptArtifactRef(fragment.ref)) return invalidFragment(state, `${path}.ref`, "Artifact fragment ref must be an object with a valid type");
+      const include = fragment.include ?? "metadata";
+      if (include !== "metadata" && include !== "content") return invalidFragment(state, `${path}.include`, "Artifact fragment include must be 'metadata' or 'content'");
+      if (fragment.maxBytes !== undefined && !isNonNegativeFiniteNumber(fragment.maxBytes)) return invalidFragment(state, `${path}.maxBytes`, "Artifact fragment maxBytes must be a non-negative finite number");
+      return renderArtifact(fragment.ref, include, fragment.maxBytes, services, state, path);
+    }
+    case "when": {
+      const conditionIssues = validatePromptCondition(fragment.condition, `${path}.condition`).issues;
+      if (conditionIssues.length > 0) return invalidFragment(state, conditionIssues[0]!.path, conditionIssues[0]!.message);
+      return evaluatePromptCondition(fragment.condition, context)
+        ? renderFragment(fragment.fragment, context, services, state, `${path}.fragment`)
+        : "";
+    }
     default: {
       const kind = (fragment as { kind?: unknown }).kind;
-      state.diagnostics.push(promptDiagnostic("error", "unsupported-fragment", `Unsupported prompt fragment kind '${String(kind)}'`, { path }));
-      return "";
+      return invalidFragment(state, path, `Unsupported prompt fragment kind '${String(kind)}'`);
     }
   }
 }
@@ -193,6 +221,7 @@ async function renderArtifact(
 
   const limit = maxBytes ?? ref.maxBytes;
   if (limit === undefined) return resolved.content;
+  if (!isNonNegativeFiniteNumber(limit)) return invalidFragment(state, `${path}.maxBytes`, "Artifact content maxBytes must be a non-negative finite number", ref.id);
   return truncateText(resolved.content, limit, "\n[truncated]", state, path, ref.id);
 }
 
@@ -226,6 +255,10 @@ function truncateText(text: string, maxBytes: number, marker: string, state: Ren
 function applyRootBudget(text: string, context: PromptRenderContext, state: RenderState): string {
   const maxBytes = context.budgets?.maxBytes;
   if (maxBytes === undefined || byteLength(text) <= maxBytes) return text;
+  if (!isNonNegativeFiniteNumber(maxBytes)) {
+    state.diagnostics.push(promptDiagnostic("error", "budget-exceeded", `Rendered prompt root budget is invalid: ${String(maxBytes)}`, { path: "$root" }));
+    return text;
+  }
   const policy = context.policy?.onBudgetExceeded ?? "truncate";
   if (policy === "omit") {
     state.diagnostics.push(promptDiagnostic("warning", "budget-exceeded", `Rendered prompt exceeded ${maxBytes} bytes and was omitted`, { path: "$root" }));
@@ -237,4 +270,26 @@ function applyRootBudget(text: string, context: PromptRenderContext, state: Rend
   }
   state.diagnostics.push(promptDiagnostic("warning", "budget-exceeded", `Rendered prompt exceeded ${maxBytes} bytes and was truncated`, { path: "$root" }));
   return truncateText(text, maxBytes, "\n[truncated]", state, "$root");
+}
+
+function invalidFragment(state: RenderState, path: string, message: string, refId?: string): string {
+  state.diagnostics.push(promptDiagnostic("error", "unsupported-fragment", message, { path, refId }));
+  return "";
+}
+
+function normalizeHeadingLevel(value: unknown, state: RenderState, path: string): 1 | 2 | 3 | 4 | 5 | 6 {
+  if (value === undefined) return 2;
+  if (typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 6) return value as 1 | 2 | 3 | 4 | 5 | 6;
+  state.diagnostics.push(promptDiagnostic("error", "unsupported-fragment", "Section fragment level must be an integer from 1 to 6", { path }));
+  return 2;
+}
+
+function isNonNegativeFiniteNumber(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
+function isPromptArtifactRef(value: unknown): value is PromptArtifactRef {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const type = (value as { type?: unknown }).type;
+  return type === "inline" || type === "file" || type === "session" || type === "artifact" || type === "context";
 }

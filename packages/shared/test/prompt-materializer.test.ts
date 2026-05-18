@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { materializePrompt, type PromptMaterialFragment } from "../src/prompt";
+import { byteTruncate, materializePrompt, validatePromptFragment, type PromptMaterialFragment } from "../src/prompt";
 
 describe("shared prompt materializer", () => {
   test("renders text, compose, and section fragments deterministically", async () => {
@@ -86,6 +86,59 @@ describe("shared prompt materializer", () => {
     expect(result.text).toBe("");
     expect(result.diagnostics[0]?.severity).toBe("error");
     expect(result.diagnostics[0]?.code).toBe("unsupported-fragment");
+  });
+
+  test("diagnoses malformed known-kind fragments instead of throwing", async () => {
+    const malformedFragments = [
+      { kind: "compose" },
+      { kind: "join", fragments: [] },
+      { kind: "section", title: "Missing children" },
+      { kind: "truncate", maxBytes: 10 },
+      { kind: "artifact", include: "content" },
+      { kind: "when", fragment: { kind: "text", text: "ignored" } },
+    ];
+
+    for (const fragment of malformedFragments) {
+      const result = await materializePrompt(fragment as unknown as PromptMaterialFragment);
+      expect(result.text).toBe("");
+      expect(result.diagnostics[0]?.severity).toBe("error");
+      expect(result.diagnostics[0]?.code).toBe("unsupported-fragment");
+    }
+  });
+
+  test("validates malformed known-kind fragments", () => {
+    const result = validatePromptFragment({ kind: "compose" });
+
+    expect(result.ok).toBe(false);
+    expect(result.issues[0]?.code).toBe("invalid-fragment");
+    expect(result.issues[0]?.path).toBe("$root.fragments");
+  });
+
+  test("diagnoses cyclic condition fragments instead of throwing", async () => {
+    const condition: any = { op: "not" };
+    condition.condition = condition;
+
+    const result = await materializePrompt({ kind: "when", condition, fragment: { kind: "text", text: "ignored" } } as unknown as PromptMaterialFragment);
+
+    expect(result.text).toBe("");
+    expect(result.diagnostics[0]?.severity).toBe("error");
+    expect(result.diagnostics[0]?.code).toBe("unsupported-fragment");
+  });
+
+  test("fragment validation allows reused object references that are not cycles", () => {
+    const child = { kind: "text", text: "repeat" } as const;
+    const result = validatePromptFragment({ kind: "compose", fragments: [child, child] });
+
+    expect(result.ok).toBe(true);
+    expect(result.issues).toEqual([]);
+  });
+
+  test("byte truncation preserves UTF-8 boundaries", () => {
+    const result = byteTruncate("😀x", 3);
+
+    expect(result.text).toBe("");
+    expect(result.renderedBytes).toBe(0);
+    expect(result.text).not.toContain("�");
   });
 
   test("truncates fragment content by byte budget and records manifest truncation", async () => {
