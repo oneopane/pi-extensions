@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lifeos.local/schemas/pam-program.schema.json",
+  "title": "PAM Program Definition",
+  "type": "object",
+  "required": ["id", "kind", "trustOrigin", "status"],
+  "properties": {
+    "id": { "type": "string" },
+    "description": { "type": "string" },
+    "kind": { "enum": ["standard-behavior", "flow-ir", "trusted-typescript"] },
+    "sourcePath": { "type": "string" },
+    "sourceHash": { "type": "string" },
+    "trustOrigin": { "enum": ["builtin", "project-local", "global-local", "agent-created", "imported"] },
+    "status": { "enum": ["available", "draft", "blocked", "deprecated"] },
+    "inputSchema": { "type": "object" },
+    "outputSchema": { "type": "object" },
+    "defaultPolicy": { "type": "string" },
+    "defaultModel": { "type": "string" },
+    "labels": { "type": "array", "items": { "type": "string" } }
+  },
+  "additionalProperties": true
+}

@@ -1,0 +1,175 @@
+# Phase 8 Daemon Executor
+
+Set up and execute Phase 8 for PAM external hybrid executor daemon / IPC after plan approval.
+
+## Goals
+- Add external daemon ownership for background queue/status/await/interrupt/resume/reconciliation/durable writes.
+- Keep public tool schemas unchanged.
+- Preserve blocking `pam_call_agent`, nonblocking `pam_spawn_agent`, messaging-only `pam_send_message`, and deferred `target=fork` / `queuePolicy=enqueue` constraints.
+- Maintain detached backend as compatibility/testing fallback.
+- Preserve normal Pi session refs, explicit policy allowlists, and child custom tools.
+
+## Checklist
+- [x] Confirm Phase 8 implementation plan is approved before coding.
+- [x] Slice 1: add daemon protocol/client skeleton behind `PamExecutor`.
+- [x] Slice 2: add daemon process metadata, startup/discovery, lease heartbeat, and single-owner checks.
+- [x] Slice 3: route submit/status/await through daemon with fake worker support.
+- [x] Slice 4: add active session registry (`sessionPath -> worker`, `backgroundId -> active invocation`) and one-live-writer enforcement.
+- [x] Slice 5: extract SDK session worker backend while preserving normal Pi sessions and explicit tool allowlists/custom tools.
+- [x] Slice 6: route live interrupt/resume to session workers.
+- [x] Slice 7: add daemon restart recovery/reconciliation.
+- [x] Slice 8: update docs/tests/tool wording and keep detached fallback.
+- [x] Run focused tests after each slice.
+- [x] Commit with explicit filesets due to unrelated working-copy changes.
+
+## Verification
+- Initial setup: created `.ralph/phase-8-daemon-executor.md`.
+- Iteration 1: confirmed implementation remains blocked pending explicit user approval; no code changes made.
+- Iteration 2: rechecked loop state; no implementation work performed because approval has not been given.
+- Iteration 3: still blocked on approval; preserved no-code-change constraint.
+- Iteration 4: no checklist items advanced because approval gate remains unchecked.
+- Iteration 5 reflection: repeated loop iterations are blocked by the explicit approval gate; continuing to call `ralph_done` will only record no-op progress until approval is provided or the loop is stopped.
+- Iteration 6 reflection checkpoint:
+  - Accomplished: Phase 8 plan was documented in chat and Ralph task file was created.
+  - Working well: approval gate is being respected; no accidental implementation has occurred.
+  - Blocking: explicit approval to implement has not been given.
+  - Adjustment: pause/stop the loop until approval would be more useful than continuing no-op iterations.
+  - Next priority after approval: Slice 1 daemon protocol/client skeleton behind `PamExecutor`.
+- Iteration 7: no-op due to approval gate; implementation checklist remains intentionally unchanged.
+- Iteration 8: still blocked pending explicit approval; no files changed outside Ralph task log.
+- Iteration 9: approval gate still unchecked; no implementation attempted.
+- Iteration 10: no progress possible without approval; recommend stopping or pausing loop until user approves implementation.
+- Iteration 11 reflection checkpoint:
+  - Accomplished: the task file tracks the approved-before-coding gate and all no-op iterations.
+  - Working well: the implementation plan is stable and the codebase has not been modified prematurely.
+  - Blocking: the first checklist item remains unchecked because explicit implementation approval has not been provided.
+  - Adjustment: the loop should ideally be stopped/paused; further iterations will remain no-op unless approval arrives.
+  - Next priorities after approval: mark approval confirmed, implement Slice 1, run focused tests, then commit with explicit filesets.
+- Iteration 12: no implementation performed; approval gate remains the sole blocker.
+- Iteration 13: still awaiting explicit approval; no checklist items advanced.
+- Iteration 14: approval not received; maintained no-code-change state.
+- Iteration 15: still blocked; only Ralph task log updated.
+- Iteration 16 reflection checkpoint:
+  - Accomplished: maintained task tracking and respected no-code-before-approval constraint.
+  - Working well: the guardrail is preventing premature Phase 8 implementation.
+  - Blocking: no explicit approval has been received, so the first checklist item remains open.
+  - Adjustment: stop the loop until approval; repeated no-op iterations are low value.
+  - Next priority after approval: update this file to mark approval confirmed, then implement Slice 1.
+- Iteration 17: no-op due to unchanged approval state.
+- Iteration 18: approval still absent; no implementation checklist items advanced.
+- Iteration 19: approval gate remains open; no source/test/docs changes made.
+- Iteration 20: approval still not provided; loop remains intentionally blocked.
+- Iteration 21 reflection checkpoint:
+  - Accomplished: the Phase 8 plan and Ralph task tracking are in place; no source changes were made before approval.
+  - Working well: constraints are preserved and the implementation boundary is clear.
+  - Blocking: explicit user approval remains missing.
+  - Adjustment: no further useful work can be done inside the loop until approval; recommend stopping the loop.
+  - Next priority after approval: check off approval, implement daemon protocol/client skeleton, and run focused tests.
+- Iteration 22: no-op; explicit approval still missing.
+- Iteration 23: still blocked by approval gate; no implementation work performed.
+- Iteration 24: approval gate unchanged; no source changes made.
+- Iteration 25: still awaiting approval; no checklist progress possible.
+- Iteration 26 reflection checkpoint:
+  - Accomplished: planning and tracking are complete; approval gate has been consistently enforced.
+  - Working well: no premature code edits, tests, or commits have occurred.
+  - Blocking: missing approval prevents all implementation checklist items.
+  - Adjustment: strongly recommend stopping the Ralph loop until approval is supplied.
+  - Next priority after approval: mark approval confirmed and implement Slice 1.
+- Iteration 27: no-op; still waiting for explicit approval.
+- Iteration 28: approval state unchanged; no implementation progress.
+- Iteration 29: still blocked; only Ralph log updated.
+- Iteration 30: approval still missing; no checklist advancement.
+- Iteration 31 reflection checkpoint:
+  - Accomplished: Ralph task remains current; approval gate has been enforced for all iterations.
+  - Working well: no implementation or commit occurred without permission.
+  - Blocking: explicit approval remains absent.
+  - Adjustment: stop/pause loop until approval; further iterations will be redundant.
+  - Next priority after approval: mark approval checked and start Slice 1.
+- Iteration 32: still awaiting explicit approval; no implementation performed.
+- Iteration 33: no-op; approval gate still not satisfied.
+- Iteration 34: no-op; no approval and no source changes.
+- Iteration 35: still no approval; no implementation work.
+- Iteration 36 reflection checkpoint:
+  - Accomplished: maintained approval gate and Ralph record through repeated blocked iterations.
+  - Working well: the codebase remains untouched pending approval.
+  - Blocking: user approval is still absent.
+  - Adjustment: further loop iterations are redundant until approval; stop/pause is recommended.
+  - Next priority after approval: mark approval confirmed, then start Slice 1.
+- Iteration 37: still blocked by missing approval; no source changes.
+- Iteration 38: no-op; approval still missing.
+- Iteration 39: approval gate remains unsatisfied; no implementation changes.
+- Iteration 40: no-op; still no approval to implement.
+- Iteration 41 reflection checkpoint:
+  - Accomplished: all work remains limited to planning/logging as requested.
+  - Working well: no unapproved implementation happened.
+  - Blocking: explicit approval to code remains absent.
+  - Adjustment: continuing the loop is redundant; stop/pause until approval.
+  - Next priority after approval: update checklist approval item, implement Slice 1, test.
+- Iteration 42: no-op; approval still absent.
+- Iteration 43: still blocked; no implementation attempted.
+- Iteration 44: no-op; approval still required before coding.
+- Iteration 45: no-op; approval gate still blocks implementation.
+- Iteration 46 reflection checkpoint:
+  - Accomplished: approval gate and task log maintained through 46 iterations.
+  - Working well: no code changed before authorization.
+  - Blocking: missing explicit approval remains the only blocker.
+  - Adjustment: stop the loop until approval; all further iterations are expected no-ops.
+  - Next priority after approval: mark first checklist item complete and implement Slice 1.
+- Iteration 47: still no approval; no implementation.
+- Iteration 48: no-op; approval not supplied.
+- Iteration 49: no-op; approval still absent and max iteration is near.
+- Iteration 50: max iteration reached without approval; no implementation performed.
+- Approval received: user said "approve start ralph loop". Implementation may begin with Slice 1.
+- Iteration 1 after approval: implemented Slice 1 daemon protocol/client skeleton behind `PamExecutor`:
+  - Added `src/core/executor/daemonProtocol.ts` with versioned `submit/status/await/interrupt/resume` request/response envelopes.
+  - Added `src/core/executor/daemonClient.ts` implementing `PamExecutor` over HTTP POST IPC (`/v1/executor/:method`) with env-based selection helpers.
+  - Updated `pamExecutor()` to select `PamDaemonClient` only when `PAM_EXECUTOR=daemon` or daemon endpoint env is configured; detached executor remains the default fallback.
+  - Added `test/daemon-client.test.ts` covering env selection and request envelope wiring.
+  - Focused tests passed: `bun test test/daemon-client.test.ts test/invocation-runner.test.ts`.
+- Iteration 2 after approval: implemented Slice 2 daemon process metadata/discovery/lease skeleton:
+  - Added `src/core/executor/daemonProcess.ts` with versioned daemon process metadata at `store.dir/daemon/process.json`, heartbeat writer, endpoint discovery, stale/dead-pid takeover, and live single-owner rejection.
+  - Updated `pamExecutor()` discovery mode: explicit endpoint env still uses `PamDaemonClient`; `PAM_EXECUTOR=daemon` without endpoint now discovers a live daemon metadata endpoint and otherwise falls back to detached compatibility executor.
+  - Added `test/daemon-process.test.ts` covering heartbeat/discovery, second-owner rejection, and dead-pid takeover event recording.
+  - Focused tests passed: `bun test test/daemon-client.test.ts test/daemon-process.test.ts test/invocation-runner.test.ts`.
+- Iteration 3 after approval: implemented Slice 3 daemon routing for submit/status/await with fake worker coverage:
+  - Added `src/core/executor/daemonServer.ts`, an HTTP daemon endpoint implementing `/v1/executor/{submit,status,await,interrupt,resume}` using the versioned protocol and current transitional executor backend.
+  - `startPamDaemonServer()` now binds a local endpoint, writes daemon metadata through the lease, and refreshes the heartbeat on an interval.
+  - Added `test/daemon-server.test.ts` proving `PamDaemonClient` can route `submit`, `status`, and `await` through the daemon while `PAM_FAKE_SDK_DISPATCH=1` completes via the fake SDK worker path.
+  - Focused tests passed: `bun test test/daemon-client.test.ts test/daemon-process.test.ts test/daemon-server.test.ts test/invocation-runner.test.ts`.
+- Iteration 4 after approval: implemented Slice 4 active session registry and daemon enforcement skeleton:
+  - Added `src/core/executor/activeSessionRegistry.ts` with `backgroundId -> active invocation` and `sessionPath -> worker` indexes persisted under `store.dir/daemon/active-sessions.json`.
+  - Enforced one live writer per session path and one active owner per background id at registry claim time.
+  - Integrated registry claims/releases into `src/core/executor/daemonServer.ts` for daemon-routed `submit`, `status`, and `await`; terminal status/await releases active claims.
+  - Added `test/active-session-registry.test.ts`; extended daemon server test to verify active claim during run and release after await.
+  - Focused tests passed: `bun test test/active-session-registry.test.ts test/daemon-server.test.ts test/daemon-client.test.ts test/daemon-process.test.ts test/invocation-runner.test.ts`.
+- Iteration 5 after approval: implemented Slice 5 SDK session worker backend extraction:
+  - Added `src/core/runtime/sdkSessionWorkerBackend.ts` as the extracted SDK worker execution seam around `runModelExecutor`.
+  - Updated `InvocationRunner.executePreparedInvocation()` to delegate model-backed prepared invocations to `SdkSessionWorkerBackend`, leaving preparation/finalization/normal session ref persistence in the existing durable runner path.
+  - Preserved explicit policy allowlist behavior by passing the resolved effective policy into the backend unchanged.
+  - Added `test/sdk-session-worker-backend.test.ts` covering fake SDK execution through the extracted backend with explicit tool allowlist preservation.
+  - Focused tests passed: `bun test test/sdk-session-worker-backend.test.ts test/invocation-runner.test.ts test/daemon-server.test.ts test/active-session-registry.test.ts`.
+- Iteration 6 after approval: implemented Slice 6 live interrupt/resume routing skeleton:
+  - Added active-registry lookup by `backgroundId`.
+  - Updated daemon server `interrupt` to detect active session-worker claims, persist interrupt intent, record `pam.daemon.session_worker.interrupt_requested`, and return `effective: true` instead of detached-backend soft no-op wording.
+  - Updated daemon server `resume` to detect active session-worker claims for live `followUp`/`steer`, restore the normal session binding when available, run a linked blocking invocation, and record `pam.daemon.session_worker.resume`.
+  - Kept detached fallback for non-active backgrounds and `mode=new-invocation`.
+  - Extended `test/daemon-server.test.ts` to cover live soft interrupt and live follow-up resume through the daemon fake worker path.
+  - Focused tests passed: `bun test test/daemon-server.test.ts test/active-session-registry.test.ts test/invocation-runner.test.ts`.
+- Iteration 7 after approval: implemented Slice 7 daemon restart recovery/reconciliation:
+  - Added `src/core/executor/daemonRecovery.ts` to release stale active-session claims from previous daemon workers and reconcile nonterminal background invocations using existing background reconciliation logic.
+  - Integrated recovery into `startPamDaemonServer()` after daemon lease acquisition and before heartbeat loop startup.
+  - Recovery records `pam.daemon.recovery` with released claim and reconciled background summaries.
+  - Added `test/daemon-recovery.test.ts` covering stale claim release plus resultRef-based terminal reconciliation after restart.
+  - Focused tests passed: `bun test test/daemon-recovery.test.ts test/daemon-server.test.ts test/invocation-runner.test.ts`.
+- Iteration 8 after approval: implemented Slice 8 docs/tests/tool wording and detached fallback confirmation:
+  - Updated `pam_spawn_agent` public wording to describe executor-backed background invocation rather than detached-only runner.
+  - Updated `pam_interrupt_agent`/`pam_resume_agent` prompt guidance to distinguish daemon-backed live worker routing from detached compatibility fallback.
+  - Added public-surface test coverage to prevent regressing spawn wording back to detached-only phrasing.
+  - Updated `docs/plans/agent_concurrency.md` and `docs/plans/pam_executor.md` with Phase 8 implementation status and compatibility notes.
+  - Focused tests passed: `bun test test/public-surface.test.ts test/daemon-client.test.ts test/daemon-process.test.ts test/daemon-server.test.ts test/daemon-recovery.test.ts test/active-session-registry.test.ts test/sdk-session-worker-backend.test.ts test/invocation-runner.test.ts`.
+
+## Notes
+- Approval received. Phase 8 implementation is complete and committed with explicit filesets (`jj commit -m "pam: add daemon executor skeleton" ...`).
+- Preserve constraints: public tool schemas unchanged; detached fallback retained; no `queuePolicy=enqueue` enablement; `target=fork` remains deferred.
+- If the loop should idle instead of cycling while blocked, run `/ralph-stop` when idle.
+- Relevant skills: pam-orchestration, jujutsu-vcs, pi-ralph-wiggum.

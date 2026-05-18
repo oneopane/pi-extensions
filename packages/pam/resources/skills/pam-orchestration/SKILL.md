@@ -1,0 +1,81 @@
+---
+name: pam-orchestration
+description: Use when operating Persistent Agent Mesh (PAM) typed agents and durable programs, including registry reloads, guided runs, manifests, policy checks, draft revision approval, durable feedback, replay, and debugging PAM run/task/invocation/program state.
+---
+
+# PAM Orchestration
+
+Use this skill when a user asks to run, debug, inspect, design, or govern PAM agents or durable PAM programs.
+
+## Operating principles
+
+- Choose the right abstraction before creating anything: typed agents are reusable persona/capability definitions with typed I/O; programs are orchestration logic such as loops, fanout, review/test cycles, Ralph-like iterations, or RLM workspaces.
+- Prefer durable programs/standard behaviors for custom iterative loops and orchestration. Do not create a temporary typed agent for one-off loop control unless the artifact is genuinely a reusable agent capability.
+- Prefer typed, role-neutral agents from the PAM registry when the task is to invoke or define an agent capability; do not invent semantic roles like `worker` unless the registry defines them.
+- Keep typed agent definitions distinct from durable agent instances/sessions: registry tools (`pam_list_agents`, `pam_show_agent`) describe schemas and defaults; `pam_agents` describes active session bindings. Keep both distinct from ProgramRun/NodeRun execution objects, which are inspected with refs like `programRun:<id>`.
+- Do not browse or enumerate all agents by default. If the user or workflow already names an agent, run that agent directly and inspect only the minimum schema/detail needed for validation or debugging.
+- Before running an unfamiliar or ambiguous agent, call `pam_reload_registry` or `/pam run` and inspect the agent schema/defaults; skip this for familiar, explicitly named agents when the input is already valid.
+- Use `pam_run_typed` for schema-validated subagent calls; use `pam_call_agent` only when durable normal-session behavior is required. For scout/fan-out/investigation work, prefer fresh invocations/sessions (`target: "new"` when using `pam_call_agent`) over implicit reuse.
+- Use `/pam run [agent]` when a human-guided editor flow is better.
+- Keep live model/tool side effects explicit. For validation or dry-run checks, prefer `mode: "dry-run"` or a safe fixture.
+- Treat invocation manifests as execution witnesses: inspect them with `/pam manifest <id>` and explain policy with `/pam policy explain manifest:<id>` (legacy alias: `/pam explain-policy <ref>`).
+- Respect policy and tool restrictions. If a run is blocked or output-invalid, inspect the relevant run/invocation before retrying.
+- Draft revisions require approval before normal execution. Use `/pam inspect revision:<id>` or `pam_approve_agent_revision` only after reviewing provenance and rationale.
+- Record durable feedback with `pam_record_insight` when users provide process notes, decisions, lessons, or protocol issues.
+
+## Common workflows
+
+### Run a typed agent
+
+1. If the agent is explicitly named and the input shape is known, run it directly; do not list all agents first.
+2. `pam_reload_registry` only if registry state may be stale, the agent is unfamiliar, or validation fails.
+3. `pam_show_agent` only when schema/defaults are needed to construct or debug the input.
+4. Use `pam_run_typed` with structured input, or `/pam run <agent>` for guided editing.
+5. For independent scout/fan-out work that requires `pam_call_agent`, set `target: "new"` unless the user explicitly asks to reuse an existing session.
+6. Inspect the resulting run with `/pam inspect run:<runId>` and manifest with `/pam manifest <invocationId>`.
+
+### Debug a failed or invalid run
+
+1. Start with `/pam inspect run:<runId>`.
+2. Classify the failure before retrying: `output_invalid` means the model/tool result failed the declared output schema or missed `pam_final_output`; `failed` usually indicates runtime/session/tool/policy failure.
+3. Use `/pam topology <ref>`, `/pam timeline <ref>`, and `/pam lineage <ref>` to identify failed or blocked nodes.
+4. Inspect `invocation:<id>` and `manifest:<id>` for structured output, prompt, model, tools, policy, target session behavior, and replay eligibility.
+5. Use `/pam policy explain <ref>` when policy or gate behavior is involved.
+6. Replay only if the manifest is replayable and the user agrees to side effects.
+
+### Design or revise an agent
+
+1. First confirm that the requested artifact is an agent capability, not an orchestration program. If the user wants a loop, fanout, review/test cycle, or one-off controller, prefer a program path instead.
+2. Review existing agents with `pam_list_agents` and `pam_show_agent`.
+3. Create or edit drafts with `pam_create_agent` / `pam_edit_agent`.
+4. Inspect `revision:<id>` and approve only after user confirmation.
+5. Capture rationale and durable decisions with `pam_record_insight`.
+
+### Design, run, or inspect a durable program
+
+1. Use programs for orchestration: loops, multi-agent fanout, planner/implementer/reviewer/tester cycles, Ralph-like loops, RLM workspaces, checkpointed work, or long-running flows that need `ProgramRun` observability.
+2. Prefer Flow IR for generated/declarative programs and trusted TypeScript only for explicit trusted-local code.
+3. Discover programs with `/pam registry programs`, `/pam registry show program <id>`, and `/pam browse program`.
+4. Run programs with `/pam run program <id>` or `/pam run program --path .pi/pam/programs/name.flow.json|name.ts`; TypeScript execution must show trusted-local confirmation.
+5. Inspect execution with `/pam inspect programRun:<id>`, `/pam topology programRun:<id>`, `/pam timeline programRun:<id>`, and `/pam monitor programRun:<id>`.
+6. Resume stored child conversations with `/pam resume invocation:<id>|agentSessionBinding:<id>|programRun:<id> <message>` only when a normal Pi session binding is available and safe. Active steering remains deferred.
+7. Record requested UX/runtime gaps with `pam_record_insight`, especially hardened live monitor streaming and pause/steer/jump-in continuation.
+
+## Useful commands
+
+- `/pam` — attention/object palette
+- `/pam search <query>` and `/pam browse <type>` — find objects
+- `/pam inspect <ref>` — universal object inspector
+- `/pam run [agent]` — guided agent run wizard
+- `/pam run program <id|--path path>` — run a standard, Flow IR, or explicitly trusted local TypeScript program
+- `/pam registry programs` and `/pam registry show program <id>` — discover program definitions
+- `/pam action` — action runner foundation for common operations
+- `/pam manifest <id>` — inspect execution witness
+- `/pam replay <manifest>` — replay if eligible
+- `/pam topology|timeline|lineage <ref>` and `/pam monitor <ref>` — graph/time/provenance/monitor views, including `programRun:<id>` where available
+- `/pam policy explain <ref>` or legacy `/pam explain-policy <ref>` — policy trace
+- `/pam registry reload|agents|prompts|policies|show agent|show prompt|show policy|approve ...` — typed definition registry operations. Use `/pam registry reload` after adding trusted local definitions; use `/pam agents` and `/pam policies` as discovery aliases.
+- `/pam fb note|decision|list|annotate|find-session|think|protocol|iteration|oracle|parallel ...` — durable feedback and self-improvement records. Prefer this namespace over legacy `/pam improve`, `/pam annotate`, `/pam protocol`, `/pam session-find`, and `/pam think` aliases.
+- `/pam audit session|run|gates|report|live ...`, `/pam artifact link|excerpt ...`, and `/pam schema validate ...` — audit/artifact/schema surfaces with bounded artifact handling.
+- `/pam latest [run|invocation|manifest]`, `/pam failures`, `/pam inbox [read|ack]`, `/pam interrupt <ref>`, `/pam resume <ref> <message>`, and `/pam doctor` — debugging/lifecycle helpers.
+- `/pam help [command]` — discover usage, flags, refs, examples, and aliases; useful topics include `refs`, `fb note`, `registry reload`, `audit gates`, `artifact excerpt`, `inbox read`, `interrupt`, and `resume`.

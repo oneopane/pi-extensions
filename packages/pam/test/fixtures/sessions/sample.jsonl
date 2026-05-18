@@ -1,0 +1,5 @@
+{"type":"message","id":"u1","timestamp":"2026-05-01T00:00:01Z","message":{"role":"user","content":"Please investigate alpha regression with api_key=supersecret"}}
+{"type":"message","id":"a1","parentId":"u1","timestamp":"2026-05-01T00:00:02Z","message":{"role":"assistant","content":[{"type":"text","text":"Alpha regression likely in parser"}]}}
+{"type":"message","id":"t1","parentId":"a1","timestamp":"2026-05-01T00:00:03Z","message":{"role":"toolResult","toolName":"read","content":[{"type":"text","text":"tool output mentions beta"}]}}
+{"type":"custom","id":"c1","parentId":"t1","timestamp":"2026-05-01T00:00:04Z","customType":"note","data":{"summary":"custom alpha note"}}
+{malformed json

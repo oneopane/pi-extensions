@@ -1,0 +1,40 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://lifeos.local/schemas/pam-orchestration.schema.json",
+  "title": "PAM YAML Orchestration Schema",
+  "type": "object",
+  "required": ["schemaVersion", "artifactType", "agents", "tasks"],
+  "properties": {
+    "schemaVersion": { "type": "string", "enum": ["1.0.0"] },
+    "artifactType": { "type": "string", "const": "pamOrchestration" },
+    "artifactId": { "type": "string" },
+    "runId": { "type": "string" },
+    "producedBy": { "type": "string" },
+    "generatedAt": { "type": "string" },
+    "repoSnapshot": { "type": "object" },
+    "inputs": { "type": "array" },
+    "status": { "type": "string" },
+    "nextHandoff": { "type": "object" },
+    "agents": { "type": "array", "items": { "$ref": "#/definitions/agent" } },
+    "tasks": { "type": "array", "items": { "$ref": "#/definitions/task" } },
+    "runs": { "type": "array", "items": { "$ref": "#/definitions/run" } },
+    "policies": { "type": "array", "items": { "$ref": "#/definitions/executionPolicy" } },
+    "artifacts": { "type": "array", "items": { "$ref": "#/definitions/artifactRef" } },
+    "attachments": { "type": "array", "items": { "$ref": "#/definitions/artifactRef" } },
+    "gates": { "type": "array", "items": { "$ref": "#/definitions/gate" } },
+    "contextPackets": { "type": "array", "items": { "$ref": "#/definitions/contextPacket" } },
+    "operations": { "type": "array", "items": { "$ref": "#/definitions/operation" } }
+  },
+  "additionalProperties": false,
+  "definitions": {
+    "agent": { "type": "object", "required": ["id", "role"], "properties": { "id": { "type": "string" }, "role": { "type": "string" }, "cwd": { "type": "string" }, "model": { "type": "string" }, "maxDepth": { "type": "integer" }, "policyRef": { "type": "string" } }, "additionalProperties": false },
+    "task": { "type": "object", "required": ["id", "agent", "prompt"], "properties": { "id": { "type": "string" }, "agent": { "type": "string" }, "prompt": { "type": "string" }, "contextPacketRef": { "type": "string" }, "artifactRefs": { "type": "array", "items": { "type": "string" } }, "dependsOn": { "type": "array", "items": { "type": "string" } } }, "additionalProperties": false },
+    "run": { "type": "object", "required": ["id"], "properties": { "id": { "type": "string" }, "taskRefs": { "type": "array", "items": { "type": "string" } }, "policyRef": { "type": "string" } }, "additionalProperties": false },
+    "executionPolicy": { "type": "object", "required": ["id"], "properties": { "id": { "type": "string" }, "dispatchBackend": { "type": "string", "enum": ["sdk"] }, "maxIterations": { "type": "integer" }, "readOnly": { "type": "boolean" }, "tools": { "type": "string", "enum": ["normal", "none", "allowlist"] }, "toolAllowlist": { "type": "array", "items": { "type": "string" } } }, "additionalProperties": false },
+    "artifactRef": { "type": "object", "required": ["id", "path"], "properties": { "id": { "type": "string" }, "path": { "type": "string" }, "sha256": { "type": "string" }, "mimeType": { "type": "string" }, "policyDecision": { "type": "string", "enum": ["allowed", "metadata-only", "blocked"] } }, "additionalProperties": false },
+    "gate": { "type": "object", "required": ["id", "kind"], "properties": { "id": { "type": "string" }, "kind": { "type": "string" }, "policyRef": { "type": "string" }, "severity": { "type": "string", "enum": ["info", "warn", "error", "critical"] } }, "additionalProperties": false },
+    "contextPacket": { "type": "object", "required": ["id", "schemaVersion", "artifactType", "items"], "properties": { "id": { "type": "string" }, "schemaVersion": { "type": "string", "const": "1.0.0" }, "artifactType": { "type": "string", "const": "pamContextPacket" }, "maxBytes": { "type": "integer" }, "truncationPolicy": { "type": "string", "enum": ["reject", "truncate"] }, "items": { "type": "array", "items": { "$ref": "#/definitions/contextPacketItem" } } }, "additionalProperties": false },
+    "contextPacketItem": { "type": "object", "required": ["itemType", "content"], "properties": { "itemType": { "type": "string", "enum": ["sourceExcerpt", "diff", "commandOutput", "agentSummary", "parentAssumption"] }, "id": { "type": "string" }, "path": { "type": "string" }, "lineStart": { "type": "integer" }, "lineEnd": { "type": "integer" }, "sourceRevision": { "type": "string" }, "generatedAt": { "type": "string" }, "contentHash": { "type": "string" }, "freshness": { "type": "string", "enum": ["fresh", "stale", "unknown"] }, "content": { "type": "string" } }, "additionalProperties": false },
+    "operation": { "type": "object", "required": ["id", "type"], "properties": { "id": { "type": "string" }, "type": { "type": "string", "enum": ["pam_call_agent", "pam_run_agent", "pam_run_parallel", "pam_chain_agents"] }, "agent": { "type": "string" }, "task": { "type": "string" }, "target": { "type": "string", "enum": ["reuse", "new"] }, "queuePolicy": { "type": "string", "enum": ["immediate"] }, "tasks": { "type": "array", "items": { "$ref": "#/definitions/task" } }, "chain": { "type": "array", "items": { "$ref": "#/definitions/task" } }, "worker": { "$ref": "#/definitions/task" }, "validator": { "$ref": "#/definitions/task" }, "maxConcurrency": { "type": "integer" }, "maxIterations": { "type": "integer" }, "stopOnFailure": { "type": "boolean" }, "evidenceRefs": { "type": "array", "items": { "type": "string" } }, "contextPacketRef": { "type": "string" }, "reportArtifactRef": { "type": "string" } }, "additionalProperties": false }
+  }
+}

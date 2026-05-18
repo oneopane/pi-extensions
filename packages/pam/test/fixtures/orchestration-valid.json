@@ -1,0 +1,38 @@
+{
+  "schemaVersion": "1.0.0",
+  "artifactType": "pamOrchestration",
+  "artifactId": "fixture-orchestration-valid",
+  "runId": "fixture-run",
+  "producedBy": "pam-fixture",
+  "generatedAt": "2026-05-15T00:00:00.000Z",
+  "repoSnapshot": { "workingDirectory": "/tmp" },
+  "inputs": [],
+  "status": "fixture",
+  "nextHandoff": { "suggestedAgent": "validator" },
+  "agents": [{ "id": "worker", "role": "worker" }, { "id": "validator", "role": "validator" }],
+  "tasks": [{ "id": "task-worker", "agent": "worker", "prompt": "implement safely" }],
+  "contextPackets": [{
+    "id": "ctx-1",
+    "schemaVersion": "1.0.0",
+    "artifactType": "pamContextPacket",
+    "maxBytes": 4000,
+    "truncationPolicy": "reject",
+    "items": [{
+      "itemType": "sourceExcerpt",
+      "id": "READ-1",
+      "path": "src/example.ts",
+      "lineStart": 1,
+      "lineEnd": 4,
+      "sourceRevision": "working-copy",
+      "generatedAt": "2026-05-15T00:00:00.000Z",
+      "contentHash": "sha256:fixture",
+      "freshness": "fresh",
+      "content": "export const ok = true;"
+    }]
+  }],
+  "operations": [
+    { "id": "op-agent", "type": "pam_run_agent", "agent": "worker", "task": "do work", "evidenceRefs": ["READ-1"], "contextPacketRef": "ctx-1", "reportArtifactRef": "report-agent" },
+    { "id": "op-parallel", "type": "pam_run_parallel", "tasks": [{ "id": "p1", "agent": "worker", "prompt": "parallel" }], "maxConcurrency": 2, "contextPacketRef": "ctx-1", "reportArtifactRef": "report-parallel" },
+    { "id": "op-chain", "type": "pam_chain_agents", "chain": [{ "id": "c1", "agent": "worker", "prompt": "chain" }, { "id": "c2", "agent": "validator", "prompt": "validate" }], "maxIterations": 2, "stopOnFailure": true, "contextPacketRef": "ctx-1", "reportArtifactRef": "report-chain" }
+  ]
+}

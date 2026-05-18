@@ -1,0 +1,277 @@
+# Persistent Agent Mesh (PAM)
+
+PAM is a Pi-native, typed, durable, role-neutral TypeScript agent runtime and composition SDK.
+
+It provides:
+
+- typed model-backed and composite agent definitions
+- trusted-local TypeScript registry loading
+- agent revision/evolution records
+- durable runs, tasks, invocations, flow graphs, and events
+- durable ProgramRun/NodeRun execution logs, checkpoints, budgets, context handles, observations, and session bindings
+- invocation manifests with rendered prompt snapshots, policy/tool/model config, hashes, and input hashes
+- enforceable invocation policies that affect actual Pi SDK tool configuration
+- terminating `pam_final_output` structured-output capture for typed model-backed agents
+- flow algebra: `call`, `chain`, `parallel`, `loop`, `thread`, and `fork`
+- standard durable behaviors for Ralph-like loops, recursive loops, and RLM workspaces
+- public execution objects limited to `.start()`, `exec.events`, `exec.result`, and `exec.cancel()`
+
+PAM core intentionally does **not** provide semantic roles, built-in `validate_work`, Markdown agents, or generated prompt-fragment APIs. Workflows and roles belong in user TypeScript agents/packages.
+
+## Trusted code boundary
+
+Loading a PAM TypeScript definition is equivalent to running project code. Only load definitions from locations you trust:
+
+- project-local: `.pi/pam/agents/*.ts`, `.pi/pam/prompts/*.ts`, `.pi/pam/policies/*.ts`
+- global: `~/.pi/agent/pam/agents/*.ts`, `~/.pi/agent/pam/prompts/*.ts`, `~/.pi/agent/pam/policies/*.ts`
+
+Agent-created or edited definitions are drafts until explicitly approved.
+
+## Typed agent example
+
+```ts
+import { defineAgent, prompt, z } from "../src/sdk";
+
+export default defineAgent({
+  id: "repo-summarizer",
+  description: "Summarizes repository structure and important files.",
+  input: z.object({ task: z.string(), focus: z.optional(z.string()) }),
+  output: z.object({
+    summary: z.string(),
+    importantFiles: z.array(z.string()),
+    uncertainties: z.array(z.string()),
+  }),
+  defaults: { policy: "read-only", thinkingLevel: "off" },
+  system: prompt.text("You are a precise repository summarizer."),
+  task: ctx => `Task: ${ctx.input.task}\nFocus: ${ctx.input.focus ?? "general"}`,
+});
+```
+
+## Policy example
+
+```ts
+import { definePolicy } from "../src/sdk";
+
+export default definePolicy({
+  id: "repo-edit-no-shell",
+  description: "Allow repository reads and edits, but no shell.",
+  tools: { allow: ["read", "grep", "find", "ls", "edit", "write"], deny: ["bash"] },
+  filesystem: { readRoots: ["<cwd>"], writeRoots: ["<cwd>"], denyGlobs: [".env", "**/.env", "**/secrets/**"] },
+  limits: { timeoutMs: 600_000, maxPromptBytes: 128_000, maxToolCalls: 100 },
+});
+```
+
+Named policy conventions are `no-tools`, `read-only`, `repo-edit`, `shell-limited`, and `full-local`.
+
+## Composite agent example
+
+Composite agents are first-class agents: they have input/output schemas, revisions, manifests, child invocation IDs, flow graph refs, and validated structured outputs just like model-backed agents.
+
+```ts
+import { defineCompositeAgent, z } from "../src/sdk";
+
+export default defineCompositeAgent({
+  id: "implement-with-review",
+  description: "Runs an implementer and reviewer in a bounded loop.",
+  input: z.object({ task: z.string() }),
+  output: z.object({ approved: z.boolean(), summary: z.string() }),
+  defaults: { policy: "no-tools" },
+  async run(ctx) {
+    const loop = await ctx.flow.loop({
+      maxIterations: 2,
+      body: ({ previous }) => ctx.flow.chain()
+        .step("implementation", () => ctx.flow.call("implementer", {
+          task: ctx.input.task,
+          previousReview: previous?.steps?.review?.output,
+        }))
+        .step("review", s => ctx.flow.call("reviewer", {
+          task: ctx.input.task,
+          implementation: s.implementation.output,
+        }))
+        .run(),
+      until: r => r.steps.review.output?.approved === true,
+    });
+    return {
+      approved: loop.status === "succeeded",
+      summary: loop.last?.steps?.review?.output?.summary ?? "No review summary.",
+    };
+  },
+});
+```
+
+## Flow SDK examples
+
+```ts
+import { createFlow } from "../src/sdk";
+
+const flow = createFlow();
+
+// Synchronous sugar
+const summary = await flow.call("repo-summarizer", { task: "Explain the repo" });
+
+// Builder path with explicit policy and timeout
+const reviewed = await flow.call("reviewer", { task: "Review the diff" })
+  .withPolicy("read-only")
+  .timeout(300_000)
+  .retry({ attempts: 1, on: ["timeout", "output_invalid"] })
+  .run();
+
+// Execution object surface
+const exec = flow.call("repo-summarizer", { task: "Long summary" }).start();
+for await (const event of exec.events) console.log(event.type, event.invocationId);
+const result = await exec.result;
+
+// Chain
+const chain = await flow.chain()
+  .step("plan", () => flow.call("planner", { task: "Plan migration" }))
+  .step("review", s => flow.call("reviewer", { plan: s.plan.output }))
+  .run();
+
+// Parallel
+const scouts = await flow.parallel({
+  api: flow.call("api-scout", { task: "Inspect API" }),
+  db: flow.call("db-scout", { task: "Inspect DB" }),
+}, { mode: "settled", maxConcurrency: 2 });
+
+// Thread and fork
+const thread = flow.thread("review-loop");
+const impl = await thread.call("implementer", { task: "Implement" });
+const retry = await flow.forkFrom(impl).call("implementer", { task: "Retry", notes: impl.output });
+```
+
+Cancellation is best-effort: PAM marks active durable records as cancelled and prevents future child invocations, but it does not roll back tool/file side effects already completed by Pi.
+
+## Durable standard behavior examples
+
+Durable standard behaviors are exported from `src/sdk/index.ts` and lower to normal ProgramRun/NodeRun events:
+
+```ts
+import { runRalphLikeLoop, runRlmWorkspace } from "../src/sdk";
+import { InMemoryPamExecutionLog, buildDurableExecutionIndex } from "../src/kernel";
+
+const log = new InMemoryPamExecutionLog();
+
+await runRalphLikeLoop({
+  log,
+  programRunId: "example-loop",
+  task: { title: "Write a changelog" },
+  initialState: { lines: [] as string[] },
+  maxIterations: 2,
+  step: ({ iteration, state }) => ({
+    state: { lines: [...state.lines, `line ${iteration}`] },
+    summary: `wrote line ${iteration}`,
+    completed: iteration === 1,
+  }),
+});
+
+await runRlmWorkspace({
+  log,
+  workspaceId: "docs-workspace",
+  task: "Decompose docs work",
+  maxDepth: 2,
+  maxCalls: 3,
+  maxFanout: 2,
+  step: ({ item, contextHandleId }) => ({
+    summary: `processed ${item.itemId}`,
+    refs: [`contextHandle:${contextHandleId}`],
+    childItems: item.depth === 0 ? [{ prompt: "Update README" }] : [],
+  }),
+});
+
+const index = buildDurableExecutionIndex(await log.read({ eventTypePrefix: "pam." }));
+```
+
+See `examples/flows/durable-behaviors.ts` and `docs/durable-behaviors.md` for kernel, Ralph-like loop, recursive loop, and RLM workspace examples.
+
+## Public tools
+
+Typed runtime tools:
+
+- `pam_registry`
+- `pam_reload_registry`
+- `pam_list_agents`, `pam_show_agent`
+- `pam_list_prompts`, `pam_show_prompt`
+- `pam_list_policies`, `pam_show_policy`
+- `pam_create_agent`, `pam_edit_agent`, `pam_approve_agent_revision`
+- `pam_call_agent`, `pam_run_agent`, `pam_run_composite`
+
+Compatibility/convenience tools still available where useful:
+
+- `pam_run_parallel`, `pam_chain_agents`
+- `pam_send_message`, `pam_read_message`, `pam_ack_message`
+- `pam_status`, `pam_queue`, `pam_run_show`, `pam_dispatch_task`
+- `pam_audit`, `pam_artifact`, `pam_schema_validate`
+- `pam_session_search`, `pam_session_excerpt`
+- `pam_record_insight`
+
+`pam_validate_work` has been removed from the public core surface. Express review/validation loops as typed composite agents or userspace flow code.
+
+## Feedback and learning compatibility
+
+PAM feedback surfaces are backed by the generic Improvement Kit extension/SDK:
+
+- `/pam fb note|decision|list|annotate|find-session|think|protocol|iteration|oracle|parallel ...`
+- legacy aliases `/pam improve`, `/pam annotate`, `/pam protocol`, `/pam session-find`, and `/pam think`
+- model tool `pam_record_insight`
+- learning candidate/proposal services used by `learn ...` CLI commands
+
+New feedback annotations, notes, decisions, protocol records, learning candidates, and learning proposals live only in the Improvement Kit store (`IMPROVEMENT_KIT_STORE_DIR`, default `agent/improvement-kit`). Existing PAM commands keep their old names and response shapes where possible, but PAM MeshStore no longer stores `annotations`, `learningCandidates`, or `learningProposals` fields.
+
+Legacy feedback JSONL import remains available from Improvement Kit via `/fb import-pam`. `PAM_FEEDBACK_LEGACY_MIRROR=1` is limited to old feedback JSONL compatibility paths where still present; it does not recreate MeshStore annotation or learning mirrors.
+
+Improvement proposals remain proposal-only until explicit approval; approval records metadata and does not automatically mutate prompts, skills, schemas, gates, runbooks, or source files. PAM-specific orchestration, MeshStore runtime state, Ralph-like loops, RLM workspaces, agents, runs, tasks, policies, and manifests remain in PAM rather than Improvement Kit.
+
+## Agent evolution lifecycle
+
+Use explicit tools/services instead of generated prompt fragments:
+
+1. `pam_create_agent` creates a draft typed TypeScript agent revision.
+2. `pam_edit_agent` creates a draft revision for an existing agent.
+3. `pam_approve_agent_revision` activates a revision and makes it executable.
+
+Drafts are durable and inspectable but do not execute until approved.
+
+## Invocation manifests
+
+Every invocation persists a manifest under `invocations/manifests/` with:
+
+- invocation/run/task/agent IDs
+- agent revision and definition hash
+- rendered system/task prompt snapshot refs and hashes
+- prompt fragment refs/hashes
+- available tools and tool config hashes
+- rendered policy config and policy hash
+- model provider/id/config
+- input hash
+
+Reports and invocation records link back to the manifest.
+
+## Store and sessions
+
+PAM canonical metadata defaults to `~/.pi/agent/pam`:
+
+- `state.json`
+- `events.jsonl`
+- `agents/`
+- `agent-revisions/`
+- `messages/`
+- `invocations/`
+- `invocations/manifests/`
+- report and artifact metadata
+
+Pi conversation sessions remain normal Pi SDK sessions. PAM stores refs (`sessionId`, optional `sessionPath`/`sessionRoot`, binding status, interactable flag), not a private transcript store.
+
+## Validation
+
+```bash
+cd ~/.pi/agent/extensions/pam
+bun run test
+PAM_FAKE_SDK_DISPATCH=1 bun run selftest
+bun run lint:artifacts
+```
+
+The optional real SDK smoke requires operator opt-in:
+
+```bash
+PAM_REAL_SDK_EVENT_SMOKE=1 bun run smoke:real-sdk-events
+```

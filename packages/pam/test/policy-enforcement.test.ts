@@ -1,0 +1,104 @@
+import { describe, expect, test } from "bun:test";
+import { mkdtemp, readFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { definePolicy } from "../src/sdk";
+import { MeshStore, sha256Text } from "../src/store";
+import { RuntimeRepo } from "../src/core/storage/runtimeRepo";
+import { callAgentService, serviceContext } from "../src/services";
+import { compileEffectivePolicy } from "../src/core/policy/compiler";
+import { evaluateToolPolicy, runtimeGuardRules } from "../src/policy";
+import type { InvocationManifest, TypedPolicyRecord } from "../src/types";
+
+async function tempStore() { const root = await mkdtemp(join(tmpdir(), "pam-policy-test-")); return new MeshStore(join(root, "store"), root); }
+async function createAgent(store: MeshStore, id = "policy-agent") { return new RuntimeRepo(store).ensureAgentRecord({ agentId: id, role: "custom", systemPrompt: "Policy test", model: "anthropic/test" }); }
+async function manifestFor(result: { manifestRef?: { path: string } }): Promise<InvocationManifest> { return JSON.parse(await readFile(result.manifestRef!.path, "utf8")); }
+
+async function withFakeSdk<T>(fn: () => Promise<T>): Promise<T> {
+  const previous = process.env.PAM_FAKE_SDK_DISPATCH;
+  process.env.PAM_FAKE_SDK_DISPATCH = "1";
+  try { return await fn(); }
+  finally { if (previous === undefined) delete process.env.PAM_FAKE_SDK_DISPATCH; else process.env.PAM_FAKE_SDK_DISPATCH = previous; }
+}
+
+describe("typed invocation policy enforcement", () => {
+  test("read-only policy exposes only read tools to SDK dispatch and manifests", async () => {
+    const store = await tempStore();
+    await createAgent(store);
+    const result = await withFakeSdk(() => callAgentService(serviceContext(store), { agent: "policy-agent", task: "Inspect only", policy: "read-only", target: "new" }));
+    const final = JSON.parse(result.finalResponse!);
+    expect(final.toolNames).toEqual(["find", "grep", "ls", "read"]);
+    expect(final.policyId).toBe("read-only");
+    expect(result.activities?.[0]).toMatchObject({ toolNames: ["find", "grep", "ls", "read"], policyId: "read-only" });
+    const manifest = await manifestFor(result);
+    expect(manifest.availableTools).toEqual(["find", "grep", "ls", "read"]);
+    expect(manifest.policyId).toBe("read-only");
+    expect((manifest.policyEnforcementSnapshot as any).enforcedTools.availableTools).toEqual(["find", "grep", "ls", "read"]);
+  });
+
+  test("repo-edit policy exposes edit/write but not shell", async () => {
+    const store = await tempStore();
+    await createAgent(store);
+    const result = await withFakeSdk(() => callAgentService(serviceContext(store), { agent: "policy-agent", task: "Edit safely", policy: "repo-edit", target: "new" }));
+    const final = JSON.parse(result.finalResponse!);
+    expect(final.toolNames).toEqual(["edit", "find", "grep", "ls", "read", "write"]);
+    expect(final.toolNames).not.toContain("bash");
+    const manifest = await manifestFor(result);
+    expect(manifest.availableTools).toEqual(["edit", "find", "grep", "ls", "read", "write"]);
+    expect(manifest.policyId).toBe("repo-edit");
+  });
+
+  test("no-tools policy passes an empty tool list to Pi SDK config", async () => {
+    const store = await tempStore();
+    await createAgent(store);
+    const result = await withFakeSdk(() => callAgentService(serviceContext(store), { agent: "policy-agent", task: "No tools", policy: "no-tools", target: "new" }));
+    expect(JSON.parse(result.finalResponse!).toolNames).toEqual([]);
+    expect((await manifestFor(result)).availableTools).toEqual([]);
+  });
+
+  test("compiled EffectivePolicy exposes enforcement snapshot and runtime guard metadata", async () => {
+    const store = await tempStore();
+    const agent = await createAgent(store);
+    const effective = await compileEffectivePolicy(store, { agent: "policy-agent", task: "Inspect", policy: "read-only" }, agent);
+    expect(effective.policyId).toBe("read-only");
+    expect(effective.availableTools).toEqual(["find", "grep", "ls", "read"]);
+    expect(effective.enforcedTools).toMatchObject({ mode: "allowlist", availableTools: ["find", "grep", "ls", "read"], readOnly: true });
+    expect((effective.manifestSnapshot as any).enforcedTools.availableTools).toEqual(effective.availableTools);
+    expect(runtimeGuardRules.map(rule => rule.ruleId)).toEqual(expect.arrayContaining(["PAM-TOOL-BASH-RM-RF", "PAM-TOOL-SECRET-FILE"]));
+    expect(evaluateToolPolicy({ toolName: "bash", input: { command: "rm -rf /" } }, effective).allowed).toBe(false);
+    expect(evaluateToolPolicy({ toolName: "write", input: { path: ".env" } }, effective).ruleId).toBe("PAM-TOOL-SECRET-FILE");
+    expect(evaluateToolPolicy({ toolName: "bash", input: { command: "rm -rf /" } }, { ...effective, runtimeGuards: [] }).allowed).toBe(true);
+  });
+
+  test("policy prompt limits produce durable blocked records", async () => {
+    const store = await tempStore();
+    await createAgent(store);
+    const policy = definePolicy({ id: "tiny-prompt", tools: { allow: ["read"] }, limits: { maxPromptBytes: 8 } });
+    const state = await store.load();
+    state.typedRegistry!.policies[policy.id] = { id: policy.id, description: policy.description, sourcePath: "test", sourceHash: "test", trustOrigin: "human-authored", policyHash: sha256Text(JSON.stringify(policy)), updatedAt: new Date().toISOString(), definition: policy } satisfies TypedPolicyRecord;
+    await store.save(state);
+
+    const result = await callAgentService(serviceContext(store), { agent: "policy-agent", task: "This prompt is definitely too long", policy: "tiny-prompt", target: "new" });
+    expect(result.status).toBe("blocked");
+    expect(result.redactedLogs.stderrExcerpt).toContain("maxPromptBytes");
+    const finalState = await store.load();
+    expect(finalState.tasks[result.taskId].status).toBe("blocked");
+    expect(finalState.runs[result.runId].status).toBe("blocked");
+    expect((await manifestFor(result)).policyId).toBe("tiny-prompt");
+  });
+
+  test("orchestration policy allowlist blocks undeclared target agents", async () => {
+    const store = await tempStore();
+    await createAgent(store, "repo-scout");
+    await createAgent(store, "worker");
+    const policy = definePolicy({ id: "scout-only", tools: { allow: ["read"] }, orchestration: { allowedAgents: ["repo-scout"] } });
+    const state = await store.load();
+    state.typedRegistry!.policies[policy.id] = { id: policy.id, description: policy.description, sourcePath: "test", sourceHash: "test", trustOrigin: "human-authored", policyHash: sha256Text(JSON.stringify(policy)), updatedAt: new Date().toISOString(), definition: policy } satisfies TypedPolicyRecord;
+    await store.save(state);
+
+    const scout = await withFakeSdk(() => callAgentService(serviceContext(store), { agent: "repo-scout", task: "allowed", policy: "scout-only" }));
+    expect(scout.status).toBe("succeeded");
+    expect(scout.target).toBe("new");
+    await expect(callAgentService(serviceContext(store), { agent: "worker", task: "blocked", policy: "scout-only" })).rejects.toThrow("does not allow invoking agent worker");
+  });
+});

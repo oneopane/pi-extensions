@@ -1,0 +1,16 @@
+{
+  "schemaVersion": "1.0.0",
+  "artifactType": "pamOrchestration",
+  "agents": [{ "id": "worker", "role": "worker" }],
+  "tasks": [{ "id": "task-worker", "agent": "worker", "prompt": "implement safely" }],
+  "contextPackets": [{
+    "id": "ctx-bad",
+    "schemaVersion": "1.0.0",
+    "artifactType": "pamContextPacket",
+    "items": [{ "itemType": "sourceExcerpt", "content": "missing evidence metadata" }]
+  }],
+  "operations": [
+    { "id": "op-parallel-bad", "type": "pam_run_parallel", "chain": [{ "id": "wrong", "agent": "worker", "prompt": "wrong shape" }] },
+    { "id": "op-validate-bad", "type": "pam_validate_work", "worker": { "id": "w1", "agent": "worker", "prompt": "work" } }
+  ]
+}

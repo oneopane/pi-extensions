@@ -1,0 +1,17 @@
+{
+  "programId": "example.simple.flow",
+  "version": 1,
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "name": { "type": "string", "default": "PAM" }
+    }
+  },
+  "outputSchema": { "type": "object" },
+  "metadata": { "description": "Minimal declarative Flow IR PAM program." },
+  "root": {
+    "nodeId": "final",
+    "kind": "final",
+    "value": { "status": "succeeded", "message": "Hello from Flow IR" }
+  }
+}

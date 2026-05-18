@@ -1,0 +1,19 @@
+{
+  "name": "@oneopane/persistent-agent-mesh",
+  "private": true,
+  "type": "module",
+  "bin": {
+    "oneopane-agent-mesh": "./src/cli.ts"
+  },
+  "scripts": {
+    "selftest": "bun run src/selftest-main.ts",
+    "test": "bun test test",
+    "lint:artifacts": "bun run src/artifactLinter.ts",
+    "smoke:real-sdk-events": "bun run src/realSdkEventSmoke.ts"
+  },
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "0.74.1",
+    "@earendil-works/pi-tui": "0.74.1",
+    "typebox": "^1.1.24"
+  }
+}

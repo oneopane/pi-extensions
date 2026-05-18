@@ -1,0 +1,211 @@
+import { createHash } from "node:crypto";
+import { PAM_FINAL_OUTPUT_TOOL, structuredOutputInstructions } from "./structuredOutput";
+import { searchSessions, sessionExcerpt } from "../../improvement-kit/src/evidence/sessionSearch";
+import { queryStructuredArtifact, readStructuredReferences, validateStructuredArtifact } from "./structuredRefs";
+import type { AgentRecord, ArtifactLink, EffectivePolicy, Json, MeshTask, StructuredOutputCapture, StructuredOutputConfig } from "./types";
+
+export interface SdkDispatchRequest {
+  task: MeshTask;
+  agent: AgentRecord;
+  prompt: string;
+  attachmentLinks?: ArtifactLink[];
+  effectivePolicy?: EffectivePolicy;
+  timeoutMs?: number;
+  attempt: number;
+  structuredOutput?: StructuredOutputConfig;
+}
+
+export interface SdkDispatchResult {
+  stdout: string;
+  stderr: string;
+  exitCode: number | null;
+  timedOut?: boolean;
+  sessionId?: string;
+  sessionPath?: string;
+  sessionRoot?: string;
+  bindingStatus?: "sdk-bound" | "sdk-created" | "failed";
+  finalResponse?: string;
+  usage?: Json;
+  activities?: Json[];
+  structuredOutput?: StructuredOutputCapture;
+  eventCount: number;
+  backend: "sdk";
+}
+
+function hash(value: string): string { return createHash("sha256").update(value).digest("hex"); }
+function normalizeSdkEvent(event: any): Json | undefined {
+  const type = String(event?.type ?? event?.eventType ?? "unknown");
+  if (type === "message_update") return { type, messageType: event?.assistantMessageEvent?.type, toolName: event?.toolName, timestamp: event?.timestamp } as Json;
+  if (/tool/i.test(type) || event?.toolName) return { type, toolName: event?.toolName, toolCallId: event?.toolCallId, status: event?.status, timestamp: event?.timestamp } as Json;
+  if (/usage|token/i.test(type) || event?.usage) return { type, usage: event?.usage ?? event?.tokenUsage, timestamp: event?.timestamp } as Json;
+  if (/progress|turn|agent/i.test(type)) return { type, status: event?.status, timestamp: event?.timestamp } as Json;
+  return undefined;
+}
+function extractUsage(events: unknown[]): Json | undefined { const usage = [...events].reverse().map((e: any) => e?.usage ?? e?.tokenUsage).find(Boolean); return usage as Json | undefined; }
+function selectedToolNames(policy?: EffectivePolicy): string[] { return [...(policy?.availableTools ?? ["bash", "edit", "find", "grep", "ls", "read", "write"])].sort(); }
+function parseModelSpec(model?: string): { provider: string; id: string } | undefined {
+  if (!model) return undefined;
+  const slash = model.indexOf("/");
+  if (slash <= 0 || slash >= model.length - 1) return undefined;
+  return { provider: model.slice(0, slash), id: model.slice(slash + 1) };
+}
+function resolveSdkModel(sdk: any, model?: string): { model?: unknown; authStorage?: unknown; modelRegistry?: unknown } {
+  const spec = parseModelSpec(model);
+  if (!spec) return {};
+  const AuthStorage = sdk.AuthStorage;
+  const ModelRegistry = sdk.ModelRegistry;
+  if (typeof AuthStorage?.create !== "function" || typeof ModelRegistry?.create !== "function") return {};
+  const authStorage = AuthStorage.create();
+  const modelRegistry = ModelRegistry.create(authStorage);
+  const resolved = typeof modelRegistry.find === "function" ? modelRegistry.find(spec.provider, spec.id) : undefined;
+  return resolved ? { model: resolved, authStorage, modelRegistry } : {};
+}
+const BUILTIN_TOOL_NAMES = new Set(["read", "bash", "edit", "write", "grep", "find", "ls"]);
+const PAM_CUSTOM_TOOL_NAMES = new Set(["pam_session_search", "pam_session_excerpt", "pam_ref_read", "pam_ref_validate", "pam_artifact_query"]);
+function finalOutputTool(sdk: any, config: StructuredOutputConfig, payloads: unknown[]): unknown {
+  const defineTool = sdk.defineTool;
+  if (typeof defineTool !== "function") throw new Error("Pi SDK defineTool export is unavailable for pam_final_output");
+  return defineTool({
+    name: PAM_FINAL_OUTPUT_TOOL,
+    label: "PAM Final Output",
+    description: "Return the final typed structured output for this PAM agent invocation.",
+    parameters: config.outputSchema,
+    promptSnippet: "Return final PAM typed structured output as a terminating tool call.",
+    promptGuidelines: [structuredOutputInstructions()],
+    async execute(_toolCallId: string, params: unknown) {
+      payloads.push(params);
+      return { content: [{ type: "text", text: "Captured PAM final structured output." }], details: params, terminate: true };
+    }
+  });
+}
+function createSdkTools(_sdk: any, _cwd: string, policy?: EffectivePolicy, finalOutputConfig?: StructuredOutputConfig): string[] | undefined {
+  const names = selectedToolNames(policy);
+  if (finalOutputConfig) names.push(PAM_FINAL_OUTPUT_TOOL);
+  return [...new Set(names)].sort();
+}
+
+function createPamCustomTools(sdk: any, policy: EffectivePolicy | undefined, finalOutputConfig: StructuredOutputConfig | undefined, payloads: unknown[]): unknown[] | undefined {
+  const defineTool = sdk.defineTool;
+  if (typeof defineTool !== "function") {
+    if (finalOutputConfig || selectedToolNames(policy).some(name => PAM_CUSTOM_TOOL_NAMES.has(name))) throw new Error("Pi SDK defineTool export is unavailable for PAM custom tools");
+    return undefined;
+  }
+  const names = selectedToolNames(policy);
+  const unknown = names.filter(name => !BUILTIN_TOOL_NAMES.has(name) && !PAM_CUSTOM_TOOL_NAMES.has(name));
+  if (unknown.length) throw new Error(`PAM SDK dispatch cannot expose unknown policy tool(s): ${unknown.join(", ")}`);
+  const tools: unknown[] = [];
+  if (names.includes("pam_session_search")) tools.push(defineTool({
+    name: "pam_session_search",
+    label: "PAM Session Search",
+    description: "Schema-aware bounded Pi session JSONL search for session-librarian evidence gathering.",
+    parameters: { type: "object", required: ["query"], properties: { query: { type: "string" }, root: { type: "string" }, since: { type: "string" }, until: { type: "string" }, limit: { type: "number" }, maxFiles: { type: "number" }, maxBytesPerFile: { type: "number" }, eventTypes: { type: "array", items: { type: "string" } }, roles: { type: "array", items: { type: "string" } }, toolNames: { type: "array", items: { type: "string" } }, cwdHint: { type: "string" } } },
+    async execute(_toolCallId: string, params: unknown) { const result = await searchSessions(params as any); return { content: [{ type: "text", text: result.results.length ? result.results.map((m, i) => `${i + 1}. score=${m.score} ${m.path}:${m.line}\nL${m.line}: ${m.snippet}`).join("\n\n") : "No matching session events found." }], details: result }; }
+  }));
+  if (names.includes("pam_session_excerpt")) tools.push(defineTool({
+    name: "pam_session_excerpt",
+    label: "PAM Session Excerpt",
+    description: "Read a small redacted window around a line in an allowed Pi session JSONL file.",
+    parameters: { type: "object", required: ["path", "aroundLine"], properties: { path: { type: "string" }, aroundLine: { type: "number" }, contextLines: { type: "number" }, maxBytes: { type: "number" } } },
+    async execute(_toolCallId: string, params: unknown) { const result = await sessionExcerpt(params as any); return { content: [{ type: "text", text: result.snippets.length ? result.snippets.map((s: any) => `L${s.line}: ${s.snippet}`).join("\n") : "No excerpt available." }], details: result }; }
+  }));
+  if (names.includes("pam_ref_read")) tools.push(defineTool({
+    name: "pam_ref_read", label: "PAM Reference Read", description: "Read structured FileReference objects with optional line ranges.",
+    parameters: { type: "object", properties: { ref: {}, refs: { type: "array", items: {} }, cwd: { type: "string" }, maxBytesPerRef: { type: "number" } } },
+    async execute(_toolCallId: string, params: unknown) { const result = await readStructuredReferences(params as any); return { content: [{ type: "text", text: result.reads.map(r => [`${r.ref.id ? `${r.ref.id} ` : ""}${r.ref.path}${r.startLine ? `:${r.startLine}-${r.endLine}` : ""}`, r.content ?? r.issues.map(i => i.message).join("; ")].join("\n")).join("\n\n") || "No references read." }], details: result }; }
+  }));
+  if (names.includes("pam_ref_validate")) tools.push(defineTool({
+    name: "pam_ref_validate", label: "PAM Reference Validate", description: "Validate structured artifact file references and ID cross-links.",
+    parameters: { type: "object", required: ["artifact"], properties: { artifact: {}, cwd: { type: "string" }, checkPaths: { type: "boolean" }, checkLinks: { type: "boolean" } } },
+    async execute(_toolCallId: string, params: unknown) { const result = await validateStructuredArtifact(params as any); return { content: [{ type: "text", text: result.ok ? `Structured artifact references valid (${result.references.length} refs, ${result.ids.length} ids).` : `Structured artifact reference validation failed:\n${result.issues.map(i => `${i.severity} ${i.code}${i.path ? ` ${i.path}` : ""}: ${i.message}`).join("\n")}` }], details: result }; }
+  }));
+  if (names.includes("pam_artifact_query")) tools.push(defineTool({
+    name: "pam_artifact_query", label: "PAM Artifact Query", description: "Find records by stable ID inside a structured PAM artifact.",
+    parameters: { type: "object", required: ["artifact", "id"], properties: { artifact: {}, id: { type: "string" } } },
+    async execute(_toolCallId: string, params: unknown) { const result = queryStructuredArtifact(params as any); return { content: [{ type: "text", text: result.found.length ? JSON.stringify(result.found, null, 2) : `No item found for id ${(params as any).id}` }], details: result }; }
+  }));
+  if (finalOutputConfig) tools.push(finalOutputTool(sdk, finalOutputConfig, payloads));
+  return tools.length ? tools : undefined;
+}
+
+async function importPiSdk(): Promise<any> {
+  try { return await import("@earendil-works/pi-coding-agent"); }
+  catch (error) {
+    try { return await import("/opt/homebrew/lib/node_modules/@earendil-works/pi-coding-agent/dist/index.js"); }
+    catch { throw error; }
+  }
+}
+
+export async function smokeTestPiSdkAdapter(): Promise<{ ok: boolean; exports: string[]; sessionManagerAvailable: boolean; createAgentSessionAvailable: boolean; blocker?: string }> {
+  try {
+    const sdk = await importPiSdk();
+    const exports = Object.keys(sdk).sort();
+    const createAgentSessionAvailable = typeof (sdk as any).createAgentSession === "function";
+    const sessionManagerAvailable = !!(sdk as any).SessionManager;
+    return { ok: createAgentSessionAvailable, exports, sessionManagerAvailable, createAgentSessionAvailable, blocker: createAgentSessionAvailable ? undefined : "Pi SDK createAgentSession export is unavailable" };
+  } catch (error) {
+    return { ok: false, exports: [], sessionManagerAvailable: false, createAgentSessionAvailable: false, blocker: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+function fakeSdkDispatch(request: SdkDispatchRequest): SdkDispatchResult {
+  if ((request.timeoutMs ?? 600000) <= 1) return { stdout: "", stderr: "SDK dispatch timeout", exitCode: null, timedOut: true, sessionId: request.agent.session.sessionId, sessionPath: request.agent.session.sessionPath, sessionRoot: request.agent.session.sessionRoot, bindingStatus: request.agent.session.bindingStatus === "missing" ? "failed" : request.agent.session.bindingStatus, structuredOutput: request.structuredOutput ? { payloads: [], timedOut: true } : undefined, eventCount: 0, backend: "sdk" };
+  const fakePayload = process.env.PAM_FAKE_STRUCTURED_OUTPUT_JSON ? JSON.parse(process.env.PAM_FAKE_STRUCTURED_OUTPUT_JSON) : undefined;
+  const fakeRepair = process.env.PAM_FAKE_STRUCTURED_OUTPUT_REPAIR_JSON ? JSON.parse(process.env.PAM_FAKE_STRUCTURED_OUTPUT_REPAIR_JSON) : undefined;
+  const fakeMode = process.env.PAM_FAKE_STRUCTURED_OUTPUT_MODE;
+  const structuredOutput = request.structuredOutput ? { payloads: fakeMode === "missing" ? [] : fakeMode === "multiple" ? [fakePayload ?? {}, fakePayload ?? {}] : fakePayload !== undefined ? [fakePayload] : [], repairPayload: fakeRepair, textAfterFinalOutput: fakeMode === "text_after" } : undefined;
+  const summary = {
+    type: "pam.fake_sdk_dispatch",
+    taskId: request.task.taskId,
+    agentId: request.agent.agentId,
+    runId: request.task.runId,
+    cwd: request.agent.cwd,
+    model: request.agent.model,
+    promptSha256: hash(request.prompt),
+    attachmentCount: request.attachmentLinks?.length ?? 0,
+    toolNames: selectedToolNames(request.effectivePolicy),
+    policyId: request.effectivePolicy?.policyId
+  };
+  return { stdout: `${JSON.stringify(summary)}\n`, stderr: "", exitCode: 0, sessionId: request.agent.session.sessionId, sessionPath: request.agent.session.sessionPath, sessionRoot: request.agent.session.sessionRoot, bindingStatus: request.agent.session.bindingStatus === "missing" ? "sdk-created" : request.agent.session.bindingStatus, finalResponse: JSON.stringify(summary), activities: [{ type: "fake_sdk_dispatch", taskId: request.task.taskId, agentId: request.agent.agentId, toolNames: summary.toolNames, policyId: summary.policyId, finalOutputTool: request.structuredOutput ? PAM_FINAL_OUTPUT_TOOL : undefined, structuredOutput }], structuredOutput, eventCount: 1, backend: "sdk" };
+}
+
+export async function dispatchTaskWithSdk(request: SdkDispatchRequest): Promise<SdkDispatchResult> {
+  if (process.env.PAM_FAKE_SDK_DISPATCH === "1") return fakeSdkDispatch(request);
+  const events: unknown[] = [];
+  let text = "";
+  let stderr = "";
+  let timedOut = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let session: any;
+  const finalPayloads: unknown[] = [];
+  try {
+    const sdk = await importPiSdk();
+    const createAgentSession = (sdk as any).createAgentSession;
+    const SessionManager = (sdk as any).SessionManager;
+    if (typeof createAgentSession !== "function") throw new Error("Pi SDK createAgentSession export is unavailable");
+    const sessionManager = request.agent.session.sessionPath && SessionManager?.open ? SessionManager.open(request.agent.session.sessionPath) : SessionManager?.create ? SessionManager.create(request.agent.cwd) : SessionManager?.inMemory?.();
+    const tools = createSdkTools(sdk, request.agent.cwd, request.effectivePolicy, request.structuredOutput);
+    const customTools = createPamCustomTools(sdk, request.effectivePolicy, request.structuredOutput, finalPayloads);
+    const modelConfig = resolveSdkModel(sdk, request.agent.model);
+    const created = await createAgentSession({ cwd: request.agent.cwd, sessionManager, ...modelConfig, tools, customTools });
+    session = created.session;
+    const unsubscribe = typeof session.subscribe === "function" ? session.subscribe((event: any) => {
+      events.push(event);
+      if (event?.type === "message_update" && event?.assistantMessageEvent?.type === "text_delta") text += String(event.assistantMessageEvent.delta ?? "");
+    }) : undefined;
+    try {
+      await Promise.race([
+        session.prompt(request.structuredOutput ? `${request.prompt}\n\n${structuredOutputInstructions()}` : request.prompt, { source: "pam-sdk-dispatch" } as any),
+        new Promise((_, reject) => { timer = setTimeout(() => { timedOut = true; reject(new Error("SDK dispatch timeout")); }, request.timeoutMs ?? 600000); })
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+      if (typeof unsubscribe === "function") unsubscribe();
+    }
+    return { stdout: text || events.map(e => JSON.stringify(e)).join("\n"), stderr, exitCode: 0, timedOut, sessionId: session.sessionId ?? request.agent.session.sessionId, sessionPath: session.sessionFile ?? request.agent.session.sessionPath, sessionRoot: request.agent.cwd, bindingStatus: request.agent.session.sessionPath ? "sdk-bound" : "sdk-created", finalResponse: text, usage: extractUsage(events), activities: events.map(normalizeSdkEvent).filter(Boolean) as Json[], structuredOutput: request.structuredOutput ? { payloads: finalPayloads, timedOut } : undefined, eventCount: events.length, backend: "sdk" };
+  } catch (error) {
+    stderr = error instanceof Error ? error.message : String(error);
+    return { stdout: text, stderr, exitCode: timedOut ? null : 1, timedOut, sessionId: session?.sessionId ?? request.agent.session.sessionId, sessionPath: session?.sessionFile ?? request.agent.session.sessionPath, sessionRoot: request.agent.cwd, bindingStatus: "failed", finalResponse: text, usage: extractUsage(events), activities: events.map(normalizeSdkEvent).filter(Boolean) as Json[], structuredOutput: request.structuredOutput ? { payloads: finalPayloads, timedOut } : undefined, eventCount: events.length, backend: "sdk" };
+  } finally {
+    try { session?.dispose?.(); } catch {}
+  }
+}

@@ -1,0 +1,4 @@
+import type { Id, Json } from "./runtime";
+
+export interface WorkflowGateDecision { decisionId: Id; gateId: string; status: "pass" | "warn" | "block"; severity: "info" | "warn" | "error" | "critical"; reason: string; runId?: Id; taskId?: Id; invocationId?: Id; agentId?: Id; evidenceRefs: string[]; createdAt: string; metadata?: Json }
+export interface InquiryRecord { inquiryId: Id; runId?: Id; taskId?: Id; agentId?: Id; sessionPath?: string; question: string; answer?: string; status: "created" | "answered" | "failed"; evidence: Json[]; createdAt: string; answeredAt?: string; isolation: { readOnly: boolean; mutatedActiveState: boolean; activePromptUnchanged: boolean; activeSessionUnchanged: boolean; worktreeUnchanged: boolean; queuesUnchanged: boolean; outputPathUnchanged: boolean; before?: Json; after?: Json } }
