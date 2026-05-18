@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+packages/**/node_modules/
+
+# Runtime / temporary outputs
+.tmp-*/
+packages/**/.tmp-*/
+*.log
+coverage/
+dist/
+build/
+
+# Local environment / OS files
+.env
+.env.*
+!.env.example
+.DS_Store
+
+# Pi/PAM generated caches and session/audit artifacts
+packages/**/.pam-cache-*
+packages/**/.ralph/*.state.json
+packages/**/session-*.md
+packages/**/rlm_*.jsonl
+packages/**/docs/plans/persistent-agent-mesh-audit-learning/

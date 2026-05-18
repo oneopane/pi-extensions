@@ -1,0 +1,19 @@
+{
+  "name": "@oneopane/pi-extensions",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "pi": {
+    "extensions": [
+      "./packages/improvement-kit/index.ts",
+      "./packages/pam/index.ts",
+      "./packages/prompt-workbench/index.ts"
+    ]
+  },
+  "scripts": {
+    "test:improvement-kit": "cd packages/improvement-kit && bun test test",
+    "test:pam": "cd packages/pam && bun test test"
+  }
+}
