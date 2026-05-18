@@ -1,6 +1,6 @@
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
-import { basename, dirname, isAbsolute, join, relative } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { MeshStore } from "../../store";
 import { sha256File } from "../storage/storeCore";
@@ -23,6 +23,50 @@ function assertKind(sourcePath: string, expected: RegistryDefinitionKind, defini
   throw new Error(`${sourcePath}: expected ${expected} definition for directory, got ${definition.__pamDefinition}`);
 }
 
+function resolveRelativeImportPath(base: string, specifier: string): string {
+  const resolved = resolve(base, specifier);
+  for (const candidate of [resolved, `${resolved}.ts`, `${resolved}.tsx`, `${resolved}.js`, `${resolved}.mjs`, join(resolved, "index.ts"), join(resolved, "index.tsx"), join(resolved, "index.js")]) {
+    if (existsSync(candidate)) return candidate;
+  }
+  return resolved;
+}
+
+async function replaceImportSpecifiers(source: string, pattern: RegExp, rewriteSpecifier: (specifier: string) => Promise<string>): Promise<string> {
+  let out = "";
+  let lastIndex = 0;
+  for (const match of source.matchAll(pattern)) {
+    const index = match.index ?? 0;
+    out += source.slice(lastIndex, index);
+    out += `${match[1]}${await rewriteSpecifier(match[2])}${match[3]}`;
+    lastIndex = index + match[0].length;
+  }
+  return out + source.slice(lastIndex);
+}
+
+async function materializeCacheBustedModule(sourcePath: string, cacheToken: string, seen = new Map<string, string>()): Promise<string> {
+  const normalized = resolve(sourcePath);
+  const existing = seen.get(normalized);
+  if (existing) return existing;
+  const sourceHash = await sha256File(normalized);
+  const cachePath = join(dirname(normalized), `.pam-cache-dep-${sourceHash.slice(0, 16)}-${basename(normalized)}`);
+  seen.set(normalized, cachePath);
+  const source = await readFile(normalized, "utf8");
+  const rewritten = await cacheBustedRelativeImports(source, normalized, cacheToken, seen);
+  await writeFile(cachePath, `// PAM cache-busted dependency import for ${basename(normalized)} sha256=${sourceHash}\n${rewritten}`);
+  return cachePath;
+}
+
+async function cacheBustedRelativeImports(source: string, sourcePath: string, cacheToken: string, seen = new Map<string, string>()): Promise<string> {
+  const base = dirname(sourcePath);
+  const rewriteSpecifier = async (specifier: string): Promise<string> => {
+    if (!specifier.startsWith("./") && !specifier.startsWith("../")) return specifier;
+    const cachePath = await materializeCacheBustedModule(resolveRelativeImportPath(base, specifier), cacheToken, seen);
+    return `${pathToFileURL(cachePath).href}?pamRegistryReload=${encodeURIComponent(cacheToken)}`;
+  };
+  const staticRewritten = await replaceImportSpecifiers(source, /(\bfrom\s*["'])(\.{1,2}\/[^"']*)(["'])/g, rewriteSpecifier);
+  return replaceImportSpecifiers(staticRewritten, /(\bimport\s*\(\s*["'])(\.{1,2}\/[^"']*)(["']\s*\))/g, rewriteSpecifier);
+}
+
 async function discoverTsFiles(root: string, scope: RegistryScope): Promise<RegistryFile[]> {
   const files: RegistryFile[] = [];
   for (const dir of AGENT_DIRS) {
@@ -41,9 +85,11 @@ export async function discoverRegistryFiles(store: MeshStore, options: RegistryD
 
 export async function loadRegistryModule(file: RegistryFile, store: MeshStore): Promise<LoadedRegistryDefinition> {
   const sourceHash = await sha256File(file.path);
-  const cachePath = join(dirname(file.path), `.pam-cache-${sourceHash.slice(0, 16)}-${basename(file.path)}`);
-  if (!existsSync(cachePath)) await writeFile(cachePath, `// PAM cache-busted trusted-local import for ${basename(file.path)} sha256=${sourceHash}\n${await readFile(file.path, "utf8")}`);
-  const mod = await import(pathToFileURL(cachePath).href);
+  const cacheToken = `${sourceHash}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const cachePath = join(dirname(file.path), `.pam-cache-${sourceHash.slice(0, 16)}-${Date.now()}-${Math.random().toString(36).slice(2)}-${basename(file.path)}`);
+  const source = await readFile(file.path, "utf8");
+  await writeFile(cachePath, `// PAM cache-busted trusted-local import for ${basename(file.path)} sha256=${sourceHash}\n${await cacheBustedRelativeImports(source, file.path, cacheToken)}`);
+  const mod = await import(`${pathToFileURL(cachePath).href}?pamRegistryReload=${encodeURIComponent(cacheToken)}`);
   if (!("default" in mod)) throw new Error(`${file.path}: missing default export`);
   const definition = validateDefaultExport(mod.default);
   assertKind(file.path, file.kind, definition);
