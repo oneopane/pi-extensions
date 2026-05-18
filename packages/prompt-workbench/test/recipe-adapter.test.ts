@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { improveOptionsToJsonRecord, recipeDefaultsToImproveOptions, recipeToPromptTemplate, templateToRecipe } from "../recipe-adapter";
+import { improveOptionsToJsonRecord, recipeDefaultsToImproveOptions, recipeToPromptTemplate, templateToRecipe, validateRecipeDefaultsForImproveOptions } from "../recipe-adapter";
 import type { PromptTemplate } from "../types";
 
 const template: PromptTemplate = {
@@ -58,5 +58,16 @@ describe("prompt workbench recipe adapter", () => {
       verbosity: "balanced",
       latestNoteWins: true,
     });
+  });
+
+  test("reports recipe defaults Prompt Workbench will ignore", () => {
+    const issues = validateRecipeDefaultsForImproveOptions({
+      verbosity: "extreme",
+      tone: "direct",
+      unknownOption: true,
+    });
+
+    expect(issues.map(issue => issue.code)).toEqual(["invalid-default-option-value", "unknown-default-option"]);
+    expect(issues.map(issue => issue.path)).toEqual(["$.defaults.verbosity", "$.defaults.unknownOption"]);
   });
 });

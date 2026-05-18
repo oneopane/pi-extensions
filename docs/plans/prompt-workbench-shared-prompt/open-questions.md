@@ -37,11 +37,11 @@ Recommendation: types only in shared v1; keep parser behavior in Prompt Workbenc
 
 5. Should shared parse YAML directly?
 
-Resolved for current implementation: no for v1. Shared validates parsed objects and JSON strings; Prompt Workbench will parse YAML/JSON files and pass parsed objects to shared validation.
+Resolved for current implementation: no for v1. Shared validates parsed objects and JSON strings; Prompt Workbench parses YAML/JSON recipe files and passes parsed objects to shared validation.
 
 6. Should shared know Prompt Workbench's `ImproveOptions`?
 
-Resolved for current implementation: no. Shared validates generic JSON shape. Prompt Workbench validates product-specific option keys/values.
+Resolved for current implementation: no. Shared validates generic JSON shape. Prompt Workbench validates product-specific option keys/values in its adapter/loader and warns when recipe defaults will be ignored.
 
 7. Should recipe validation unknown primitive params warn or error by default?
 
@@ -89,16 +89,18 @@ Current implementation: output hash is over final rendered text; input/options h
 
 19. During migration, if an external recipe collides with a hardcoded command, should legacy or recipe-backed command win?
 
-20. Should recipe-generated commands reload dynamically when recipe files change, or only on extension reload?
+20. What exact command-collision diagnostics should Phase 8 expose to users?
 
-21. Should project-local recipe commands appear only for the active cwd?
+21. Should recipe-generated commands reload dynamically when recipe files change, or only on extension reload?
+
+22. Should project-local recipe commands appear only for the active cwd?
 
 ## PAM relationship
 
-22. Should PAM ever import shared prompt materializer directly, or only shared prompt types/manifests?
+23. Should PAM ever import shared prompt materializer directly, or only shared prompt types/manifests?
 
-23. Should PAM invocation manifests include shared `PromptRenderManifest` as nested provenance?
+24. Should PAM invocation manifests include shared `PromptRenderManifest` as nested provenance?
 
-24. Should shared represent opaque trusted-code refs, or should that wait until a concrete PAM adapter exists?
+25. Should shared represent opaque trusted-code refs, or should that wait until a concrete PAM adapter exists?
 
-25. Should any part of PAM's current `PromptFragment` DSL be renamed to avoid confusion with shared fragments?
+26. Should any part of PAM's current `PromptFragment` DSL be renamed to avoid confusion with shared fragments?

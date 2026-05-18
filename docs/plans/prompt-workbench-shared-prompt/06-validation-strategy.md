@@ -115,10 +115,29 @@ Validate:
 - `createRecipeWorkbenchState()` can construct recipe-backed state without breaking template fields;
 - recipe-backed prompt builder includes improvement guidance and downstream response guidance separately;
 - recipe loader returns diagnostics instead of crashing on invalid files;
-- command collisions are deterministic and visible;
+- recipe loader handles missing dirs, JSON/YAML files, validation errors, schema-alias warnings, source hashes, and precedence overrides;
+- recipe loader warns about defaults Prompt Workbench will ignore;
+- command collisions are deterministic and visible in Phase 8;
 - `/prompt:workbench` works with no recipes installed;
 - `/prompt:improve` works with no external recipes installed;
 - default accept inserts only `parsedOutput.improvedPrompt` after apply cleanup.
+
+## Latest Prompt Workbench validation commands
+
+Recent Prompt Workbench validation run after Phase 7 external recipe loading:
+
+```bash
+bun run typecheck:prompt-workbench
+bun run typecheck:test:prompt-workbench
+bun run test:prompt-workbench
+```
+
+Result at the time of this doc update:
+
+```text
+34 pass
+0 fail
+```
 
 ## PAM boundary checks
 

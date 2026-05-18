@@ -59,6 +59,14 @@ export function recipeToPromptTemplate(recipe: PromptRecipe, sourcePath = `recip
   };
 }
 
+export type RecipeDefaultOptionValidationIssue = {
+  severity: "warning";
+  code: "unknown-default-option" | "invalid-default-option-value";
+  message: string;
+  option: string;
+  path: string;
+};
+
 export function recipeDefaultsToImproveOptions(defaults: Record<string, Json> | undefined): Partial<ImproveOptions> {
   const options: Partial<ImproveOptions> = {};
   if (!defaults) return options;
@@ -72,12 +80,43 @@ export function recipeDefaultsToImproveOptions(defaults: Record<string, Json> | 
   return options;
 }
 
+export function validateRecipeDefaultsForImproveOptions(defaults: Record<string, Json> | undefined, pathPrefix = "$.defaults"): RecipeDefaultOptionValidationIssue[] {
+  if (!defaults) return [];
+  const issues: RecipeDefaultOptionValidationIssue[] = [];
+  for (const [key, value] of Object.entries(defaults)) {
+    if (!isImproveOptionKey(key)) {
+      issues.push({
+        severity: "warning",
+        code: "unknown-default-option",
+        message: `Recipe default '${key}' is not a Prompt Workbench option and will be ignored by Prompt Workbench`,
+        option: key,
+        path: `${pathPrefix}.${key}`,
+      });
+      continue;
+    }
+    if (!isAllowedImproveOptionValue(key, value)) {
+      issues.push({
+        severity: "warning",
+        code: "invalid-default-option-value",
+        message: `Recipe default '${key}' has value ${formatJsonForMessage(value)} which is not valid for Prompt Workbench and will be ignored`,
+        option: key,
+        path: `${pathPrefix}.${key}`,
+      });
+    }
+  }
+  return issues;
+}
+
 export function improveOptionsToJsonRecord(options: Partial<ImproveOptions>): Record<string, Json> {
   const out: Record<string, Json> = {};
   for (const [key, value] of Object.entries(options) as Array<[keyof ImproveOptions, ImproveOptions[keyof ImproveOptions] | undefined]>) {
     if (value !== undefined) out[key] = value;
   }
   return out;
+}
+
+function formatJsonForMessage(value: Json): string {
+  return typeof value === "string" ? `'${value}'` : JSON.stringify(value);
 }
 
 function isImproveOptionKey(key: string): key is keyof ImproveOptions {

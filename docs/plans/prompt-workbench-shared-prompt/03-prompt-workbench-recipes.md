@@ -138,10 +138,11 @@ Current implementation exports a compatibility adapter in `packages/prompt-workb
 templateToRecipe(template)
 recipeToPromptTemplate(recipe)
 recipeDefaultsToImproveOptions(defaults)
+validateRecipeDefaultsForImproveOptions(defaults)
 improveOptionsToJsonRecord(options)
 ```
 
-Recipe defaults remain generic JSON in shared; Prompt Workbench filters those defaults to valid `ImproveOptions` values before creating recipe-backed workbench state.
+Recipe defaults remain generic JSON in shared; Prompt Workbench filters those defaults to valid `ImproveOptions` values before creating recipe-backed workbench state. The external recipe loader also warns about defaults that Prompt Workbench will ignore.
 
 ## Recipe lifecycle in Prompt Workbench
 
@@ -160,13 +161,22 @@ resolve recipe paths
 
 ## Recipe paths
 
-Proposed low-to-high precedence:
+Current Phase 7 implementation lives in:
+
+```text
+packages/prompt-workbench/recipe-paths.ts
+packages/prompt-workbench/recipe-file-parser.ts
+packages/prompt-workbench/recipe-loader.ts
+```
+
+Implemented low-to-high precedence:
 
 ```text
 ${XDG_CONFIG_HOME:-~/.config}/pi/prompt-workbench/recipes/
 ~/.pi/agent/prompt-workbench/recipes/
 <cwd>/.pi/prompt-workbench/recipes/
-explicit configured paths
+PROMPT_WORKBENCH_RECIPE_PATHS entries
+explicit recipePaths passed to the loader API
 ```
 
 Explicit env var:
@@ -175,7 +185,7 @@ Explicit env var:
 PROMPT_WORKBENCH_RECIPE_PATHS=/path/a:/path/b
 ```
 
-Open decision: exact precedence of env paths relative to project-local paths. The original proposal recommends explicit configured paths highest precedence.
+Resolved for current implementation: env paths have higher precedence than project-local paths, and explicit `recipePaths` passed to the loader API are highest precedence. Duplicate search dirs are deduped with the last/highest-precedence occurrence winning.
 
 ## File matching
 
@@ -188,6 +198,13 @@ V1:
 ```
 
 Defer Markdown/frontmatter recipes unless needed for compatibility.
+
+Shared still does not parse YAML. Prompt Workbench parses recipe files, then passes parsed objects to shared recipe validation. Loader results include:
+
+- final `Map<recipeId, LoadedPromptRecipe>`,
+- all valid loaded recipes in load order,
+- source metadata with path, file URI, scope, and SHA-256,
+- diagnostics for parse errors, validation errors/warnings, ignored Prompt Workbench defaults, unreadable paths, and precedence overrides.
 
 ## Generated commands
 

@@ -246,6 +246,8 @@ Implemented artifacts:
 
 ## Phase 7 — External recipe loading
 
+Status: complete as of 2026-05-18.
+
 Goal: load external recipe files in Prompt Workbench.
 
 Items:
@@ -272,13 +274,24 @@ Items:
 
 6. Validate via shared recipe validator.
 7. Return diagnostics, not just throw.
+8. Attach source metadata with path, file URI, scope, and SHA-256.
+9. Warn when recipe defaults are not valid Prompt Workbench `ImproveOptions` values and will be ignored.
+10. Keep command registration unwired until Phase 8.
 
 Acceptance criteria:
 
-- Loader returns empty map when no paths exist.
-- Valid recipes load.
-- Higher precedence overrides same recipe ID.
-- Existing commands still work.
+- Loader returns empty map when no paths exist. ✅
+- Valid recipes load. ✅
+- Higher precedence overrides same recipe ID. ✅
+- Existing commands still work. ✅
+- JSON/YAML parse errors and shared validation errors return diagnostics instead of crashing. ✅
+
+Implemented artifacts:
+
+- `packages/prompt-workbench/recipe-paths.ts`
+- `packages/prompt-workbench/recipe-file-parser.ts`
+- `packages/prompt-workbench/recipe-loader.ts`
+- `packages/prompt-workbench/test/recipe-loader.test.ts`
 
 ## Phase 8 — Generated commands in parallel
 

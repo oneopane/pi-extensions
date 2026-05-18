@@ -11,6 +11,7 @@ Status: draft plan set, reorganized from `docs/plans/prompt-workbench-proposal.m
 - 2026-05-18: Phase 4 recipe rendering completed with deterministic recipe/primitive guidance rendering, effective option merging, primitive diagnostics, manifest provenance, and tests.
 - 2026-05-18: Phase 5 Prompt Workbench compatibility path completed with template-to-recipe adapters, optional recipe-backed workbench state, recipe-backed prompt builder, and targeted tests.
 - 2026-05-18: Phase 6 output contract/apply cleanup completed with `<workbench_notes>` parsing, prompt-only draft storage/apply behavior, preview notes display helpers, and tests.
+- 2026-05-18: Phase 7 external recipe loading completed with Prompt Workbench recipe path resolution, JSON/YAML file parsing, shared validation integration, source metadata, precedence overrides, diagnostics, and tests.
 
 ## Core invariant
 
