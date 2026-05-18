@@ -7,3 +7,7 @@ export * from "./diagnostics";
 export * from "./manifest";
 export * from "./hash";
 export * from "./materializer";
+export * from "./primitive-types";
+export * from "./primitive-registry";
+export * from "./recipe-types";
+export * from "./recipe-parser";
