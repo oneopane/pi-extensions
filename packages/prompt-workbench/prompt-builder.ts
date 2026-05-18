@@ -49,7 +49,7 @@ function renderOutputRules(): string {
     "Output rules:",
     "- Return XML-like tags exactly as follows.",
     "- Put the final user-facing prompt inside <improved_prompt>...</improved_prompt>.",
-    "- Optionally include <assumptions>, <questions>, and <change_log> after the improved prompt.",
+    "- Optionally include <workbench_notes>, <assumptions>, <questions>, and <change_log> after the improved prompt.",
     "- The improved prompt should be directly usable as a prompt to Pi.",
   ].join("\n");
 }

@@ -4,7 +4,7 @@ import { resolveCapture, resolveCorrectionNote } from "./capture";
 import { defaultContextSources, renderContextXml } from "./context";
 import { buildImprovementPrompt } from "./prompt-builder";
 import { loadPromptTemplates, requireTemplate } from "./template-loader";
-import { composeParsedOutputText, parseImproveOutput } from "./parser";
+import { parseImproveOutput } from "./parser";
 import { createWorkbenchState, getLatestWorkbenchState, addCorrectionNote, updateDraft } from "./state";
 import { generateImprovedPrompt } from "./model";
 import { configureWorkbench } from "./ui/workbench-overlay";
@@ -22,7 +22,7 @@ async function generateIntoState(ctx: ExtensionCommandContext, state: ReturnType
     const result = await generateImprovedPrompt({ ctx, prompt });
     if (result.status === "error") throw new Error(result.debug.errorMessage ?? result.text);
     const parsed = parseImproveOutput(result.text);
-    updateDraft(state, composeParsedOutputText(parsed), parsed);
+    updateDraft(state, parsed.improvedPrompt, parsed);
   } finally {
     if (ctx.hasUI) ctx.ui.setStatus?.("prompt-workbench", undefined);
   }

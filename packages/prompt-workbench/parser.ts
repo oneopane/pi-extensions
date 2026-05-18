@@ -44,9 +44,9 @@ export function replaceMarkdownSection(markdown: string, section: MarkdownSectio
   return lines.join("\n").trim();
 }
 
-export function composeParsedOutputText(parsed: Pick<ParsedImproveOutput, "improvedPrompt" | "assumptions" | "questions" | "changeLog">): string {
+export function composeWorkbenchNotesText(parsed: Pick<ParsedImproveOutput, "workbenchNotes" | "assumptions" | "questions" | "changeLog">): string {
   return [
-    parsed.improvedPrompt.trim(),
+    parsed.workbenchNotes?.trim() ? `## Workbench notes\n\n${parsed.workbenchNotes.trim()}` : "",
     parsed.assumptions?.trim() ? `## Assumptions\n\n${parsed.assumptions.trim()}` : "",
     parsed.questions?.trim() ? `## Questions\n\n${parsed.questions.trim()}` : "",
     parsed.changeLog?.trim() ? `## Change log\n\n${parsed.changeLog.trim()}` : "",
@@ -56,10 +56,22 @@ export function composeParsedOutputText(parsed: Pick<ParsedImproveOutput, "impro
     .trim();
 }
 
+export function composePromptPreviewText(parsed: Pick<ParsedImproveOutput, "improvedPrompt" | "workbenchNotes" | "assumptions" | "questions" | "changeLog">): string {
+  return [parsed.improvedPrompt.trim(), composeWorkbenchNotesText(parsed)]
+    .filter(Boolean)
+    .join("\n\n")
+    .trim();
+}
+
+export function composeParsedOutputText(parsed: Pick<ParsedImproveOutput, "improvedPrompt" | "workbenchNotes" | "assumptions" | "questions" | "changeLog">): string {
+  return composePromptPreviewText(parsed);
+}
+
 export function parseImproveOutput(raw: string): ParsedImproveOutput {
   const improvedPrompt = extractTag(raw, "improved_prompt") ?? raw.trim();
   const parsed = {
     improvedPrompt,
+    workbenchNotes: extractTag(raw, "workbench_notes"),
     assumptions: extractTag(raw, "assumptions"),
     questions: extractTag(raw, "questions"),
     changeLog: extractTag(raw, "change_log"),

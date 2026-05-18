@@ -1,7 +1,7 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import type { PromptTemplate, WorkbenchState } from "../types";
 import { applyFinalPrompt, copyToClipboard } from "../editor-actions";
-import { composeParsedOutputText, parseImproveOutput } from "../parser";
+import { composeWorkbenchNotesText, parseImproveOutput } from "../parser";
 import { addCorrectionNote, updateDraft, updateOptions, updateTemplate } from "../state";
 import { editOptionsPanel } from "./options-panel";
 import { editSections } from "./section-picker";
@@ -11,8 +11,18 @@ import { showGeneratingPreviewOverlay, showPreviewOverlay, type PreviewOverlayRe
 
 export type PreviewAction = "accepted" | "cancelled" | "regenerate" | "correction";
 
+export function getPromptDraft(state: WorkbenchState): string {
+  return state.parsedOutput?.improvedPrompt ?? state.currentDraft ?? "";
+}
+
+export function getPreviewText(state: WorkbenchState): string {
+  const prompt = getPromptDraft(state);
+  const notes = state.parsedOutput ? composeWorkbenchNotesText(state.parsedOutput) : "";
+  return [prompt, notes].filter(part => part.trim().length > 0).join("\n\n").trim();
+}
+
 async function applyPreviewChoice(ctx: ExtensionCommandContext, state: WorkbenchState, templates: Map<string, PromptTemplate> | undefined, choice: PreviewOverlayResult | string | undefined): Promise<PreviewAction | undefined> {
-  const draft = state.currentDraft ?? state.parsedOutput?.improvedPrompt ?? "";
+  const draft = getPromptDraft(state);
   if (!choice || choice === "Cancel" || choice === "cancel") return "cancelled";
   if (typeof choice === "object") {
     if (choice.action === "correction" && choice.note.trim()) {
@@ -29,7 +39,7 @@ async function applyPreviewChoice(ctx: ExtensionCommandContext, state: Workbench
     const edited = await ctx.ui.editor("Edit improved prompt", draft);
     if (edited !== undefined) {
       const parsed = parseImproveOutput(edited);
-      updateDraft(state, composeParsedOutputText(parsed), parsed);
+      updateDraft(state, parsed.improvedPrompt, parsed);
     }
   } else if (choice === "regenerate" || choice === "Regenerate") return "regenerate";
   else if (choice === "template" || choice === "Change template") {
@@ -62,7 +72,7 @@ async function applyPreviewChoice(ctx: ExtensionCommandContext, state: Workbench
   } else if (choice === "sections" || choice === "Sections") {
     const result = await editSections(ctx, draft);
     const parsed = parseImproveOutput(result.markdown);
-    updateDraft(state, composeParsedOutputText(parsed), parsed);
+    updateDraft(state, parsed.improvedPrompt, parsed);
     if (result.action === "refine") {
       addCorrectionNote(state, result.correctionNote);
       return "correction";
@@ -73,17 +83,18 @@ async function applyPreviewChoice(ctx: ExtensionCommandContext, state: Workbench
 
 export async function showPreview(ctx: ExtensionCommandContext, state: WorkbenchState, templates?: Map<string, PromptTemplate>): Promise<PreviewAction> {
   if (!ctx.hasUI) {
-    const text = state.currentDraft ?? state.parsedOutput?.improvedPrompt ?? "";
+    const text = getPromptDraft(state);
     if (text) await applyFinalPrompt(ctx, text, state.options);
     return "accepted";
   }
 
   while (true) {
-    const draft = state.currentDraft ?? state.parsedOutput?.improvedPrompt ?? "";
+    const draft = getPromptDraft(state);
+    const preview = getPreviewText(state);
     let choice: PreviewOverlayResult | string | undefined;
     if (typeof ctx.ui.custom === "function") {
       try {
-        choice = await showPreviewOverlay(ctx, draft, state.template.label);
+        choice = await showPreviewOverlay(ctx, preview, state.template.label);
       } catch (err) {
         ctx.ui.notify(`Preview overlay unavailable, using menu fallback: ${err instanceof Error ? err.message : String(err)}`, "warning");
       }
@@ -118,10 +129,10 @@ export async function generateAndShowPreviewInOverlay(
 
   let useGeneratingOverlay = true;
   while (true) {
-    const draft = () => state.currentDraft ?? state.parsedOutput?.improvedPrompt ?? "";
+    const preview = () => getPreviewText(state);
     const choice = useGeneratingOverlay
-      ? await showGeneratingPreviewOverlay(ctx, draft, () => state.template.label, generate)
-      : await showPreviewOverlay(ctx, draft(), state.template.label);
+      ? await showGeneratingPreviewOverlay(ctx, preview, () => state.template.label, generate)
+      : await showPreviewOverlay(ctx, preview(), state.template.label);
     useGeneratingOverlay = false;
     const result = await applyPreviewChoice(ctx, state, templates, choice);
     if (result) return result;

@@ -71,6 +71,7 @@ export type CorrectionNote = {
 
 export type ParsedImproveOutput = {
   improvedPrompt: string;
+  workbenchNotes?: string;
   assumptions?: string;
   questions?: string;
   changeLog?: string;

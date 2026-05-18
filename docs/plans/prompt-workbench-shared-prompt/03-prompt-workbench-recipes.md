@@ -288,7 +288,7 @@ The internal transformation prompt should include:
 
 ## Output parser/apply behavior
 
-Current parser can remain in Prompt Workbench, but state and preview behavior should separate:
+Current parser remains in Prompt Workbench, and state/preview behavior separates:
 
 ```ts
 parsedOutput.improvedPrompt
@@ -298,13 +298,13 @@ parsedOutput.questions?
 parsedOutput.changeLog?
 ```
 
-Default accept/copy should use only:
+Current implementation parses optional `<workbench_notes>`, stores `currentDraft` as the improved prompt only after generation, and uses helper functions in `ui/preview-overlay.ts` so default accept/copy uses only:
 
 ```ts
 parsedOutput.improvedPrompt
 ```
 
-Preview may show assumptions/questions/change log separately and expose explicit actions:
+Preview can show assumptions/questions/change log separately and expose explicit actions:
 
 - copy improved prompt,
 - copy improved prompt + notes,

@@ -211,6 +211,8 @@ Implemented artifacts:
 
 ## Phase 6 — Output contract/apply behavior cleanup
 
+Status: complete as of 2026-05-18.
+
 Goal: separate improved prompt from workbench notes.
 
 Items:
@@ -228,9 +230,19 @@ Items:
 
 Acceptance criteria:
 
-- Accept inserts only improved prompt.
-- Notes remain visible in preview.
-- Legacy parser still accepts current XML-like tags.
+- Accept inserts only improved prompt. ✅
+- Notes remain visible in preview. ✅
+- Legacy parser still accepts current XML-like tags. ✅
+
+Implemented artifacts:
+
+- `packages/prompt-workbench/types.ts`
+- `packages/prompt-workbench/parser.ts`
+- `packages/prompt-workbench/index.ts`
+- `packages/prompt-workbench/prompt-builder.ts`
+- `packages/prompt-workbench/ui/preview-overlay.ts`
+- `packages/prompt-workbench/test/parser.test.ts`
+- `packages/prompt-workbench/test/preview-output.test.ts`
 
 ## Phase 7 — External recipe loading
 
