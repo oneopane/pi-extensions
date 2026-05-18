@@ -1,3 +1,5 @@
+import type { PromptRecipe, PromptRecipeRenderResult } from "@oneopane/shared/prompt";
+
 export type CaptureSource = "command-args" | "selected-text" | "active-editor" | "modal-editor";
 
 export type CaptureResult = {
@@ -91,6 +93,9 @@ export type WorkbenchState = {
   captureSource: CaptureSource;
   templateId: string;
   template: PromptTemplate;
+  recipeId?: string;
+  recipe?: PromptRecipe;
+  recipeRender?: PromptRecipeRenderResult;
   options: ImproveOptions;
   contextSources: ContextSource[];
   currentDraft?: string;

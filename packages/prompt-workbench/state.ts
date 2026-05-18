@@ -1,6 +1,8 @@
+import type { PromptRecipe } from "@oneopane/shared/prompt";
 import type { CaptureResult, ContextSource, CorrectionNote, ImproveOptions, ParsedImproveOutput, PromptTemplate, WorkbenchState } from "./types";
 import { defaultContextSources } from "./context";
 import { mergeOptions } from "./options";
+import { recipeDefaultsToImproveOptions, recipeToPromptTemplate, templateToRecipe } from "./recipe-adapter";
 
 let latestState: WorkbenchState | undefined;
 
@@ -29,6 +31,36 @@ export function createWorkbenchState(params: {
     templateId: params.template.id,
     template: params.template,
     options: mergeOptions(params.template, params.options),
+    contextSources: params.contextSources ?? defaultContextSources(),
+    currentDraft: params.currentDraft,
+    correctionNotes: [],
+    createdAt: now,
+    updatedAt: now,
+  };
+  latestState = state;
+  return state;
+}
+
+export function createRecipeWorkbenchState(params: {
+  capture: CaptureResult;
+  recipe: PromptRecipe;
+  template?: PromptTemplate;
+  options?: Partial<ImproveOptions>;
+  contextSources?: ContextSource[];
+  currentDraft?: string;
+}): WorkbenchState {
+  const template = params.template ?? recipeToPromptTemplate(params.recipe);
+  const recipeOptions = recipeDefaultsToImproveOptions(params.recipe.defaults);
+  const now = Date.now();
+  const state: WorkbenchState = {
+    id: id("pw"),
+    rawCapture: params.capture.text,
+    captureSource: params.capture.source,
+    templateId: template.id,
+    template,
+    recipeId: params.recipe.id,
+    recipe: params.recipe,
+    options: mergeOptions(template, { ...recipeOptions, ...(params.options ?? {}) }),
     contextSources: params.contextSources ?? defaultContextSources(),
     currentDraft: params.currentDraft,
     correctionNotes: [],
@@ -71,7 +103,23 @@ export function replaceCorrectionNotes(state: WorkbenchState, texts: string[]): 
 export function updateTemplate(state: WorkbenchState, template: PromptTemplate, optionOverrides?: Partial<ImproveOptions>): WorkbenchState {
   state.template = template;
   state.templateId = template.id;
+  if (state.recipe) {
+    const recipe = templateToRecipe(template);
+    state.recipe = recipe;
+    state.recipeId = recipe.id;
+    state.recipeRender = undefined;
+  }
   state.options = mergeOptions(template, optionOverrides);
+  return touch(state);
+}
+
+export function updateRecipe(state: WorkbenchState, recipe: PromptRecipe, optionOverrides?: Partial<ImproveOptions>): WorkbenchState {
+  state.recipe = recipe;
+  state.recipeId = recipe.id;
+  state.recipeRender = undefined;
+  state.template = recipeToPromptTemplate(recipe);
+  state.templateId = state.template.id;
+  state.options = mergeOptions(state.template, { ...recipeDefaultsToImproveOptions(recipe.defaults), ...(optionOverrides ?? {}) });
   return touch(state);
 }
 

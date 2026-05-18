@@ -132,6 +132,17 @@ instructions about transforming rough capture -> improvementGuidance
 instructions to include in final downstream prompt -> downstreamResponseGuidance
 ```
 
+Current implementation exports a compatibility adapter in `packages/prompt-workbench/recipe-adapter.ts`:
+
+```ts
+templateToRecipe(template)
+recipeToPromptTemplate(recipe)
+recipeDefaultsToImproveOptions(defaults)
+improveOptionsToJsonRecord(options)
+```
+
+Recipe defaults remain generic JSON in shared; Prompt Workbench filters those defaults to valid `ImproveOptions` values before creating recipe-backed workbench state.
+
 ## Recipe lifecycle in Prompt Workbench
 
 ```text
@@ -256,6 +267,8 @@ recipe + primitives + options
   -> Prompt Workbench internal transformation prompt
   -> model call
 ```
+
+Current implementation adds `buildRecipeImprovementPrompt(state, contextXml)` beside the legacy `buildImprovementPrompt()`. It requires `state.recipe`, renders shared recipe guidance, stores the render result on `state.recipeRender`, and preserves the existing no-execution/output-contract rules.
 
 The internal transformation prompt should include:
 

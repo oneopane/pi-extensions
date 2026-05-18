@@ -177,6 +177,8 @@ Implemented artifacts:
 
 ## Phase 5 — Prompt Workbench compatibility adapter
 
+Status: complete as of 2026-05-18.
+
 Goal: introduce recipes into Prompt Workbench without behavior breakage.
 
 Items:
@@ -194,9 +196,18 @@ Items:
 
 Acceptance criteria:
 
-- Existing template-backed commands still work.
-- Recipe-backed state can be constructed in a smoke test.
-- Recipe-backed prompt builder produces complete internal transformation prompt.
+- Existing template-backed commands still work. ✅
+- Recipe-backed state can be constructed in a smoke test. ✅
+- Recipe-backed prompt builder produces complete internal transformation prompt. ✅
+
+Implemented artifacts:
+
+- `packages/prompt-workbench/recipe-adapter.ts`
+- `packages/prompt-workbench/types.ts`
+- `packages/prompt-workbench/state.ts`
+- `packages/prompt-workbench/prompt-builder.ts`
+- `packages/prompt-workbench/test/recipe-adapter.test.ts`
+- `packages/prompt-workbench/test/recipe-prompt-builder.test.ts`
 
 ## Phase 6 — Output contract/apply behavior cleanup
 

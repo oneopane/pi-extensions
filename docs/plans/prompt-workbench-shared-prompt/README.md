@@ -9,6 +9,7 @@ Status: draft plan set, reorganized from `docs/plans/prompt-workbench-proposal.m
 - 2026-05-18: Phase 2 validation hardening added `validatePromptFragment()`, `validatePromptCondition()`, malformed known-kind fragment diagnostics, cyclic-condition protection, and UTF-8-safe byte truncation.
 - 2026-05-18: Phase 3 primitive and recipe model completed with shared primitive registry, recipe validation, schema alias handling, and tests.
 - 2026-05-18: Phase 4 recipe rendering completed with deterministic recipe/primitive guidance rendering, effective option merging, primitive diagnostics, manifest provenance, and tests.
+- 2026-05-18: Phase 5 Prompt Workbench compatibility path completed with template-to-recipe adapters, optional recipe-backed workbench state, recipe-backed prompt builder, and targeted tests.
 
 ## Core invariant
 

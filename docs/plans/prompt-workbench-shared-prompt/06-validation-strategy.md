@@ -111,6 +111,8 @@ Validate:
 
 - existing hardcoded commands still work during migration;
 - `templateToRecipe()` preserves template metadata;
+- `recipeDefaultsToImproveOptions()` filters generic JSON defaults to valid `ImproveOptions` values;
+- `createRecipeWorkbenchState()` can construct recipe-backed state without breaking template fields;
 - recipe-backed prompt builder includes improvement guidance and downstream response guidance separately;
 - recipe loader returns diagnostics instead of crashing on invalid files;
 - command collisions are deterministic and visible;
