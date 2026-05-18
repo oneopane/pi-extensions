@@ -1,0 +1,13 @@
+{
+  "name": "@oneopane/improvement-kit",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "bun test test"
+  },
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "0.74.1",
+    "@earendil-works/pi-tui": "0.74.1",
+    "typebox": "^1.1.24"
+  }
+}
