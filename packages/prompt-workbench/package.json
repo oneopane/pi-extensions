@@ -1,0 +1,15 @@
+{
+  "name": "@oneopane/prompt-workbench",
+  "private": true,
+  "type": "module",
+  "version": "0.0.0",
+  "pi": {
+    "extensions": [
+      "./index.ts"
+    ]
+  },
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "0.74.1",
+    "@earendil-works/pi-tui": "0.74.1"
+  }
+}

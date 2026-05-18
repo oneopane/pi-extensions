@@ -1,0 +1,55 @@
+import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import type { PromptTemplate, WorkbenchState } from "../types";
+import { describeContextSources } from "../context";
+import { renderOptionsSummary } from "../options";
+import { replaceCorrectionNotes, updateContextSources, updateOptions, updateRawCapture, updateTemplate } from "../state";
+import { editContextPicker } from "./context-picker";
+import { editOptionsPanel } from "./options-panel";
+import { pickTemplate } from "./template-picker";
+import { summarizeText } from "./common";
+import { showWorkbenchOverlay, type WorkbenchOverlayConfig } from "./overlay-components";
+
+export async function configureWorkbench(
+  ctx: ExtensionCommandContext,
+  state: WorkbenchState,
+  templates: Map<string, PromptTemplate>,
+  config: WorkbenchOverlayConfig = {},
+): Promise<"generate" | "cancel"> {
+  if (!ctx.hasUI) return "generate";
+  while (true) {
+    let choice: string | undefined;
+    if (typeof ctx.ui.custom === "function") {
+      try {
+        choice = await showWorkbenchOverlay(ctx, state, templates, config);
+      } catch (err) {
+        ctx.ui.notify(`Workbench overlay unavailable, using menu fallback: ${err instanceof Error ? err.message : String(err)}`, "warning");
+      }
+    }
+    choice ??= await ctx.ui.select(config.title ?? "Prompt workbench", [
+      `${config.generateLabel ?? "Generate"} with ${state.template.label}`,
+      `Edit raw capture: ${summarizeText(state.rawCapture)}`,
+      `Choose template: ${state.template.label}`,
+      `Options: ${renderOptionsSummary(state.options)}`,
+      `Context: ${describeContextSources(state.contextSources)}`,
+      `Correction notes: ${state.correctionNotes.length}`,
+      "Cancel",
+    ]);
+    if (!choice || choice === "Cancel" || choice === "cancel") return "cancel";
+    if (choice === "generate" || (typeof choice === "string" && choice.startsWith("Generate"))) return "generate";
+    if (choice === "raw" || (typeof choice === "string" && choice.startsWith("Edit raw"))) {
+      const edited = await ctx.ui.editor("Raw capture", state.rawCapture);
+      if (edited !== undefined) updateRawCapture(state, edited);
+    } else if (choice === "template" || (typeof choice === "string" && choice.startsWith("Choose template"))) {
+      const template = await pickTemplate(ctx, templates, state.templateId);
+      if (template) updateTemplate(state, template);
+    } else if (choice === "options" || (typeof choice === "string" && choice.startsWith("Options"))) {
+      updateOptions(state, await editOptionsPanel(ctx, state.options));
+    } else if (choice === "context" || (typeof choice === "string" && choice.startsWith("Context"))) {
+      updateContextSources(state, await editContextPicker(ctx, state.contextSources));
+    } else if (choice === "corrections" || (typeof choice === "string" && choice.startsWith("Correction notes"))) {
+      const existing = state.correctionNotes.map((note) => note.text).join("\n\n---\n\n");
+      const edited = await ctx.ui.editor("Correction notes (separate notes with ---)", existing);
+      if (edited !== undefined) replaceCorrectionNotes(state, edited.split(/^---$/m));
+    }
+  }
+}
