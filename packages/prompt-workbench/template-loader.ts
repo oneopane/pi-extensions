@@ -5,8 +5,6 @@ import { join, resolve } from "node:path";
 import type { PromptTemplate } from "./types";
 import { parsePromptTemplate } from "./template-parser";
 
-const thisDir = __dirname;
-
 async function loadDirectory(dir: string): Promise<PromptTemplate[]> {
   if (!existsSync(dir)) return [];
   const entries = await readdir(dir, { withFileTypes: true });
@@ -22,7 +20,6 @@ async function loadDirectory(dir: string): Promise<PromptTemplate[]> {
 
 export function getTemplateSearchDirs(cwd: string): string[] {
   return [
-    join(thisDir, "templates", "builtin"),
     join(homedir(), ".pi", "agent", "prompt-workbench", "templates"),
     resolve(cwd, ".pi", "prompt-workbench", "templates"),
   ];

@@ -123,15 +123,15 @@ Validate:
 - current preset recipe pack loads from `packages/prompt-workbench/recipe-packs/current-presets/` through explicit `recipePaths`;
 - current preset recipe pack IDs cover every current built-in template;
 - current preset recipe pack command metadata covers current domain preset commands while leaving `/prompt:improve` core/hardcoded;
-- hardcoded preset command registrations still win over current-preset generated command registrations during parallel migration;
-- installed recipes supply preset command descriptions and recipe-backed execution state through the hardcoded handler handoff;
+- only core commands register when no external recipes are installed;
+- current preset recipe pack commands register as generated commands when the pack is configured;
 - `/prompt:workbench` works with no recipes installed;
 - `/prompt:improve` works with no external recipes installed;
 - default accept inserts only `parsedOutput.improvedPrompt` after apply cleanup.
 
 ## Latest Prompt Workbench validation commands
 
-Recent Prompt Workbench validation run after Phase 10 preset command handoff:
+Recent Prompt Workbench validation run after Phase 10 legacy command/template removal:
 
 ```bash
 bun run typecheck:prompt-workbench
@@ -142,7 +142,7 @@ bun run test:prompt-workbench
 Result at the time of this doc update:
 
 ```text
-43 pass
+42 pass
 0 fail
 ```
 
@@ -191,10 +191,12 @@ Run from `packages/prompt-workbench` if needed.
 With no external recipes:
 
 ```text
-/prompt:workbench -> works via generic/manual path or legacy fallback
-/prompt:improve   -> works
-/prompt:prd       -> legacy fallback during migration; absent after hardcoded removal
+/prompt:workbench -> works via generic recipe path
+/prompt:improve   -> works via generic recipe path
+/prompt:refine    -> works after prior state or active editor fallback
 ```
+
+Domain commands such as `/prompt:prd` should be absent.
 
 With external recipes installed from `packages/prompt-workbench/recipe-packs/current-presets/` or copied into user config:
 
@@ -210,22 +212,20 @@ With external recipes installed from `packages/prompt-workbench/recipe-packs/cur
 /prompt:investigate
 ```
 
-Expected during the current parallel migration:
+Expected:
 
 - loader finds the recipe pack and command metadata has parity;
-- hardcoded preset command registrations still own these names and generated colliding commands are skipped with diagnostics;
-- those hardcoded handlers prefer installed recipe definitions internally for matching domain commands;
-- non-conflicting recipe commands still register;
+- recipe-generated domain commands register when the pack is configured;
 - generated commands do not execute downstream tasks;
 - accept inserts improved prompt only;
 - recipe diagnostics are visible when loading fails.
 
 ## Search checks before legacy removal
 
-Before removing hardcoded commands/templates:
+After removing hardcoded commands/templates:
 
 ```bash
-rg "prompt:prd|prompt:dictation|prompt:investigate|templates/builtin|command-map" packages/prompt-workbench docs
+rg "prompt:prd|prompt:dictation|prompt:investigate|templates/builtin|command-map" packages/prompt-workbench
 ```
 
-After removal, runtime code should not contain hardcoded domain command IDs except migration docs/tests.
+Expected: matches only in recipe-pack files, docs, historical plans, or tests; not active runtime command registration.

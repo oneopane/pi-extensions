@@ -42,15 +42,19 @@ Completed:
   - command metadata parity for current domain preset commands,
   - tests proving the loader finds the pack and hardcoded commands still win during parallel migration.
 
-In progress / partially complete:
+Completed through Phase 10:
 
-- Phase 10 command handoff: hardcoded preset command handlers now prefer installed recipe definitions for matching domain commands and fall back to legacy templates when recipes are absent.
+- Final legacy command map/template removal:
+  - `packages/prompt-workbench/command-map.ts` removed,
+  - built-in domain templates removed,
+  - core commands always register,
+  - domain commands are generated only from external recipes,
+  - `/prompt:improve` and `/prompt:workbench` use a generic core recipe.
 
 Not started yet:
 
-- Final legacy command map/template removal.
-- Missing-recipe UX for the no-external-recipes case after hardcoded domain commands are removed.
 - PAM adapter work.
+- Further UI terminology cleanup from template to recipe/prompt shape.
 
 ## Compatibility baseline
 
@@ -150,17 +154,26 @@ Stage 1: implemented.
 - register only non-conflicting generated commands;
 - warn on collisions.
 
-Stage 2: implemented for command execution handoff.
+Stage 2: implemented and superseded by Stage 3.
 
 - if a recipe provides a current command, use recipe-backed execution; ✅
 - fallback to legacy template-backed execution if recipe is missing. ✅
 
-Implementation note: the command registration itself is still hardcoded for current preset names, but those handlers now prefer installed recipe definitions discovered at extension startup. This lets installed recipes prove execution parity before deleting legacy templates/command maps.
+Stage 3: implemented for runtime command/template removal.
 
-Stage 3:
+- hardcoded domain command map removed; ✅
+- built-in domain templates removed; ✅
+- only core commands plus generated recipe commands register. ✅
 
-- after parity and missing-recipe UX are settled, remove hardcoded domain command map;
-- register only core commands plus generated recipe commands.
+Current no-recipe behavior:
+
+```text
+/prompt:improve
+/prompt:workbench
+/prompt:refine
+```
+
+Domain commands appear only after installing or configuring external recipe files.
 
 ## External current-preset recipe pack
 
@@ -186,13 +199,15 @@ The pack preserves current domain command names except `/prompt:improve`, which 
 
 ## Built-in template removal
 
-Only remove built-in templates after:
+Built-in domain templates have been removed after:
 
 - external recipe pack exists; ✅
 - installation/migration path is documented; ✅
 - current command metadata parity is verified; ✅
 - current command execution has recipe-backed parity when matching recipes are installed; ✅
-- missing recipe behavior is clear and user-friendly after hardcoded domain commands are removed; not yet complete.
+- missing recipe behavior is explicit: without recipes, only core commands exist. ✅
+
+The legacy Markdown template parser/loader remains only as a compatibility path for user/project templates, not as a built-in domain workflow mechanism.
 
 ## Output parser/apply cleanup
 

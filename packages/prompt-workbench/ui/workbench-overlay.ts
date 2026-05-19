@@ -25,21 +25,22 @@ export async function configureWorkbench(
         ctx.ui.notify(`Workbench overlay unavailable, using menu fallback: ${err instanceof Error ? err.message : String(err)}`, "warning");
       }
     }
-    choice ??= await ctx.ui.select(config.title ?? "Prompt workbench", [
+    const choices = [
       `${config.generateLabel ?? "Generate"} with ${state.template.label}`,
       `Edit raw capture: ${summarizeText(state.rawCapture)}`,
-      `Choose template: ${state.template.label}`,
+      ...(templates.size > 0 ? [`Choose prompt shape: ${state.template.label}`] : []),
       `Options: ${renderOptionsSummary(state.options)}`,
       `Context: ${describeContextSources(state.contextSources)}`,
       `Correction notes: ${state.correctionNotes.length}`,
       "Cancel",
-    ]);
+    ];
+    choice ??= await ctx.ui.select(config.title ?? "Prompt workbench", choices);
     if (!choice || choice === "Cancel" || choice === "cancel") return "cancel";
     if (choice === "generate" || (typeof choice === "string" && choice.startsWith("Generate"))) return "generate";
     if (choice === "raw" || (typeof choice === "string" && choice.startsWith("Edit raw"))) {
       const edited = await ctx.ui.editor("Raw capture", state.rawCapture);
       if (edited !== undefined) updateRawCapture(state, edited);
-    } else if (choice === "template" || (typeof choice === "string" && choice.startsWith("Choose template"))) {
+    } else if (choice === "template" || (typeof choice === "string" && (choice.startsWith("Choose template") || choice.startsWith("Choose prompt shape")))) {
       const template = await pickTemplate(ctx, templates, state.templateId);
       if (template) updateTemplate(state, template);
     } else if (choice === "options" || (typeof choice === "string" && choice.startsWith("Options"))) {

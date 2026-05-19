@@ -93,7 +93,7 @@ Resolved for Phase 9: yes. The current-preset pack is checked in as distribution
 
 19. During migration, if an external recipe collides with a hardcoded command, should legacy or recipe-backed command win?
 
-Resolved for Phase 8/10 handoff: hardcoded command registrations win during parallel migration, and colliding generated recipe commands are skipped with `recipe-command-occupied`. As of the Phase 10 handoff, those hardcoded handlers prefer installed recipe definitions internally and fall back to legacy templates when recipes are absent. Final removal of hardcoded domain registrations is still deferred.
+Resolved through Phase 10: during the interim handoff, hardcoded registrations won while their handlers preferred installed recipes. Final Phase 10 runtime removal deleted the hardcoded domain command map and built-in templates. Domain commands now register only from external recipes; without recipes, only core commands appear.
 
 20. What exact command-collision diagnostics should Phase 8 expose to users?
 
@@ -113,6 +113,8 @@ Current implementation loads recipes during extension startup and when `loadProm
 22. Should project-local recipe commands appear only for the active cwd?
 
 23. What should the user experience be when hardcoded domain commands are removed and the current preset recipe pack is not installed?
+
+Resolved for Phase 10 minimum UX: only core commands appear. Users install/copy recipe packs or configure `PROMPT_WORKBENCH_RECIPE_PATHS` to restore domain commands. Future UX can add recipe diagnostics/inventory commands.
 
 ## PAM relationship
 

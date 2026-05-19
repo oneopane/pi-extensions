@@ -492,7 +492,7 @@ class WorkbenchOverlay extends OverlayBase<WorkbenchOverlayAction> {
 
   title(): string {
     if (this.editor) return this.editor.title;
-    if (this.mode === "templates") return "Choose template";
+    if (this.mode === "templates") return "Choose prompt shape";
     if (this.mode === "options") return "Prompt options";
     if (this.mode === "context") return "Context sources";
     return this.config.title ?? "Prompt workbench";
@@ -502,7 +502,7 @@ class WorkbenchOverlay extends OverlayBase<WorkbenchOverlayAction> {
     if (this.editor) return wrapPlain(`${this.key("Ctrl+G")} save • ${this.key("Enter")} newline • ${this.key("Backspace")} delete • ${this.key("Esc")} discard`, width);
     if (this.mode !== "main") return wrapPlain(`${this.key("↑↓")} choose • ${this.key("Enter")} select/toggle • ${this.key("Esc")} back • ${this.key("g")} generate`, width);
     return wrapPlain(
-      `${this.key("Enter/g")} ${this.config.generateLabel ?? "generate"} • ${this.key("r")} raw • ${this.key("p/t")} template • ${this.key("o")} options • ${this.key("c/x")} context • ${this.key("a/n")} notes • ${this.key("↑↓ Pg Home End")} scroll • ${this.key("Esc")} cancel`,
+      `${this.key("Enter/g")} ${this.config.generateLabel ?? "generate"} • ${this.key("r")} raw${this.templates?.size ? ` • ${this.key("p/t")} prompt shape` : ""} • ${this.key("o")} options • ${this.key("c/x")} context • ${this.key("a/n")} notes • ${this.key("↑↓ Pg Home End")} scroll • ${this.key("Esc")} cancel`,
       width,
     );
   }
@@ -670,7 +670,7 @@ class WorkbenchOverlay extends OverlayBase<WorkbenchOverlayAction> {
       fg(this.theme, "dim", this.config.intro ?? "Review the capture and settings, then generate. Action keys are shown in each group and in the footer."),
       "",
       ...this.card("r", "Raw capture", "edit source text", [summarizeText(this.state.rawCapture, 900) || "Empty"], width),
-      ...this.card("p/t", "Template", "choose prompt shape", [`${this.state.template.label} (${this.state.template.id})`, this.state.template.description], width),
+      ...this.card("p/t", "Prompt shape", this.templates?.size ? "choose prompt shape" : "current recipe", [`${this.state.template.label} (${this.state.template.id})`, this.state.template.description], width),
       ...this.card("o", "Options", "tune output behavior", [this.compactOptionsSummary()], width),
       ...this.card("c/x", "Context", "choose session or manual context", [contextSummary], width),
       ...this.card("a/n", "Correction notes", "latest notes steer regeneration", notes, width),
@@ -767,7 +767,7 @@ class WorkbenchOverlay extends OverlayBase<WorkbenchOverlayAction> {
     if (matchesKey(data, Key.enter) || data.toLowerCase() === "g") return this.done("generate"), true;
     const key = data.toLowerCase();
     if (key === "r") return this.beginInlineEdit("raw"), true;
-    if (key === "t" || key === "p") return this.enterMode("templates"), true;
+    if ((key === "t" || key === "p") && this.templates?.size) return this.enterMode("templates"), true;
     if (key === "o") return this.enterMode("options"), true;
     if (key === "x" || key === "c") return this.enterMode("context"), true;
     if (key === "n" || key === "a") return this.beginInlineEdit("corrections"), true;
