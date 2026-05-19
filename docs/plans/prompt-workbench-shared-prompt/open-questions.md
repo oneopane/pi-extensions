@@ -85,7 +85,11 @@ Current implementation: output hash is over final rendered text; input/options h
 
 17. How should external recipe packs be installed or distributed?
 
+Resolved for Phase 9: the repo contains a current-preset recipe-pack source at `packages/prompt-workbench/recipe-packs/current-presets/`. It is not loaded automatically; users can copy it to `~/.pi/agent/prompt-workbench/recipes/` or point `PROMPT_WORKBENCH_RECIPE_PATHS` at it.
+
 18. Should the repo contain sample recipe packs that are not loaded as built-in runtime data?
+
+Resolved for Phase 9: yes. The current-preset pack is checked in as distribution/migration source but is not a default runtime search path.
 
 19. During migration, if an external recipe collides with a hardcoded command, should legacy or recipe-backed command win?
 

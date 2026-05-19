@@ -35,11 +35,16 @@ Completed:
   - reserved/occupied/duplicate command diagnostics,
   - hardcoded commands win during parallel migration,
   - generated commands use recipe-backed prompt generation.
+- Current preset recipe pack migration:
+  - YAML recipe pack source at `packages/prompt-workbench/recipe-packs/current-presets/`,
+  - recipe equivalents for every current built-in template,
+  - install/test instructions,
+  - command metadata parity for current domain preset commands,
+  - tests proving the loader finds the pack and hardcoded commands still win during parallel migration.
 
 Not started yet:
 
-- Recipe-backed execution for current preset commands.
-- External recipe pack migration for current built-ins.
+- Recipe-backed execution for current preset commands that currently collide with hardcoded commands.
 - Legacy command map/template removal.
 - PAM adapter work.
 
@@ -151,13 +156,36 @@ Stage 3:
 - after parity, remove hardcoded domain command map;
 - register only core commands plus generated recipe commands.
 
+## External current-preset recipe pack
+
+Implemented Phase 9 pack source:
+
+```text
+packages/prompt-workbench/recipe-packs/current-presets/
+```
+
+This directory is intentionally not one of the default runtime recipe search paths. It is a distribution/migration source that users can copy into:
+
+```text
+~/.pi/agent/prompt-workbench/recipes/
+```
+
+or test via:
+
+```text
+PROMPT_WORKBENCH_RECIPE_PATHS=packages/prompt-workbench/recipe-packs/current-presets
+```
+
+The pack preserves current domain command names except `/prompt:improve`, which remains a core/hardcoded command during migration. Since Phase 8 deliberately keeps hardcoded commands winning, these recipe commands are still skipped as `recipe-command-occupied` until the next command-migration phase.
+
 ## Built-in template removal
 
 Only remove built-in templates after:
 
-- external recipe pack exists;
-- installation/migration path is documented;
-- current command list has recipe-backed parity;
+- external recipe pack exists; ✅
+- installation/migration path is documented; ✅
+- current command metadata parity is verified; ✅
+- current command execution has recipe-backed parity; not yet complete because hardcoded commands still win during parallel migration;
 - missing recipe behavior is clear and user-friendly.
 
 ## Output parser/apply cleanup

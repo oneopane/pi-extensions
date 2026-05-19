@@ -120,13 +120,17 @@ Validate:
 - generated recipe command map skips reserved, occupied, and non-`prompt:` names with diagnostics;
 - generated recipe command map lets higher-precedence recipes win duplicate generated command names;
 - extension startup registers non-conflicting generated recipe commands while keeping hardcoded preset commands;
+- current preset recipe pack loads from `packages/prompt-workbench/recipe-packs/current-presets/` through explicit `recipePaths`;
+- current preset recipe pack IDs cover every current built-in template;
+- current preset recipe pack command metadata covers current domain preset commands while leaving `/prompt:improve` core/hardcoded;
+- hardcoded preset commands still win over current-preset recipe commands during parallel migration;
 - `/prompt:workbench` works with no recipes installed;
 - `/prompt:improve` works with no external recipes installed;
 - default accept inserts only `parsedOutput.improvedPrompt` after apply cleanup.
 
 ## Latest Prompt Workbench validation commands
 
-Recent Prompt Workbench validation run after Phase 7 external recipe loading:
+Recent Prompt Workbench validation run after Phase 9 current preset recipe pack migration:
 
 ```bash
 bun run typecheck:prompt-workbench
@@ -137,7 +141,7 @@ bun run test:prompt-workbench
 Result at the time of this doc update:
 
 ```text
-40 pass
+43 pass
 0 fail
 ```
 
@@ -191,18 +195,25 @@ With no external recipes:
 /prompt:prd       -> legacy fallback during migration; absent after hardcoded removal
 ```
 
-With external recipes installed:
+With external recipes installed from `packages/prompt-workbench/recipe-packs/current-presets/` or copied into user config:
 
 ```text
+/prompt:agent
 /prompt:prd
 /prompt:dictation
+/prompt:concise
+/prompt:criteria
+/prompt:questions
+/prompt:analyze
+/prompt:design
 /prompt:investigate
 ```
 
-Expected:
+Expected during the current parallel migration:
 
-- commands appear if recipe commands are enabled;
-- commands disappear after recipe files are removed/reloaded;
+- loader finds the recipe pack and command metadata has parity;
+- hardcoded preset commands still own these names and generated colliding commands are skipped with diagnostics;
+- non-conflicting recipe commands still register;
 - generated commands do not execute downstream tasks;
 - accept inserts improved prompt only;
 - recipe diagnostics are visible when loading fails.

@@ -13,8 +13,9 @@ Status: active implementation plan and progress tracker, reorganized from `docs/
 - 2026-05-18: Phase 6 output contract/apply cleanup completed with `<workbench_notes>` parsing, prompt-only draft storage/apply behavior, preview notes display helpers, and tests.
 - 2026-05-18: Phase 7 external recipe loading completed with Prompt Workbench recipe path resolution, JSON/YAML file parsing, shared validation integration, source metadata, precedence overrides, diagnostics, and tests.
 - 2026-05-18: Phase 8 generated recipe commands completed with deterministic command-map construction, reserved/occupied/duplicate command diagnostics, prompt-namespace enforcement, extension startup registration, recipe-backed execution path, and tests.
+- 2026-05-18: Phase 9 current preset recipe pack added under `packages/prompt-workbench/recipe-packs/current-presets/` with YAML recipes for every built-in template, install/test instructions, command metadata parity, and loader/command-map tests.
 
-Current next step: Phase 9, migrate built-in prompt templates to an external recipe pack and define recipe-pack distribution.
+Current next step: Phase 10, switch preset command execution to recipe-backed behavior after installed-recipe parity is proven, then remove legacy hardcoded command/template architecture when safe.
 
 ## Core invariant
 
