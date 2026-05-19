@@ -26,7 +26,23 @@ describe("form renderers", () => {
 
   test("JSON editor renderer retries invalid input", async () => {
     const edits = ["{", JSON.stringify({ count: "4" })];
-    const ctx = { hasUI: true, ui: { editor: async () => edits.shift() } };
+    const seenInitials: string[] = [];
+    const notifications: string[] = [];
+    const ctx = { hasUI: true, ui: { editor: async (_title: string, initial: string) => { seenInitials.push(initial); return edits.shift(); }, notify: (message: string) => notifications.push(message) } };
     await expect(collectSchemaInput(ctx, { title: "Retry", schema: z.object({ count: z.coerce.number() }), retryOnInvalid: true })).resolves.toEqual({ status: "submitted", value: { count: 4 } });
+    expect(seenInitials[1]).toBe("{");
+    expect(notifications[0]).toContain("Invalid form input");
+  });
+
+  test("renderer selection honors unavailable explicit renderers and fallbackJson", async () => {
+    const schema = z.object({ name: z.string() });
+    const ctx = { hasUI: true, ui: { editor: async () => JSON.stringify({ name: "Ada" }) } };
+    await expect(collectSchemaInput(ctx, { title: "TUI fallback", schema, preferredRenderer: "tui" })).resolves.toEqual({ status: "submitted", value: { name: "Ada" } });
+
+    const noFallback = await collectSchemaInput(ctx, { title: "TUI", schema, preferredRenderer: "tui", fallbackJson: false });
+    expect(noFallback.status).toBe("invalid");
+
+    const formModeNoFallback = await collectSchemaInput(ctx, { title: "Form", schema, mode: "form", fallbackJson: false });
+    expect(formModeNoFallback.status).toBe("invalid");
   });
 });

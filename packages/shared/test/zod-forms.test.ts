@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { z } from "zod";
-import { collectSchemaInput, jsonSkeletonFromSchema, validateSchemaValue } from "../src/forms";
+import { collectSchemaInput, jsonSkeletonFromSchema, schemaFormUsesFallback, validateSchemaValue } from "../src/forms";
 
 describe("zod-backed forms", () => {
   test("builds skeletons from common Zod schemas", () => {
@@ -27,5 +27,35 @@ describe("zod-backed forms", () => {
     const schema = z.object({ count: z.coerce.number().int() });
     const ctx = { hasUI: true, ui: { editor: async () => JSON.stringify({ count: "4" }) } };
     await expect(collectSchemaInput(ctx, { title: "Count", schema })).resolves.toEqual({ status: "submitted", value: { count: 4 } });
+  });
+
+  test("schemaKind controls Zod vs compatibility handling", async () => {
+    const zodSchema = z.object({ count: z.coerce.number() });
+    const compatResult = await collectSchemaInput({ hasUI: false }, { title: "Compat", schema: zodSchema, schemaKind: "json-schema-compat", initial: { count: "4" } });
+    expect(compatResult).toEqual({ status: "submitted", value: { count: "4" } });
+
+    const invalidZodKind = validateSchemaValue({ type: "object" }, {}, "zod");
+    expect(invalidZodKind.ok).toBe(false);
+    expect(invalidZodKind.issues[0].code).toBe("invalid_schema_kind");
+  });
+
+  test("collectSchemaInput supports async Zod refinements", async () => {
+    const schema = z.object({ name: z.string().refine(async value => value === "Ada", "Expected Ada") });
+    const validCtx = { hasUI: true, ui: { editor: async () => JSON.stringify({ name: "Ada" }) } };
+    await expect(collectSchemaInput(validCtx, { title: "Async", schema })).resolves.toEqual({ status: "submitted", value: { name: "Ada" } });
+
+    const invalidCtx = { hasUI: true, ui: { editor: async () => JSON.stringify({ name: "Bob" }) } };
+    const invalid = await collectSchemaInput(invalidCtx, { title: "Async", schema });
+    expect(invalid.status).toBe("invalid");
+  });
+
+  test("strict objects and unsupported Zod fallback are surfaced", async () => {
+    const strictSchema = z.object({ name: z.string() }).strict();
+    const ctx = { hasUI: true, ui: { editor: async () => JSON.stringify({ name: "Ada", extra: true }) } };
+    const invalid = await collectSchemaInput(ctx, { title: "Strict", schema: strictSchema });
+    expect(invalid.status).toBe("invalid");
+
+    expect(schemaFormUsesFallback(z.union([z.string(), z.number()]))).toBe(true);
+    expect(schemaFormUsesFallback(z.object({ name: z.string() }))).toBe(false);
   });
 });

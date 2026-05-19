@@ -37,6 +37,8 @@ export interface FormValidationResult {
   issues: FormIssue[];
 }
 
+export type MaybePromise<T> = T | Promise<T>;
+
 export type FormResult<T = unknown> =
   | { status: "submitted"; value: T }
   | { status: "cancelled" }
@@ -74,6 +76,9 @@ export interface BaseFormField {
   readonly?: boolean;
   hidden?: boolean;
   ui?: unknown;
+  nullable?: boolean;
+  defaulted?: boolean;
+  unknownKeys?: "strip" | "passthrough" | "strict";
 }
 
 export interface ObjectFormField extends BaseFormField {
