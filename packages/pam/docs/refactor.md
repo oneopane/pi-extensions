@@ -379,11 +379,11 @@ Action: update imports if governance types moved.
 45. agent/extensions/pam/src/learning.ts
 Action: update imports if governance types moved.
 46. agent/extensions/pam/src/agentDefinitions.ts
-Action: isolate as compatibility-only.
+Action: removed.
 Do exactly this:
-1. Add a top comment marking it as compat/legacy.
-2. Do not expand its responsibilities.
-3. If possible, stop importing it from core runtime paths.
+1. Do not reintroduce Markdown Pi-native agent discovery/import into runtime paths.
+2. Use the typed TypeScript registry/revision source store for agent definitions.
+3. If a one-time migration is needed later, implement it as an explicit converter rather than automatic Markdown discovery.
 47. agent/extensions/pam/src/artifactLinter.ts
 Action: import-path updates only.
 48. agent/extensions/pam/src/sessionParser.ts

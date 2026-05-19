@@ -29,12 +29,15 @@ The final prompt text remains important, but it becomes a deterministic rendered
    - `@oneopane/shared/prompt` validates and renders recipe guidance deterministically.
    - Shared emits render diagnostics and a render manifest.
 
-4. **Compiler model call**
+4. **Isolated compiler execution**
    - Prompt Workbench calls the active model only for the meta-task of prompt/intention preparation.
    - It uses a Workbench-owned compiler system prompt, not Pi’s ambient `ctx.getSystemPrompt()`.
+   - Preferred v1 execution is an isolated, constrained Pi compiler path with no built-in tools, no extension tools, no PAM tools, and exactly one Workbench-owned side-effect-free terminating output tool: `prompt_workbench_artifact_output`.
+   - Direct `pi-ai` text completion remains a compatibility fallback when the constrained structured-tool path is unavailable.
 
 5. **Model produces `PromptArtifactDraft`**
-   - Preferred output:
+   - Preferred output: call `prompt_workbench_artifact_output` with a `PromptArtifactDraft` payload and terminate.
+   - Compatibility output when the structured-tool path is unavailable:
 
      ```xml
      <prompt_artifact_json>
@@ -42,7 +45,7 @@ The final prompt text remains important, but it becomes a deterministic rendered
      </prompt_artifact_json>
      ```
 
-   - Compatibility output:
+   - Legacy compatibility output:
 
      ```xml
      <improved_prompt>...</improved_prompt>
@@ -100,12 +103,17 @@ Workbench/shared must compute:
 - recipe ID/source hash
 - shared render manifest hash
 - internal compiler prompt hash
-- model provider/model ID
+- compiler system prompt hash
+- model provider/model ID/API
 - model run timestamp
+- thinking level and model limits when available
+- active compiler tool names/hash
+- structured-output tool schema hash when used
+- output mode
 - parser mode
 - parser diagnostics
 - lint report
-- target profile compatibility report
+- live Pi target profile compatibility report when applicable
 - approval state
 - output/final prompt hash
 - export/handoff metadata
@@ -126,38 +134,58 @@ New behavior:
   > You are a prompt/intention compiler. You transform rough human capture into a structured prompt artifact. You do not execute the user’s downstream request.
 
 - Pi’s ambient prompt should not control this model call.
+- The compiler path should assert that the active tool surface is exactly the allowed Workbench output tool when structured output is enabled.
 - Optional future setting may allow limited inclusion of project style guidance, but default should be isolated.
 
 ---
 
-### Direct model calls vs Pi session/tool execution
+### Isolated compiler path vs downstream Pi execution
 
-Prompt Workbench should continue using direct model calls for preparation.
+Prompt Workbench should use a constrained Pi-native compiler path for preparation when available.
+
+Preferred v1 compiler execution:
+
+- Use the active model and Pi model/auth plumbing (`ctx.model`, `ctx.modelRegistry.getApiKeyAndHeaders()`, model metadata, cancellation/abort signals).
+- Use a Workbench-owned compiler system prompt.
+- Disable built-in tools and extension tools.
+- Expose exactly one Workbench-owned side-effect-free terminating structured-output tool: `prompt_workbench_artifact_output`.
+- Assert/fail closed if any additional tool is active.
+- Treat direct `pi-ai` text completion as a compatibility fallback only when the constrained structured-tool path is unavailable.
 
 Important implications:
 
-- No Pi tools are supplied to the compiler call.
-- No downstream tool execution can occur.
-- Pi agent/session lifecycle events are mostly bypassed.
-- Therefore Workbench must explicitly record generation manifests and provenance.
+- The only compiler tool is an artifact capture/validation endpoint, not a downstream execution tool.
+- No downstream task execution can occur.
+- Pi agent/session lifecycle visibility may be used for compiler provenance when the isolated path is active.
+- Workbench must explicitly record generation manifests, active tool surface, and provenance.
 
 Prompt Workbench must not use:
 
 - `pi.sendUserMessage(finalPrompt)`
 - replacement-session `sendUserMessage`
 - PAM calls
-- tool execution to satisfy generated instructions
+- built-in tools such as `read`, `write`, `edit`, or `bash` in the compiler path
+- extension tools other than `prompt_workbench_artifact_output`
+- tool execution to satisfy generated downstream instructions
 - hidden “execute now” handoff behavior
 
 Editor insertion and clipboard copy are preparation, not execution.
 
 ---
 
-### Artifact JSON-in-text parsing, not structured-output tools
+### Structured-output tool first, text parsing fallback
 
-Pi supports terminating structured-output tools, but using a tool for Workbench output would blur the non-execution invariant.
+Pi supports terminating structured-output tools. Prompt Workbench should use this as the preferred v1 artifact output path, while preserving JSON-in-text parsing for migration compatibility.
 
-Recommended v1:
+Preferred v1:
+
+- Register/use exactly one side-effect-free compiler tool: `prompt_workbench_artifact_output`.
+- The tool schema accepts `PromptArtifactDraft` fields only.
+- The tool validates/captures the draft and returns `terminate: true`.
+- The tool must not read files, write files, run shell commands, call PAM, mutate the editor, or execute downstream instructions.
+- The isolated compiler path must fail closed if any other tool is available.
+
+Compatibility output when the structured-tool path is unavailable or the model does not call the tool:
 
 ```xml
 <prompt_artifact_json>
@@ -174,10 +202,11 @@ Recommended v1:
 
 Parser priority:
 
-1. Parse `<prompt_artifact_json>`.
-2. Validate/normalize into `PromptArtifact`.
-3. If absent or invalid, fall back to `<improved_prompt>`.
-4. Preserve diagnostics explaining which path was used.
+1. Prefer the terminating `prompt_workbench_artifact_output` tool result.
+2. Parse `<prompt_artifact_json>`.
+3. Validate/normalize into `PromptArtifact`.
+4. If absent or invalid, fall back to `<improved_prompt>`.
+5. Preserve diagnostics explaining which path was used and which tool surface was active.
 
 ---
 
@@ -229,6 +258,13 @@ interface ContextUsageClaim {
 
 These are claims, not proof. Workbench can validate that referenced source IDs exist, but should not treat model citations as verified truth.
 
+Implementation should reuse Pi session/context utilities where practical:
+
+- read the active branch via `ctx.sessionManager.getBranch()` so context follows `/tree` navigation;
+- use `ctx.getContextUsage()` and model context-window metadata for budgets;
+- use Pi truncation utilities for rendered excerpts and omission reporting;
+- mirror Pi compaction serialization patterns for conversation-derived sources so transcript excerpts are evidence, not instructions.
+
 ---
 
 ### Generation manifests and provenance
@@ -263,12 +299,27 @@ interface WorkbenchGenerationManifest {
   recipeRenderManifestHash?: string;
   modelProvider?: string;
   modelId?: string;
+  modelApi?: string;
+  thinkingLevel?: string;
+  contextWindow?: number;
+  maxTokens?: number;
+  contextUsageAtGeneration?: {
+    tokens?: number | null;
+    contextWindow?: number;
+    percent?: number | null;
+  };
   optionsHash: string;
   rawCaptureHash: string;
   correctionNotesHash?: string;
   contextBundleHash?: string;
   outputHash: string;
-  parserMode: "artifactJson" | "xmlImprovedPrompt" | "fallbackRaw";
+  outputMode: "terminatingStructuredTool" | "artifactJsonText" | "xmlImprovedPrompt" | "fallbackRaw";
+  parserMode: "terminatingStructuredTool" | "artifactJsonText" | "xmlImprovedPrompt" | "fallbackRaw";
+  structuredToolName?: "prompt_workbench_artifact_output";
+  structuredToolSchemaHash?: string;
+  activeToolNames?: string[];
+  activeToolsHash?: string;
+  terminationConfirmed?: boolean;
   diagnostics: Diagnostic[];
   generatedAt: string;
 }
@@ -278,7 +329,9 @@ Together these answer:
 
 - what deterministic guidance was rendered;
 - what model was asked;
-- what it returned;
+- what tool surface was available;
+- whether the structured-output tool terminated the compiler run;
+- what the model returned;
 - how it was parsed;
 - what was copied/inserted/exported.
 
@@ -319,6 +372,14 @@ Initial profiles:
 
 `pam.placeholder.v1` must remain inert. It can describe render expectations and export readiness, but must not invoke PAM.
 
+The Pi target profile should have a static declaration plus a live runtime snapshot. Where available, derive compatibility from:
+
+- `ctx.model` provider/model/API, context window, max tokens, and input capabilities;
+- current thinking level;
+- `ctx.getContextUsage()`;
+- `pi.getActiveTools()` and `pi.getAllTools()` for downstream prompt assumptions;
+- `pi.getCommands()` for extension command, prompt-template, and skill command availability.
+
 Target profile v1 should include:
 
 - target kind
@@ -328,6 +389,7 @@ Target profile v1 should include:
 - required sections
 - disallowed sections
 - handoff/export requirements
+- optional live runtime snapshot and hash
 
 ---
 
@@ -336,24 +398,37 @@ Target profile v1 should include:
 Recommended v1:
 
 - Keep current in-memory Workbench state for live interaction.
-- Add optional session custom entries for compact artifact metadata/manifests.
+- Add optional session custom entries for compact artifact metadata/manifests via `pi.appendEntry()`.
+- Reconstruct persisted Workbench state from `ctx.sessionManager.getBranch()`, not all entries, so `/tree` branches have branch-local Workbench state.
+- Add optional displayed custom messages with a `pi.registerMessageRenderer()` summary for artifact/lint/provenance status.
+- Optionally label important artifact checkpoints with `pi.setLabel()` and name Workbench-heavy sessions with `pi.setSessionName()`.
 - Add explicit export of full artifact JSON.
 - Do not store large raw context excerpts by default.
 - Store hashes and refs by default.
 - Store raw capture/context only when needed and user-visible.
 
-Pi custom entries are appropriate because they persist extension state without entering LLM context.
+Pi custom entries are appropriate because they persist extension state without entering LLM context. Displayed custom messages should remain compact summaries; full artifact payloads should stay explicit exports unless the user opts in.
 
 ---
 
 ### UI behavior
 
-#### Interactive mode
+#### Full interactive TUI mode
 
-Show an artifact-centric review experience:
+Show an artifact-centric review experience using Pi TUI primitives where practical:
+
+- `ctx.ui.custom()` or overlay mode for the main review surface;
+- `BorderedLoader` while the compiler call is running and cancellable;
+- `Markdown` for rendered prompt/provenance sections;
+- `SelectList` / `SettingsList` for actions, target profile selection, and toggles;
+- `ctx.ui.setStatus()` and/or `ctx.ui.setWidget()` for compact Workbench state;
+- keyboard navigation for sections and copy/insert/export actions.
+
+Review sections should include:
 
 - recipe
 - target profile
+- live Pi target compatibility snapshot
 - objective
 - deliverable
 - assumptions
@@ -368,16 +443,23 @@ Show an artifact-centric review experience:
 
 Copy/insert should use only the final prompt text.
 
-#### Non-interactive / no UI modes
+#### RPC UI-protocol mode
 
-Pi docs require checking `ctx.hasUI`.
+In RPC mode `ctx.hasUI` is true, but full custom TUI components are degraded. Behavior should use dialog/fire-and-forget UI methods that RPC supports:
 
-Behavior should be:
+- `ctx.ui.editor()`, `select()`, `confirm()`, and `input()` for simple review/edit flows;
+- `ctx.ui.notify()`, `setStatus()`, `setWidget()`, `setTitle()`, and `setEditorText()` for client-visible state;
+- no reliance on `ctx.ui.custom()` for required behavior.
+
+#### Print / JSON no-UI modes
+
+In modes where `ctx.hasUI` is false:
 
 - generate artifact;
-- emit custom message or structured summary;
+- emit a compact custom message or structured summary where supported;
 - optionally write/export artifact if configured;
 - never open UI;
+- never mutate editor;
 - never auto-submit prompt.
 
 ---
@@ -386,17 +468,22 @@ Behavior should be:
 
 Allowed:
 
+- compiler-time use of exactly one side-effect-free terminating tool: `prompt_workbench_artifact_output`
 - `ctx.ui.setEditorText(finalPrompt)`
 - clipboard copy
 - export artifact JSON
-- persist custom metadata
+- persist compact custom metadata
 - show UI/diagnostics
+- emit inert Workbench events or compact displayed summaries
 
 Forbidden:
 
 - `pi.sendUserMessage(finalPrompt)`
+- replacement-session `sendUserMessage`
 - `ctx.newSession(...sendUserMessage...)`
 - PAM invocation
+- built-in compiler tools such as `read`, `write`, `edit`, or `bash`
+- extension compiler tools other than `prompt_workbench_artifact_output`
 - downstream tool calls
 - project mutation to satisfy generated prompt
 - treating generated instructions as Workbench instructions
@@ -521,13 +608,15 @@ But v1 can default all generated artifacts to `draft`.
 
 ---
 
-### 9. Direct model call vs SDK isolated session
+### 9. Direct model call vs isolated structured compiler path
 
-**Decision:** Keep direct `pi-ai` model call or switch to isolated SDK session?
+**Decision:** Keep direct `pi-ai` model call or switch to an isolated constrained Pi compiler path?
 
-**Recommended default:** keep direct call.
+**Recommended default:** use an isolated constrained Pi compiler path when available; keep direct `pi-ai` text completion as compatibility fallback.
 
-**Reasoning:** Direct call is simpler and safer for non-execution. Use Workbench manifests to compensate for lack of session event integration.
+The isolated path must expose no built-in tools and no extension tools except `prompt_workbench_artifact_output`.
+
+**Reasoning:** The constrained Pi path lets Workbench use Pi-native structured output, model/auth plumbing, cancellation, and event/provenance visibility while preserving the no-downstream-execution boundary. Direct completion remains useful as a fallback but should not be the primary v1 path.
 
 ---
 
@@ -535,9 +624,11 @@ But v1 can default all generated artifacts to `draft`.
 
 **Decision:** Use a Pi terminating structured-output tool?
 
-**Recommended default:** no.
+**Recommended default:** yes, as the preferred v1 artifact output path.
 
-**Reasoning:** Even benign tool use weakens the “no tools/no execution” invariant.
+The tool must be Workbench-owned, side-effect-free, schema-validated, and terminating. It may only capture/validate a `PromptArtifactDraft`; it must not read/write files, run commands, call PAM, mutate editor state, or execute the generated downstream prompt.
+
+**Reasoning:** Pi’s terminating structured-output tool pattern gives a more reliable artifact boundary than JSON-in-text parsing while remaining safe if the compiler tool surface is strictly constrained.
 
 ---
 
@@ -551,19 +642,22 @@ But v1 can default all generated artifacts to `draft`.
 
 **Description**
 
-Stop using `ctx.getSystemPrompt()` for Prompt Workbench model calls. Use a dedicated compiler system prompt.
+Stop using `ctx.getSystemPrompt()` for Prompt Workbench compiler calls. Use a dedicated compiler system prompt in the isolated constrained compiler path.
 
 **Concrete execution steps**
 
 1. Add a compiler system prompt constant, e.g. `WORKBENCH_COMPILER_SYSTEM_PROMPT`.
-2. Update `generateImprovedPrompt()` to use that constant.
-3. Include explicit no-execution/no-tools/no-downstream-action rules.
-4. Record `compilerSystemPromptHash` in generation metadata once manifests exist.
+2. Update `generateImprovedPrompt()` / compiler execution to use that constant.
+3. Include explicit no-execution/no-downstream-action rules.
+4. Add tool-surface rules stating that the compiler path may expose only `prompt_workbench_artifact_output`.
+5. Use Pi model/auth plumbing (`ctx.model`, `ctx.modelRegistry.getApiKeyAndHeaders()`) and cancellation signals where applicable.
+6. Record `compilerSystemPromptHash` in generation metadata once manifests exist.
 
 **Validation / acceptance criteria**
 
-- Unit test confirms `generateImprovedPrompt()` does not call `ctx.getSystemPrompt()`.
-- Generated internal prompt still includes raw capture, correction notes, recipe guidance, and output rules.
+- Unit test confirms compiler prompt construction does not call `ctx.getSystemPrompt()`.
+- Unit test confirms the isolated compiler tool list equals `['prompt_workbench_artifact_output']` when structured output is enabled.
+- Generated internal prompt still includes raw capture, correction notes, recipe guidance, and output/tool rules.
 - Manual validation confirms generated prompt preparation still works.
 
 ---
@@ -601,6 +695,7 @@ Before model calls, verify the internal compiler prompt contains required sectio
 1. Add `validateCompilerPromptPreflight(prompt, expected)` in Prompt Workbench.
 2. Check for:
    - no-execution rules;
+   - allowed structured-output tool rule;
    - raw capture block;
    - correction-note policy;
    - context policy;
@@ -629,7 +724,7 @@ Add post-generation checks that detect obvious violations.
 1. Add `checkImproveOutputCompliance(raw, parsed)`.
 2. Detect:
    - claims of executing the downstream task;
-   - tool-use claims;
+   - claims of downstream tool use beyond the allowed structured-output capture tool;
    - “I ran tests” / “I modified files” style claims;
    - workbench notes leaking into final prompt where detectable.
 3. Return diagnostics.
@@ -647,7 +742,7 @@ Add post-generation checks that detect obvious violations.
 
 **Description**
 
-Record non-deterministic model generation metadata.
+Record non-deterministic model generation metadata and the constrained compiler tool surface.
 
 **Concrete execution steps**
 
@@ -658,12 +753,20 @@ Record non-deterministic model generation metadata.
    - raw capture;
    - correction notes;
    - options;
-   - model output.
+   - model output or structured tool payload;
+   - active compiler tool names;
+   - structured output tool schema.
 3. Capture:
    - provider;
    - model;
+   - model API/context window/max tokens when available;
+   - thinking level when available;
+   - context usage at generation when available;
    - stop reason;
+   - output mode;
    - parser mode;
+   - structured tool name/schema hash;
+   - termination confirmation;
    - diagnostics;
    - timestamp.
 4. Add manifest field to `WorkbenchState` or parsed output state.
@@ -671,6 +774,7 @@ Record non-deterministic model generation metadata.
 **Validation / acceptance criteria**
 
 - Every generation has a manifest.
+- Manifest records the active compiler tool surface.
 - Manifest excludes large raw context by default.
 - Tests verify stable hashes for same inputs.
 
@@ -766,57 +870,63 @@ Let recipes declare the downstream output contract.
 
 ---
 
-### Step 9. Update compiler output contract to request artifact JSON
+### Step 9. Update compiler output contract to prefer structured tool output
 
 **Description**
 
-Ask the model for structured artifact draft output while retaining old XML prompt output.
+Ask the model to produce a structured artifact draft by calling the Workbench terminating structured-output tool, while retaining XML prompt output as fallback compatibility.
 
 **Concrete execution steps**
 
-1. Update output rules in prompt builder.
-2. Request:
+1. Add/register `prompt_workbench_artifact_output` with a `PromptArtifactDraft` schema.
+2. Ensure the tool is side-effect-free and returns `terminate: true`.
+3. Update output rules in prompt builder to require calling `prompt_workbench_artifact_output` in the preferred path.
+4. Preserve fallback request format:
 
    ```xml
    <prompt_artifact_json>{...}</prompt_artifact_json>
    <improved_prompt>...</improved_prompt>
    ```
 
-3. Tell model not to include trusted hashes/provenance.
-4. Tell model to include context usage claims by source ID where applicable.
-5. Preserve `<workbench_notes>`, `<assumptions>`, `<questions>`, `<change_log>` compatibility initially.
+5. Tell model not to include trusted hashes/provenance.
+6. Tell model to include context usage claims by source ID where applicable.
+7. Preserve `<workbench_notes>`, `<assumptions>`, `<questions>`, `<change_log>` compatibility initially.
 
 **Validation / acceptance criteria**
 
-- Internal prompt includes artifact JSON schema summary.
+- Internal prompt includes structured tool output instructions and artifact schema summary.
+- Isolated compiler path exposes exactly one tool.
 - Existing tests for `<improved_prompt>` still pass.
-- Manual generation commonly returns artifact JSON.
+- Manual generation commonly returns a structured tool result.
 
 ---
 
-### Step 10. Parse `<prompt_artifact_json>` with fallback
+### Step 10. Parse structured tool output with text fallback
 
 **Description**
 
-Enhance parser to prefer artifact JSON but preserve compatibility.
+Enhance parser to prefer the terminating structured-output tool result while preserving artifact JSON and legacy prompt compatibility.
 
 **Concrete execution steps**
 
-1. Add `extractPromptArtifactJson()`.
-2. Parse JSON with diagnostics.
-3. Return parser mode:
-   - `artifactJson`
+1. Add parser support for `prompt_workbench_artifact_output` tool result details.
+2. Add `extractPromptArtifactJson()` for fallback text output.
+3. Parse JSON with diagnostics.
+4. Return parser/output mode:
+   - `terminatingStructuredTool`
+   - `artifactJsonText`
    - `xmlImprovedPrompt`
    - `fallbackRaw`
-4. If artifact JSON is valid enough, produce `PromptArtifactDraft`.
-5. If absent/invalid, fallback to current `ParsedImproveOutput`.
+5. If the structured tool payload or artifact JSON is valid enough, produce `PromptArtifactDraft`.
+6. If absent/invalid, fallback to current `ParsedImproveOutput`.
 
 **Validation / acceptance criteria**
 
+- Valid structured tool payload is parsed.
 - Valid artifact JSON is parsed.
-- Invalid JSON reports diagnostics.
+- Invalid JSON/tool payload reports diagnostics.
 - Existing `<improved_prompt>`-only output still works.
-- Parser mode is captured in generation manifest.
+- Parser/output mode is captured in generation manifest.
 
 ---
 
@@ -824,7 +934,7 @@ Enhance parser to prefer artifact JSON but preserve compatibility.
 
 **Description**
 
-Workbench converts model-authored draft into trusted normalized artifact.
+Workbench converts model-authored draft from the structured tool or text fallback into a trusted normalized artifact.
 
 **Concrete execution steps**
 
@@ -837,13 +947,16 @@ Workbench converts model-authored draft into trusted normalized artifact.
    - recipe render manifest;
    - context bundle;
    - generation manifest;
-   - target profile.
+   - target profile;
+   - optional live Pi runtime snapshot.
 3. Workbench computes:
    - artifact ID;
    - normalized IDs for assumptions/questions/etc.;
    - hashes;
    - diagnostics;
    - final prompt hash;
+   - output mode / parser mode;
+   - target compatibility report;
    - approval state default `draft`.
 4. For fallback `<improved_prompt>`, synthesize minimal artifact.
 
@@ -917,20 +1030,22 @@ Add pure lint/check functions for artifact readiness.
 
 **Description**
 
-Ensure only deterministic final prompt text is copied/inserted.
+Ensure only deterministic final prompt text is copied/inserted and no generated prompt is executed.
 
 **Concrete execution steps**
 
 1. Update preview/apply path to use `artifact.prompt.renderedText`.
 2. Warn if lint status is fail or blocking ambiguity exists.
-3. Require explicit user action in interactive mode.
-4. In non-interactive mode, emit result but do not mutate editor.
+3. Require explicit user action in interactive/RPC review flows.
+4. In print/JSON no-UI modes, emit result but do not mutate editor.
+5. Add explicit assertions that apply/copy paths never call `sendUserMessage` or downstream tools.
 
 **Validation / acceptance criteria**
 
 - Workbench notes are not copied/inserted.
 - Blocking lint issues are visible.
-- No code path calls `sendUserMessage`.
+- No code path calls `sendUserMessage` with the generated prompt.
+- No code path calls tools to satisfy the generated prompt.
 
 ---
 
@@ -942,7 +1057,7 @@ Ensure only deterministic final prompt text is copied/inserted.
 
 **Description**
 
-Introduce declarative render/compatibility profiles.
+Introduce declarative render/compatibility profiles, including a Pi profile that can incorporate live Pi runtime state.
 
 **Concrete execution steps**
 
@@ -954,11 +1069,13 @@ Introduce declarative render/compatibility profiles.
    - `pam.placeholder.v1`
 3. Add validation and compatibility checks.
 4. Let recipes declare compatible profiles.
+5. For `pi.prompt.v1`, optionally compute a live snapshot from active model, thinking level, context usage, tools, and commands.
 
 **Validation / acceptance criteria**
 
 - Artifacts record target profile.
 - Target byte budget and required sections are checked.
+- Pi profile can warn when the rendered prompt assumes unavailable tools/commands or exceeds live model budget.
 - PAM profile remains inert and does not import/call PAM.
 
 ---
@@ -967,11 +1084,11 @@ Introduce declarative render/compatibility profiles.
 
 **Description**
 
-Move UI from prompt-string preview toward structured artifact review.
+Move UI from prompt-string preview toward structured artifact review using Pi-native UI capabilities.
 
 **Concrete execution steps**
 
-1. Add preview sections for:
+1. Add full TUI preview sections for:
    - objective;
    - deliverable;
    - assumptions;
@@ -981,16 +1098,21 @@ Move UI from prompt-string preview toward structured artifact review.
    - verification;
    - context claims;
    - lint;
+   - live Pi compatibility snapshot;
+   - provenance;
    - final prompt.
-2. Preserve current final prompt preview.
-3. Add edit affordances for structured fields where easy.
-4. Keep menu fallback for limited UI environments.
+2. Use `ctx.ui.custom()` / overlay mode, `Markdown`, `SelectList`, `SettingsList`, and `BorderedLoader` where appropriate.
+3. Preserve current final prompt preview.
+4. Add edit affordances for structured fields where easy.
+5. Add RPC-compatible fallback using `editor`, `select`, `confirm`, `notify`, `setStatus`, `setWidget`, and `setEditorText`.
+6. Keep no-UI summary/export fallback for print/JSON modes.
 
 **Validation / acceptance criteria**
 
 - Interactive users can inspect artifact fields.
 - Existing prompt preview remains usable.
-- UI checks `ctx.hasUI`.
+- RPC users receive a usable degraded review flow.
+- Print/JSON modes never require UI.
 
 ---
 
@@ -998,28 +1120,32 @@ Move UI from prompt-string preview toward structured artifact review.
 
 **Description**
 
-Persist compact artifact metadata and allow explicit full export.
+Persist compact branch-aware artifact metadata and allow explicit full export.
 
 **Concrete execution steps**
 
-1. Add custom session entry writing for compact artifact summary/manifests.
-2. Add command/action to export full artifact JSON.
-3. Add privacy warning or option for including raw capture/context excerpts.
-4. Store hashes/refs by default.
+1. Add custom session entry writing for compact artifact summary/manifests via `pi.appendEntry()`.
+2. Rehydrate Workbench state from `ctx.sessionManager.getBranch()`.
+3. Add optional custom message rendering for compact artifact/lint/provenance summaries.
+4. Add optional labels/session names for artifact checkpoints.
+5. Add command/action to export full artifact JSON.
+6. Add privacy warning or option for including raw capture/context excerpts.
+7. Store hashes/refs by default.
 
 **Validation / acceptance criteria**
 
 - Session custom entries do not enter LLM context.
+- Branch navigation restores the correct Workbench artifact state for the active branch.
 - Exported artifact validates.
 - Raw context is not silently persisted unless configured/approved.
 
 ---
 
-### Step 18. Handoff envelope export
+### Step 18. Handoff envelope export and inert events
 
 **Description**
 
-Define inert export boundary for future adapters.
+Define inert export boundaries for future adapters and extension interoperability.
 
 **Concrete execution steps**
 
@@ -1032,12 +1158,14 @@ Define inert export boundary for future adapters.
    - manifest refs;
    - diagnostics/lint summary.
 3. Add export function.
-4. Do not implement PAM adapter.
+4. Optionally emit `pi.events.emit("prompt-workbench:artifact-prepared", metadata)` with hashes/refs only by default.
+5. Do not implement PAM adapter.
 
 **Validation / acceptance criteria**
 
 - Envelope validates.
 - Envelope contains no execution command.
+- Event payload contains no implicit execution command and no large raw context by default.
 - No PAM dependency is introduced.
 
 ---
@@ -1068,20 +1196,23 @@ Add artifact patch refinement alongside whole regeneration.
 
 **Description**
 
-Make data-only recipe packs easier to discover/import without making them executable.
+Make data-only recipe packs easier to discover/import without making them executable, while leveraging Pi resource/package conventions.
 
 **Concrete execution steps**
 
 1. Add `/prompt:recipes` command.
-2. Show search dirs and loaded recipes.
-3. Show diagnostics and collisions.
-4. Add import/copy flow for known recipe packs.
-5. Avoid requiring recipe packs to be Pi extensions.
+2. Add `getArgumentCompletions` for recipe IDs, target profiles, export formats, and common flags.
+3. Show search dirs and loaded recipes.
+4. Show diagnostics, command collisions, package/source provenance, and prompt-template-derived recipes where applicable.
+5. Support recipe packs distributed through Pi packages and `.pi/settings.json` resource paths, while keeping recipes data-only.
+6. Add import/copy flow for known recipe packs.
+7. Avoid requiring recipe packs to be Pi extensions.
 
 **Validation / acceptance criteria**
 
 - Users can see active recipes and sources.
 - Command collisions are surfaced.
+- Package/template provenance is visible.
 - Imported recipes remain data-only.
 
 ---
@@ -1090,7 +1221,7 @@ Make data-only recipe packs easier to discover/import without making them execut
 
 **Description**
 
-Improve source-reference checks beyond existence.
+Improve source-reference checks beyond existence using ContextBundle data and Pi runtime/session signals.
 
 **Concrete execution steps**
 
@@ -1099,12 +1230,15 @@ Improve source-reference checks beyond existence.
 3. Track omitted context due to budget.
 4. Show trust labels in UI.
 5. Add stale/lower-priority context warnings where possible.
+6. Use `ctx.getContextUsage()` and target profile budgets to warn about likely prompt overflow.
+7. Validate Pi target assumptions against active tools/commands when target profile is `pi.prompt.v1`.
 
 **Validation / acceptance criteria**
 
 - Invalid context source IDs produce lint diagnostics.
 - UI distinguishes trusted capture/corrections from evidence context.
 - Context omissions are visible.
+- Pi target assumptions are visibly checked against live Pi state.
 
 ---
 
@@ -1121,12 +1255,14 @@ The finished implementation should satisfy:
 - Context is modeled as evidence with source IDs, trust labels, hashes, and budgets.
 - Context usage references are treated as model claims and validated for source existence.
 - Prompt compiler calls use a Workbench-owned isolated system prompt.
-- Direct model calls do not expose Pi tools or trigger Pi agent execution.
-- Workbench does not use structured-output tools for v1 artifact output.
+- Preferred v1 compiler execution uses only the Workbench-owned side-effect-free terminating `prompt_workbench_artifact_output` tool.
+- No built-in tools, extension tools other than the Workbench output tool, PAM tools, or downstream execution tools are exposed to the compiler.
+- Direct text model calls, when used as compatibility fallback, do not expose Pi tools or trigger Pi agent execution.
 - Workbench never calls `sendUserMessage` with generated prompts.
 - Workbench does not invoke PAM.
 - Editor insertion and clipboard copy remain explicit preparation actions only.
 - Persistence avoids silently storing large raw sensitive context.
-- Interactive and non-interactive Pi modes are both handled safely.
-- Target profiles include a Pi profile and an inert PAM placeholder.
-- Export/handoff envelopes contain no implicit permission to execute.
+- Workbench persistence is branch-aware within Pi session trees.
+- Full TUI, RPC UI-protocol, and no-UI Pi modes are all handled safely.
+- Target profiles include a Pi profile with optional live runtime compatibility checks and an inert PAM placeholder.
+- Export/handoff envelopes and inert Workbench events contain no implicit permission to execute.

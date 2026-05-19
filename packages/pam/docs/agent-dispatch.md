@@ -27,7 +27,11 @@ Do not call `pam_list_agents` as a prelude to every dispatch. Use registry listi
 - input construction requires schema/default inspection,
 - debugging registry state or a failed/invalid invocation.
 
-## Failure classes
+## Structured output and failure classes
+
+Typed model-backed agents must finish by calling the provider-level `pam_final_output` structured-output tool. PAM validates that payload against the declared output schema and records `output_invalid` when the final tool is missing, duplicated, interrupted by trailing text, timed out, or schema-invalid.
+
+If no `pam_final_output` call is captured, PAM may accept assistant-text JSON only as a non-executing fallback after schema validation. This preserves compatibility for controlled/model outputs but does not execute fallback-parsed text as a tool. Repair turns remain bounded: PAM can ask for a final-output follow-up and validate the repair payload without moving repair orchestration into shared parsing code.
 
 - `output_invalid`: the model/tool result failed the declared output schema or did not call `pam_final_output` correctly.
 - `failed`: runtime, SDK session, tool, policy, unknown-agent, or other execution failure.

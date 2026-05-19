@@ -71,8 +71,6 @@ Long-running standard behaviors and low-level durable programs also project as P
 | Observation | Durable observation envelope and model-visible summary refs. | `observation:<id>`, `obs:<id>` |
 | Agent session binding | Recorded session choice/path metadata. | `agentSessionBinding:<id>`, `asb:<id>` |
 
-Compatibility aliases also exist for `loopRun:<id>`/`lr:<id>` and `recursiveWorkspace:<id>`/`rw:<id>`, which project to ProgramRun-style views.
-
 ---
 
 ## Object refs
@@ -95,7 +93,7 @@ Refs must have `type:id` form. A bare ID is only accepted by a few convenience c
 
 ## Main `/pam` commands
 
-PAM registers a single `/pam` command namespace and parses subcommands from the rest of the line. Some `pam:*` shortcuts exist for compatibility and fast autocomplete, but the canonical user form is `/pam ...`. Feedback/self-improvement workflows are grouped under `/pam fb ...` (also exposed as selected `/pam:fb:*` shortcuts); older `/pam annotate`, `/pam improve`, `/pam protocol`, `/pam session-find`, and `/pam think` forms remain supported aliases.
+PAM registers a single `/pam` command namespace and parses subcommands from the rest of the line. Feedback workflows are grouped under `/pam fb ...`.
 
 | Command | Use | Typical output |
 |---|---|---|
@@ -152,24 +150,24 @@ Use `/pam help [command]` for command-specific help. Examples: `/pam help fb not
 | `/pam registry policies [query]` | `/pam policies`, `/pam policy list`, `/pam:policies` | optional query |
 | `/pam registry approve <revision-id>` | `/pam approve <revision-id>`, `/pam:approve` | revision id; UI may confirm |
 
-#### Feedback/self-improvement commands
+#### Feedback commands
 
-Canonical feedback commands live under `/pam fb ...`. Legacy `/pam improve ...`, `/pam annotate`, `/pam protocol ...`, `/pam session-find`, and `/pam think` remain supported aliases. These surfaces are backed by the generic Improvement Kit store; PAM keeps compatibility command names while generic feedback records, bounded session-search records, learning candidates, and learning proposals live outside PAM MeshStore runtime state.
+Canonical feedback commands live under `/pam fb ...`. These surfaces are backed by the generic Improvement Kit store; generic feedback records, bounded session-search records, improvement candidates, and improvement proposals live outside PAM MeshStore runtime state.
 
-PAM MeshStore no longer contains `annotations`, `learningCandidates`, or `learningProposals`; use `/pam fb list`, generic `/fb list --domain pam`, and Improvement Kit proposal commands to inspect records. `PAM_FEEDBACK_LEGACY_MIRROR=1` is limited to old feedback JSONL compatibility paths where still present and does not recreate MeshStore mirrors. No improvement proposal mutates prompts, skills, schemas, gates, runbooks, or source files before explicit operator approval/action.
+No improvement proposal mutates prompts, skills, schemas, gates, runbooks, or source files before explicit operator approval/action.
 
 | Canonical | Aliases | Main flags/args |
 |---|---|---|
-| `/pam fb note <text...>` | `/pam improve note`, `/pam:fb:note` | `--note`, `--topic`, `--evidence`, `--session` |
-| `/pam fb decision` | `/pam improve decision`, `/pam:fb:decision` | `--topic`, `--decision`, `--reason`, `--evidence`, `--session` |
-| `/pam fb list` | `/pam improve list`, `/pam:fb:list` | `--n`, `--topic` |
-| `/pam fb annotate` | `/pam annotate`, `/pam:annotate`, `/pam:fb:annotate` | trailing note or `--note`; `--labels`, `--severity`, `--classification`, `--run`, `--task`, `--agent`, `--artifacts`, `--session` |
-| `/pam fb protocol <topic> <notes...>` | `/pam protocol [discuss]`, `/pam:protocol`, `/pam:fb:protocol` | `--topic`, `--notes`, `--evidence`, `--session` |
-| `/pam fb iteration` | `/pam protocol iteration`, `/pam:fb:iteration` | `--worker`, `--validator`, `--reason` |
-| `/pam fb oracle` | `/pam protocol oracle`, `/pam:fb:oracle` | `--kind`, `--question`, `--evidence` |
-| `/pam fb parallel` | `/pam protocol parallel`, `/pam:fb:parallel` | `--plan-id`, `--items` |
-| `/pam fb find-session <query...>` | `/pam session-find`, `/pam:session-find`, `/pam:fb:find` | `--query`, `--root`, `--since`, `--limit`, `--record` |
-| `/pam fb think <freeform>` | `/pam think`, `/pam:think`, `/pam:fb:think` | freeform feedback/request |
+| `/pam fb note <text...>` | `/pam:fb:note` | `--note`, `--topic`, `--evidence`, `--session` |
+| `/pam fb decision` | `/pam:fb:decision` | `--topic`, `--decision`, `--reason`, `--evidence`, `--session` |
+| `/pam fb list` | `/pam:fb:list` | `--n`, `--topic` |
+| `/pam fb annotate` | `/pam:fb:annotate` | trailing note or `--note`; `--labels`, `--severity`, `--classification`, `--run`, `--task`, `--agent`, `--artifacts`, `--session` |
+| `/pam fb protocol <topic> <notes...>` | `/pam:fb:protocol` | `--topic`, `--notes`, `--evidence`, `--session` |
+| `/pam fb iteration` | `/pam:fb:iteration` | `--worker`, `--validator`, `--reason` |
+| `/pam fb oracle` | `/pam:fb:oracle` | `--kind`, `--question`, `--evidence` |
+| `/pam fb parallel` | `/pam:fb:parallel` | `--plan-id`, `--items` |
+| `/pam fb find-session <query...>` | `/pam:fb:find` | `--query`, `--root`, `--since`, `--limit`, `--record` |
+| `/pam fb think <freeform>` | `/pam:fb:think` | freeform feedback/request |
 
 #### Audit, artifact, schema, and lifecycle commands
 
