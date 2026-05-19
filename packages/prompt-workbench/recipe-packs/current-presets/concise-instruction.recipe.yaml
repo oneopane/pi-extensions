@@ -13,6 +13,18 @@ defaults:
   assumptionsPolicy: omit
   questionsPolicy: max-3
   acceptanceCriteria: none
+deliverable:
+  kind: concise-prompt
+  format: markdown
+  description: A short direct downstream instruction.
+  outputExpectations:
+    - Directly usable prompt text
+    - No Workbench-only notes inside the final prompt
+target:
+  defaultProfile: pi.prompt.v1
+  compatibleProfiles:
+    - generic.prompt.v1
+    - pi.prompt.v1
 selectionHints:
   - short prompt
   - concise

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import promptWorkbenchExtension from "../index";
 import { fakePi, withEnv } from "../../../test/helpers";
 
-const CORE_COMMANDS = ["prompt:improve", "prompt:refine", "prompt:workbench"];
+const CORE_COMMANDS = ["prompt:export", "prompt:feedback", "prompt:improve", "prompt:recipes", "prompt:refine", "prompt:workbench"];
 
 const tempRoots: string[] = [];
 

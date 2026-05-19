@@ -126,7 +126,8 @@ async function loadRecipeFile(file: string, searchDir: RecipeSearchDir, diagnost
   })));
   if (parseResult.value === undefined) return undefined;
 
-  const validation = validatePromptRecipe(parseResult.value);
+  const recipeValue = normalizeLegacyRecipeSchema(parseResult.value, file, diagnostics);
+  const validation = validatePromptRecipe(recipeValue);
   diagnostics.push(...validation.issues.map(issue => recipeIssueToLoadDiagnostic(issue, file, validation.recipe?.id)));
   if (!validation.ok || !validation.recipe) return undefined;
 
@@ -145,6 +146,21 @@ async function loadRecipeFile(file: string, searchDir: RecipeSearchDir, diagnost
     source,
     issues: validation.issues,
   };
+}
+
+function normalizeLegacyRecipeSchema(value: unknown, file: string, diagnostics: RecipeLoadDiagnostic[]): unknown {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  const record = value as Record<string, unknown>;
+  if (record.schemaVersion !== "prompt-workbench.recipe.v1") return value;
+  diagnostics.push({
+    severity: "warning",
+    code: "recipe-validation-warning",
+    message: "Legacy Prompt Workbench recipe schemaVersion was normalized to prompt.recipe.v1",
+    path: file,
+    fieldPath: "$.schemaVersion",
+    recipeId: typeof record.id === "string" ? record.id : undefined,
+  });
+  return { ...record, schemaVersion: "prompt.recipe.v1" };
 }
 
 function recipeIssueToLoadDiagnostic(issue: RecipeValidationIssue, file: string, recipeId?: string): RecipeLoadDiagnostic {

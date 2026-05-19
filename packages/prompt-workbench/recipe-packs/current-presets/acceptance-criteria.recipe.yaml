@@ -13,6 +13,18 @@ defaults:
   assumptionsPolicy: only-if-needed
   questionsPolicy: max-3
   acceptanceCriteria: required
+deliverable:
+  kind: acceptance-criteria-report
+  format: markdown
+  description: Testable acceptance criteria and verification expectations.
+  outputExpectations:
+    - Directly usable prompt text
+    - No Workbench-only notes inside the final prompt
+target:
+  defaultProfile: pi.prompt.v1
+  compatibleProfiles:
+    - generic.prompt.v1
+    - pi.prompt.v1
 selectionHints:
   - acceptance criteria
   - done means

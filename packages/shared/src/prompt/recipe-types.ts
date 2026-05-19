@@ -1,11 +1,10 @@
 import type { PromptAssetBase } from "./assets";
+import type { DeliverableContract, PromptTargetProfileId } from "./artifacts";
 import type { PromptMaterialFragment } from "./fragments";
 import type { PromptPrimitiveApplication } from "./primitive-types";
 import type { Json, PromptRecipeSchemaVersion } from "./types";
 
-export const LEGACY_PROMPT_WORKBENCH_RECIPE_SCHEMA_VERSION = "prompt-workbench.recipe.v1" as const;
-
-export type PromptRecipeInputSchemaVersion = PromptRecipeSchemaVersion | typeof LEGACY_PROMPT_WORKBENCH_RECIPE_SCHEMA_VERSION;
+export type PromptRecipeInputSchemaVersion = PromptRecipeSchemaVersion;
 
 export interface RecipeCommandSpec {
   enabled: boolean;
@@ -30,6 +29,21 @@ export interface RecipeOptionsUi {
   groups?: RecipeOptionsUiGroup[];
 }
 
+export interface RecipeTargetSpec {
+  defaultProfile?: PromptTargetProfileId;
+  compatibleProfiles?: PromptTargetProfileId[];
+  maxPromptBytes?: number;
+}
+
+export interface PromptRecipeEvalFixture {
+  id: string;
+  label?: string;
+  roughCapture: string;
+  expectedArtifactFields?: Record<string, Json>;
+  expectedLintStatus?: "pass" | "warn" | "fail";
+  expectedRenderedPromptTraits?: string[];
+}
+
 export interface PromptRecipe extends PromptAssetBase {
   schemaVersion: PromptRecipeSchemaVersion;
   assetType: "recipe";
@@ -39,8 +53,11 @@ export interface PromptRecipe extends PromptAssetBase {
   optionsUi?: RecipeOptionsUi;
   improvementGuidance?: string;
   downstreamResponseGuidance?: string;
+  deliverable?: DeliverableContract;
+  target?: RecipeTargetSpec;
   fragments?: PromptMaterialFragment[];
   selectionHints?: string[];
+  evalFixtures?: PromptRecipeEvalFixture[];
 }
 
 export type RecipeValidationSeverity = "warning" | "error";
@@ -49,7 +66,6 @@ export type RecipeValidationCode =
   | "invalid-json"
   | "invalid-recipe"
   | "invalid-schema-version"
-  | "legacy-schema-version"
   | "invalid-asset-type"
   | "missing-required-field"
   | "invalid-field"
@@ -75,8 +91,6 @@ export interface RecipeValidationResult {
 }
 
 export interface PromptRecipeValidationOptions {
-  /** Accept prompt-workbench.recipe.v1 and normalize to prompt.recipe.v1. Defaults to true for migration compatibility. */
-  acceptLegacySchemaVersion?: boolean;
   /** Require assetType: recipe in authored input. Defaults to false because early proposal examples omitted assetType. */
   requireAssetType?: boolean;
 }

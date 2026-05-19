@@ -1,15 +1,18 @@
 import { isJsonObject, isJsonValue, PROMPT_RECIPE_SCHEMA_VERSION, type Json } from "./types";
 import { hasPromptPrimitive, validatePrimitiveApplication } from "./primitive-registry";
-import type { PromptMaterialFragment } from "./fragments";
+import { validatePromptFragment, type PromptMaterialFragment } from "./fragments";
+import type { DeliverableContract } from "./artifacts";
+import { isKnownPromptTargetProfileId } from "./target-profiles";
 import type { PromptPrimitiveApplication } from "./primitive-types";
 import {
-  LEGACY_PROMPT_WORKBENCH_RECIPE_SCHEMA_VERSION,
   type PromptRecipe,
   type PromptRecipeValidationOptions,
   type RecipeCommandSpec,
   type RecipeOptionsUi,
   type RecipeOptionsUiGroup,
   type RecipePrimitiveParamRef,
+  type PromptRecipeEvalFixture,
+  type RecipeTargetSpec,
   type RecipeValidationIssue,
   type RecipeValidationResult,
 } from "./recipe-types";
@@ -34,15 +37,8 @@ export function normalizePromptRecipe(value: unknown, options: PromptRecipeValid
     return { ok: false, issues: [...issues, issue("error", "invalid-recipe", "Prompt recipe must be an object", "$")] };
   }
 
-  const acceptLegacySchemaVersion = options.acceptLegacySchemaVersion ?? true;
   const schemaVersion = readString(input, "schemaVersion", issues, true);
-  if (schemaVersion === LEGACY_PROMPT_WORKBENCH_RECIPE_SCHEMA_VERSION) {
-    if (acceptLegacySchemaVersion) {
-      issues.push(issue("warning", "legacy-schema-version", `Recipe schemaVersion '${LEGACY_PROMPT_WORKBENCH_RECIPE_SCHEMA_VERSION}' is accepted as a migration alias; prefer '${PROMPT_RECIPE_SCHEMA_VERSION}'`, "$.schemaVersion"));
-    } else {
-      issues.push(issue("error", "invalid-schema-version", `Unsupported recipe schemaVersion '${schemaVersion}'`, "$.schemaVersion"));
-    }
-  } else if (schemaVersion !== PROMPT_RECIPE_SCHEMA_VERSION) {
+  if (schemaVersion !== PROMPT_RECIPE_SCHEMA_VERSION) {
     issues.push(issue("error", "invalid-schema-version", `Recipe schemaVersion must be '${PROMPT_RECIPE_SCHEMA_VERSION}'`, "$.schemaVersion"));
   }
 
@@ -65,7 +61,13 @@ export function normalizePromptRecipe(value: unknown, options: PromptRecipeValid
   const optionsUi = readOptionsUi(input.optionsUi, issues);
   const improvementGuidance = readOptionalString(input, "improvementGuidance", issues);
   const downstreamResponseGuidance = readOptionalString(input, "downstreamResponseGuidance", issues);
+  const deliverable = readDeliverable(input.deliverable, issues);
+  const target = readTarget(input.target, issues);
   const fragments = readFragments(input.fragments, issues);
+  const evalFixtures = readEvalFixtures(input.evalFixtures, issues);
+  if (!deliverable) {
+    issues.push(issue("warning", "missing-deliverable-contract", "Recipe deliverable contract is recommended and will be required by a future schema version", "$.deliverable"));
+  }
 
   const hasErrors = issues.some(item => item.severity === "error");
   const recipe: PromptRecipe | undefined = hasErrors ? undefined : {
@@ -82,8 +84,11 @@ export function normalizePromptRecipe(value: unknown, options: PromptRecipeValid
     ...(optionsUi ? { optionsUi } : {}),
     ...(improvementGuidance !== undefined ? { improvementGuidance } : {}),
     ...(downstreamResponseGuidance !== undefined ? { downstreamResponseGuidance } : {}),
+    ...(deliverable ? { deliverable } : {}),
+    ...(target ? { target } : {}),
     ...(fragments ? { fragments } : {}),
     ...(selectionHints ? { selectionHints } : {}),
+    ...(evalFixtures ? { evalFixtures } : {}),
   };
 
   return { ok: !hasErrors, recipe, issues };
@@ -258,6 +263,68 @@ function readPrimitiveParamRefs(value: unknown, issues: RecipeValidationIssue[],
   return refs;
 }
 
+function readDeliverable(value: unknown, issues: RecipeValidationIssue[]): DeliverableContract | undefined {
+  if (value === undefined) return undefined;
+  if (!isPlainRecord(value)) {
+    issues.push(issue("error", "invalid-field", "Recipe deliverable must be an object", "$.deliverable"));
+    return undefined;
+  }
+  const kind = readNestedString(value, "kind", issues, "$.deliverable.kind", true);
+  const format = readNestedString(value, "format", issues, "$.deliverable.format", false);
+  const description = readNestedString(value, "description", issues, "$.deliverable.description", false);
+  const requiredSections = readStringArray(value.requiredSections, issues, "$.deliverable.requiredSections");
+  const outputExpectations = readStringArray(value.outputExpectations, issues, "$.deliverable.outputExpectations");
+  if (!kind) return undefined;
+  return {
+    kind,
+    ...(format ? { format } : {}),
+    ...(description ? { description } : {}),
+    ...(requiredSections ? { requiredSections } : {}),
+    ...(outputExpectations ? { outputExpectations } : {}),
+  };
+}
+
+function readTarget(value: unknown, issues: RecipeValidationIssue[]): RecipeTargetSpec | undefined {
+  if (value === undefined) return undefined;
+  if (!isPlainRecord(value)) {
+    issues.push(issue("error", "invalid-field", "Recipe target must be an object", "$.target"));
+    return undefined;
+  }
+  const defaultProfile = readNestedString(value, "defaultProfile", issues, "$.target.defaultProfile", false);
+  const compatibleProfiles = readStringArray(value.compatibleProfiles, issues, "$.target.compatibleProfiles");
+  if (defaultProfile && !isKnownPromptTargetProfileId(defaultProfile)) {
+    issues.push(issue("warning", "unknown-target-profile", `Recipe target.defaultProfile '${defaultProfile}' is not a built-in target profile; it will use generic compatibility checks unless a caller provides a registry entry`, "$.target.defaultProfile"));
+  }
+  for (const [index, profileId] of (compatibleProfiles ?? []).entries()) {
+    if (!isKnownPromptTargetProfileId(profileId)) issues.push(issue("warning", "unknown-target-profile", `Recipe target.compatibleProfiles[${index}] '${profileId}' is not a built-in target profile`, `$.target.compatibleProfiles[${index}]`));
+  }
+  let maxPromptBytes: number | undefined;
+  if (value.maxPromptBytes !== undefined) {
+    if (typeof value.maxPromptBytes !== "number" || !Number.isFinite(value.maxPromptBytes) || value.maxPromptBytes <= 0) {
+      issues.push(issue("error", "invalid-field", "$.target.maxPromptBytes must be a positive number", "$.target.maxPromptBytes"));
+    } else maxPromptBytes = value.maxPromptBytes;
+  }
+  if (!defaultProfile && !compatibleProfiles && maxPromptBytes === undefined) return {};
+  return {
+    ...(defaultProfile ? { defaultProfile } : {}),
+    ...(compatibleProfiles ? { compatibleProfiles } : {}),
+    ...(maxPromptBytes !== undefined ? { maxPromptBytes } : {}),
+  };
+}
+
+function readNestedString(input: Record<string, unknown>, key: string, issues: RecipeValidationIssue[], path: string, required: boolean): string | undefined {
+  const value = input[key];
+  if (value === undefined) {
+    if (required) issues.push(issue("error", "missing-required-field", `${path} is required`, path));
+    return undefined;
+  }
+  if (typeof value !== "string" || !value.trim()) {
+    issues.push(issue("error", "invalid-field", `${path} must be a non-empty string`, path));
+    return undefined;
+  }
+  return value.trim();
+}
+
 function readFragments(value: unknown, issues: RecipeValidationIssue[]): PromptMaterialFragment[] | undefined {
   if (value === undefined) return undefined;
   if (!Array.isArray(value)) {
@@ -268,7 +335,38 @@ function readFragments(value: unknown, issues: RecipeValidationIssue[]): PromptM
     issues.push(issue("error", "invalid-field", "Recipe fragments must be serializable data", "$.fragments"));
     return undefined;
   }
+  for (const [index, fragment] of value.entries()) {
+    const result = validatePromptFragment(fragment, `$.fragments[${index}]`);
+    for (const fragmentIssue of result.issues) {
+      issues.push(issue("error", fragmentIssue.code, fragmentIssue.message, fragmentIssue.path));
+    }
+  }
   return value as unknown as PromptMaterialFragment[];
+}
+
+function readEvalFixtures(value: unknown, issues: RecipeValidationIssue[]): PromptRecipeEvalFixture[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) {
+    issues.push(issue("error", "invalid-field", "Recipe evalFixtures must be an array", "$.evalFixtures"));
+    return undefined;
+  }
+  const fixtures: PromptRecipeEvalFixture[] = [];
+  value.forEach((item, index) => {
+    const path = `$.evalFixtures[${index}]`;
+    if (!isPlainRecord(item)) {
+      issues.push(issue("error", "invalid-field", `${path} must be an object`, path));
+      return;
+    }
+    const id = readNestedString(item, "id", issues, `${path}.id`, true);
+    const roughCapture = readNestedString(item, "roughCapture", issues, `${path}.roughCapture`, true);
+    const label = readNestedString(item, "label", issues, `${path}.label`, false);
+    const expectedArtifactFields = readJsonObject(item.expectedArtifactFields, issues, `${path}.expectedArtifactFields`);
+    const expectedRenderedPromptTraits = readStringArray(item.expectedRenderedPromptTraits, issues, `${path}.expectedRenderedPromptTraits`);
+    const expectedLintStatus = readNestedString(item, "expectedLintStatus", issues, `${path}.expectedLintStatus`, false);
+    if (expectedLintStatus && !["pass", "warn", "fail"].includes(expectedLintStatus)) issues.push(issue("error", "invalid-field", `${path}.expectedLintStatus must be pass, warn, or fail`, `${path}.expectedLintStatus`));
+    if (id && roughCapture) fixtures.push({ id, roughCapture, ...(label ? { label } : {}), ...(expectedArtifactFields ? { expectedArtifactFields } : {}), ...(expectedLintStatus === "pass" || expectedLintStatus === "warn" || expectedLintStatus === "fail" ? { expectedLintStatus } : {}), ...(expectedRenderedPromptTraits ? { expectedRenderedPromptTraits } : {}) });
+  });
+  return fixtures;
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {

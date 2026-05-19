@@ -14,6 +14,18 @@ defaults:
   assumptionsPolicy: only-if-needed
   questionsPolicy: max-5
   acceptanceCriteria: add-if-useful
+deliverable:
+  kind: read-only-investigation-prompt
+  format: markdown
+  description: A prompt for investigation with no file mutations.
+  outputExpectations:
+    - Directly usable prompt text
+    - No Workbench-only notes inside the final prompt
+target:
+  defaultProfile: pi.prompt.v1
+  compatibleProfiles:
+    - generic.prompt.v1
+    - pi.prompt.v1
 selectionHints:
   - investigate
   - read only

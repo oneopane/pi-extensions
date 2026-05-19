@@ -1,4 +1,4 @@
-import type { PromptRecipe, PromptRecipeRenderResult } from "@oneopane/shared/prompt";
+import type { PiLiveTargetSnapshot, PromptArtifact, PromptArtifactDraft, PromptRecipe, PromptRecipeRenderResult, PromptTargetProfileId } from "@oneopane/shared/prompt";
 
 export type CaptureSource = "command-args" | "selected-text" | "active-editor" | "modal-editor";
 
@@ -53,6 +53,34 @@ export type ContextSource =
       text: string;
     };
 
+export type ContextTrustLabel = "untrusted" | "user-provided" | "session-derived";
+export type ContextPrivacyClass = "normal" | "sensitive" | "unknown";
+
+export type ContextSourceRecord = {
+  id: string;
+  type: ContextSource["type"];
+  title: string;
+  trust: ContextTrustLabel;
+  priority: number;
+  privacyClass: ContextPrivacyClass;
+  text: string;
+  sha256: string;
+  originalChars: number;
+  renderedChars: number;
+  truncated: boolean;
+  omitted: boolean;
+  omitReason?: string;
+};
+
+export type ContextBundle = {
+  schemaVersion: "prompt-workbench.contextBundle.v1";
+  trust: "untrusted";
+  totalBudgetChars: number;
+  renderedChars: number;
+  sources: ContextSourceRecord[];
+  omittedSources: ContextSourceRecord[];
+};
+
 export type PromptTemplate = {
   id: string;
   label: string;
@@ -69,6 +97,13 @@ export type CorrectionNote = {
   createdAt: number;
 };
 
+export type ArtifactExtractionInfo = {
+  outputChannel: "structuredOutputChannel" | "artifactJsonText" | "xmlImprovedPrompt" | "legacyRawManual";
+  parserMode: "structured-artifact-draft" | "artifact-json-text" | "xml-improved-prompt" | "legacy-raw";
+  fallbackReason?: string;
+  diagnostics: ImproveOutputDiagnostic[];
+};
+
 export type ParsedImproveOutput = {
   improvedPrompt: string;
   workbenchNotes?: string;
@@ -77,10 +112,15 @@ export type ParsedImproveOutput = {
   changeLog?: string;
   raw: string;
   sections: MarkdownSection[];
+  complianceDiagnostics?: ImproveOutputDiagnostic[];
+  artifactDraft?: PromptArtifactDraft;
+  artifact?: PromptArtifact;
+  artifactExtraction?: ArtifactExtractionInfo;
 };
 
 export type StructuredImproveOutput = {
   improvedPrompt: string;
+  artifactDraft?: PromptArtifactDraft;
   workbenchNotes?: string;
   assumptions?: string;
   questions?: string;
@@ -121,6 +161,11 @@ export type WorkbenchState = {
   contextSources: ContextSource[];
   currentDraft?: string;
   parsedOutput?: ParsedImproveOutput;
+  promptArtifact?: PromptArtifact;
+  targetProfileId?: PromptTargetProfileId;
+  piLiveTargetSnapshot?: PiLiveTargetSnapshot;
+  contextBundle?: ContextBundle;
+  generationManifest?: WorkbenchGenerationManifest;
   correctionNotes: CorrectionNote[];
   createdAt: number;
   updatedAt: number;
@@ -131,6 +176,42 @@ export type CompletionDebug = {
   errorMessage?: string;
   provider?: string;
   model?: string;
+  api?: string;
+};
+
+export type WorkbenchGenerationManifest = {
+  schemaVersion: "prompt-workbench.generationManifest.v1";
+  generatedAt: string;
+  hashes: {
+    internalPromptSha256: string;
+    compilerSystemPromptSha256: string;
+    rawCaptureSha256?: string;
+    correctionNotesSha256?: string;
+    optionsSha256?: string;
+    contextBundleSha256?: string;
+    modelOutputSha256?: string;
+    outputSchemaSha256?: string;
+  };
+  model: {
+    provider?: string;
+    model?: string;
+    api?: string;
+  };
+  stopReason?: string;
+  outputChannel: {
+    attempted: boolean;
+    used: boolean;
+    outputChannelUsed?: "structuredOutputChannel" | "artifactJsonText" | "xmlImprovedPrompt" | "legacyRawManual";
+    providerToolChoiceMode?: string;
+  };
+  fallbackReason?: string;
+  parserMode?: string;
+  diagnostics: ImproveOutputDiagnostic[];
+  streamingPreview: {
+    enabled: boolean;
+    mode?: string;
+  };
+  compilerReasoningMode: string;
 };
 
 export type GenerationResult = {
@@ -140,4 +221,5 @@ export type GenerationResult = {
   outputMode?: "structured-tool" | "text";
   structuredOutput?: StructuredImproveOutput;
   structuredOutputDiagnostics?: ImproveOutputDiagnostic[];
+  manifest?: WorkbenchGenerationManifest;
 };

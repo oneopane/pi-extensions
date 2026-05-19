@@ -14,6 +14,18 @@ defaults:
   assumptionsPolicy: include
   questionsPolicy: max-5
   acceptanceCriteria: add-if-useful
+deliverable:
+  kind: analysis-prompt
+  format: markdown
+  description: A prompt requesting careful first-principles analysis.
+  outputExpectations:
+    - Directly usable prompt text
+    - No Workbench-only notes inside the final prompt
+target:
+  defaultProfile: pi.prompt.v1
+  compatibleProfiles:
+    - generic.prompt.v1
+    - pi.prompt.v1
 selectionHints:
   - analyze
   - first principles

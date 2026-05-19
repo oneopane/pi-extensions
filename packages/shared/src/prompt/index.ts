@@ -1,6 +1,7 @@
 export * from "./types";
 export * from "./assets";
 export * from "./artifacts";
+export * from "./target-profiles";
 export * from "./conditions";
 export * from "./fragments";
 export * from "./diagnostics";

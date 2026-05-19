@@ -13,6 +13,18 @@ defaults:
   assumptionsPolicy: include
   questionsPolicy: include-in-output
   acceptanceCriteria: none
+deliverable:
+  kind: questions-assumptions-prompt
+  format: markdown
+  description: A prompt asking the downstream model to organize questions and assumptions.
+  outputExpectations:
+    - Directly usable prompt text
+    - No Workbench-only notes inside the final prompt
+target:
+  defaultProfile: pi.prompt.v1
+  compatibleProfiles:
+    - generic.prompt.v1
+    - pi.prompt.v1
 selectionHints:
   - questions
   - assumptions

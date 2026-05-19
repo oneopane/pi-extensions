@@ -13,6 +13,18 @@ defaults:
   assumptionsPolicy: only-if-needed
   questionsPolicy: include-in-output
   acceptanceCriteria: add-if-useful
+deliverable:
+  kind: coding-agent-prompt
+  format: markdown
+  description: A clear actionable coding-agent prompt; not an implementation.
+  outputExpectations:
+    - Directly usable prompt text
+    - No Workbench-only notes inside the final prompt
+target:
+  defaultProfile: pi.prompt.v1
+  compatibleProfiles:
+    - generic.prompt.v1
+    - pi.prompt.v1
 selectionHints:
   - implementation
   - refactor

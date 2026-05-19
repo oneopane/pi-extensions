@@ -234,6 +234,8 @@ function renderRecipeSummary(recipe: PromptRecipe): string {
     recipe.description ? `Description: ${recipe.description}` : "",
     recipe.tags?.length ? `Tags: ${recipe.tags.join(", ")}` : "",
     recipe.selectionHints?.length ? `Selection hints: ${recipe.selectionHints.join(", ")}` : "",
+    recipe.deliverable ? `Deliverable: ${recipe.deliverable.kind}${recipe.deliverable.format ? ` (${recipe.deliverable.format})` : ""}` : "",
+    recipe.target?.defaultProfile ? `Target profile: ${recipe.target.defaultProfile}` : "",
   ].filter(Boolean).join("\n");
 }
 

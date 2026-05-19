@@ -9,6 +9,11 @@ describe("prompt workbench structured-output tool extraction", () => {
           type: "toolCall",
           name: PROMPT_WORKBENCH_OUTPUT_TOOL_NAME,
           arguments: {
+            artifactDraft: {
+              objective: "Do the thing.",
+              deliverable: { kind: "prompt" },
+              finalPromptCandidate: "# Prompt\nDo the thing.",
+            },
             improvedPrompt: "  # Prompt\nDo the thing.  ",
             workbenchNotes: "Internal note.",
             assumptions: "Assume tests exist.",
@@ -20,6 +25,7 @@ describe("prompt workbench structured-output tool extraction", () => {
     });
 
     expect(result.output?.improvedPrompt).toBe("# Prompt\nDo the thing.");
+    expect(result.output?.artifactDraft?.objective).toBe("Do the thing.");
     expect(result.output?.workbenchNotes).toBe("Internal note.");
     expect(result.diagnostics.filter(diagnostic => diagnostic.severity === "error")).toHaveLength(0);
   });
@@ -34,6 +40,15 @@ describe("prompt workbench structured-output tool extraction", () => {
     });
     expect(invalid.output).toBeUndefined();
     expect(invalid.diagnostics.some(diagnostic => diagnostic.code === "empty-structured-field")).toBe(true);
+  });
+
+  test("rejects malformed artifact draft while preserving useful diagnostics", () => {
+    const result = extractPromptWorkbenchStructuredOutput({
+      content: [{ type: "toolCall", name: PROMPT_WORKBENCH_OUTPUT_TOOL_NAME, arguments: { improvedPrompt: "ok", artifactDraft: { acceptanceCriteria: "bad" } } }],
+    });
+
+    expect(result.output).toBeUndefined();
+    expect(result.diagnostics.some(diagnostic => diagnostic.code === "invalid-artifact-draft-field")).toBe(true);
   });
 
   test("uses the last duplicate structured tool call and records a warning", () => {

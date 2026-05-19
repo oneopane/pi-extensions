@@ -1,3 +1,4 @@
+import { validatePromptArtifactDraft, type PromptArtifactDraft } from "@oneopane/shared/prompt";
 import type { ImproveOutputDiagnostic, ImproveOutputParseResult, MarkdownSection, ParsedImproveOutput, StructuredImproveOutput } from "./types";
 
 function unescapeXml(value: string): string {
@@ -18,6 +19,15 @@ type TagExtraction = {
 
 function diagnostic(severity: "warning" | "error", code: string, message: string, extras: Partial<ImproveOutputDiagnostic> = {}): ImproveOutputDiagnostic {
   return { severity, code, message, ...extras };
+}
+
+function artifactDiagnosticToImprove(diagnostic: { severity: string; code: string; message: string; path?: string }): ImproveOutputDiagnostic {
+  return {
+    severity: diagnostic.severity === "info" ? "warning" : diagnostic.severity === "warning" ? "warning" : "error",
+    code: diagnostic.code,
+    message: diagnostic.message,
+    ...(diagnostic.path ? { path: diagnostic.path } : {}),
+  };
 }
 
 function extractTagInfo(raw: string, tag: string, required = false): TagExtraction {
@@ -138,6 +148,7 @@ export function extractStreamingImprovedPromptPreview(raw: string): string {
 export function parsedImproveOutputFromStructuredOutput(output: StructuredImproveOutput, raw = ""): ParsedImproveOutput {
   const parsed: ParsedImproveOutput = {
     improvedPrompt: output.improvedPrompt.trim(),
+    ...(output.artifactDraft ? { artifactDraft: output.artifactDraft } : {}),
     ...(output.workbenchNotes?.trim() ? { workbenchNotes: output.workbenchNotes.trim() } : {}),
     ...(output.assumptions?.trim() ? { assumptions: output.assumptions.trim() } : {}),
     ...(output.questions?.trim() ? { questions: output.questions.trim() } : {}),
@@ -147,6 +158,23 @@ export function parsedImproveOutputFromStructuredOutput(output: StructuredImprov
   };
   parsed.sections = parseMarkdownSections(composeParsedOutputText(parsed));
   return parsed;
+}
+
+export function parsePromptArtifactJsonTag(raw: string): { draft?: PromptArtifactDraft; diagnostics: ImproveOutputDiagnostic[] } {
+  const artifact = extractTagInfo(raw, "prompt_artifact_json");
+  const diagnostics = [...artifact.diagnostics];
+  if (!artifact.value) return { diagnostics };
+  let value: unknown;
+  try {
+    value = JSON.parse(artifact.value);
+  } catch (error) {
+    diagnostics.push(diagnostic("error", "invalid-prompt-artifact-json", `prompt_artifact_json could not be parsed: ${error instanceof Error ? error.message : String(error)}`, { tag: "prompt_artifact_json" }));
+    return { diagnostics };
+  }
+  const validation = validatePromptArtifactDraft(value);
+  diagnostics.push(...validation.diagnostics.map(artifactDiagnosticToImprove));
+  if (!validation.ok || !validation.sanitizedDraft) return { diagnostics };
+  return { draft: validation.sanitizedDraft, diagnostics };
 }
 
 export function parseImproveOutputStrict(raw: string): ImproveOutputParseResult {

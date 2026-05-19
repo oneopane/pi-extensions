@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { buildImprovementPrompt } from "../prompt-builder";
+import { validateCompilerPromptPreflight } from "../validation";
 import { addCorrectionNote, createWorkbenchState } from "../state";
 import type { PromptTemplate } from "../types";
 
@@ -43,5 +44,21 @@ describe("prompt improvement prompt builder", () => {
     expect(prompt).toContain("Correction note rules:");
     expect(prompt).not.toContain("<correction_notes");
     expect(prompt).not.toContain("<current_draft");
+  });
+
+  test("passes compiler prompt preflight without contradictory tool wording", () => {
+    const state = createWorkbenchState({ capture: { source: "active-editor", text: "Rough notes" }, template });
+    const prompt = buildImprovementPrompt(state, "");
+    const diagnostics = validateCompilerPromptPreflight(prompt, { usesStructuredOutputTool: true });
+
+    expect(diagnostics.filter(diagnostic => diagnostic.severity === "error")).toHaveLength(0);
+    expect(prompt).not.toMatch(/Do NOT call tools/i);
+  });
+
+  test("preflight catches missing recipe render hash and broad tool contradiction", () => {
+    const diagnostics = validateCompilerPromptPreflight("Do not execute. Do NOT call tools. Use prompt_workbench_output. <raw_capture>x</raw_capture> Correction note rules: x Context rules: x", { hasRecipe: true });
+
+    expect(diagnostics.some(diagnostic => diagnostic.code === "missing-recipe-render-hash")).toBe(true);
+    expect(diagnostics.some(diagnostic => diagnostic.code === "contradictory-tool-wording")).toBe(true);
   });
 });

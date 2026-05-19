@@ -2,7 +2,7 @@ import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-c
 import type { PromptRecipe } from "@oneopane/shared/prompt";
 import type { LoadedPromptRecipe, RecipeLoadDiagnostic, RecipeLoadResult } from "./recipe-loader";
 
-export const CORE_PROMPT_COMMANDS = ["prompt:workbench", "prompt:improve", "prompt:refine"] as const;
+export const CORE_PROMPT_COMMANDS = ["prompt:workbench", "prompt:improve", "prompt:refine", "prompt:recipes", "prompt:export", "prompt:feedback"] as const;
 
 export type RecipeCommandDiagnosticCode =
   | "recipe-command-reserved"

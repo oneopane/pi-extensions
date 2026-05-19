@@ -3,6 +3,9 @@ import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
+import { validatePromptArtifactDraft } from "@oneopane/shared/prompt";
+import { createWorkbenchGenerationManifest, type WorkbenchGenerationManifestInput } from "./manifest";
+import { WORKBENCH_COMPILER_SYSTEM_PROMPT } from "./system-prompt";
 import type { CompletionDebug, GenerationResult, ImproveOutputDiagnostic, StructuredImproveOutput } from "./types";
 
 type RequestAuth = {
@@ -16,11 +19,31 @@ let piAiModulePromise: Promise<PiAiModule> | undefined;
 
 export const PROMPT_WORKBENCH_OUTPUT_TOOL_NAME = "prompt_workbench_output";
 
-const PROMPT_WORKBENCH_OUTPUT_TOOL = {
+export const PROMPT_WORKBENCH_OUTPUT_TOOL = {
   name: PROMPT_WORKBENCH_OUTPUT_TOOL_NAME,
-  description: "Return the final Prompt Workbench improved prompt and optional workbench notes. Use this as the final action; do not answer or execute the downstream task.",
+  description: "Return the Prompt Workbench artifact draft, final improved prompt preview, and optional workbench notes. Use this as the final action; do not answer or execute the downstream task.",
   parameters: Type.Object({
-    improvedPrompt: Type.String({ description: "The final user-facing prompt that the user may later submit to Pi." }),
+    artifactDraft: Type.Optional(Type.Object({
+      schemaVersion: Type.Optional(Type.String()),
+      intent: Type.Optional(Type.Object({}, { additionalProperties: true })),
+      objective: Type.Optional(Type.String()),
+      background: Type.Optional(Type.String()),
+      constraints: Type.Optional(Type.Array(Type.String())),
+      scope: Type.Optional(Type.Array(Type.String())),
+      nonGoals: Type.Optional(Type.Array(Type.String())),
+      deliverable: Type.Optional(Type.Object({}, { additionalProperties: true })),
+      acceptanceCriteria: Type.Optional(Type.Array(Type.Any())),
+      verification: Type.Optional(Type.Array(Type.Any())),
+      assumptions: Type.Optional(Type.Array(Type.Any())),
+      ambiguities: Type.Optional(Type.Array(Type.Any())),
+      openQuestions: Type.Optional(Type.Array(Type.Any())),
+      contextUsageClaims: Type.Optional(Type.Array(Type.Any())),
+      finalPromptCandidate: Type.Optional(Type.String()),
+      improvedPrompt: Type.Optional(Type.String()),
+      workbenchNotes: Type.Optional(Type.String()),
+      changeSummary: Type.Optional(Type.String()),
+    }, { additionalProperties: true, description: "Model-authored semantic artifact draft. Workbench will validate it and ignore trusted/provenance fields." })),
+    improvedPrompt: Type.String({ description: "Streaming-compatible final user-facing prompt preview. Workbench renders the final prompt from the normalized artifact." }),
     workbenchNotes: Type.Optional(Type.String({ description: "Internal Prompt Workbench notes for preview only, not part of the downstream prompt." })),
     assumptions: Type.Optional(Type.String({ description: "Assumptions to show separately from the improved prompt." })),
     questions: Type.Optional(Type.String({ description: "Questions to show separately from the improved prompt." })),
@@ -73,6 +96,7 @@ function extractTextFromAssistantMessage(msg: any): { text: string; debug: Compl
     errorMessage: msg?.errorMessage,
     provider: msg?.provider,
     model: msg?.model,
+    api: msg?.api,
   };
   const text = assistantTextContent(msg);
   if (text) return { text, debug };
@@ -83,6 +107,15 @@ function extractTextFromAssistantMessage(msg: any): { text: string; debug: Compl
 
 function diagnostic(severity: "warning" | "error", code: string, message: string, extras: Partial<ImproveOutputDiagnostic> = {}): ImproveOutputDiagnostic {
   return { severity, code, message, ...extras };
+}
+
+function artifactDiagnosticToImprove(diagnostic: { severity: string; code: string; message: string; path?: string }): ImproveOutputDiagnostic {
+  return {
+    severity: diagnostic.severity === "warning" || diagnostic.severity === "info" ? "warning" : "error",
+    code: diagnostic.code,
+    message: diagnostic.message,
+    ...(diagnostic.path ? { path: diagnostic.path } : {}),
+  };
 }
 
 function readStructuredString(
@@ -149,6 +182,13 @@ export function extractPromptWorkbenchStructuredOutput(msg: unknown): { output?:
 
   const record = args as Record<string, unknown>;
   const improvedPrompt = readStructuredString(record, ["improvedPrompt", "improved_prompt"], diagnostics, true);
+  let artifactDraft: StructuredImproveOutput["artifactDraft"] | undefined;
+  const artifactDraftValue = record.artifactDraft ?? record.artifact_draft;
+  if (artifactDraftValue !== undefined) {
+    const validation = validatePromptArtifactDraft(artifactDraftValue);
+    diagnostics.push(...validation.diagnostics.map(artifactDiagnosticToImprove));
+    if (validation.ok) artifactDraft = validation.sanitizedDraft;
+  }
   const workbenchNotes = readStructuredString(record, ["workbenchNotes", "workbench_notes"], diagnostics, false);
   const assumptions = readStructuredString(record, ["assumptions"], diagnostics, false);
   const questions = readStructuredString(record, ["questions"], diagnostics, false);
@@ -158,6 +198,7 @@ export function extractPromptWorkbenchStructuredOutput(msg: unknown): { output?:
   return {
     output: {
       improvedPrompt,
+      ...(artifactDraft ? { artifactDraft } : {}),
       ...(workbenchNotes ? { workbenchNotes } : {}),
       ...(assumptions ? { assumptions } : {}),
       ...(questions ? { questions } : {}),
@@ -197,6 +238,22 @@ function forcedToolChoiceForModel(model: any): Record<string, unknown> {
   }
 }
 
+function providerToolChoiceMode(model: any): string | undefined {
+  switch (model?.api) {
+    case "anthropic-messages":
+    case "bedrock-converse-stream":
+      return "tool";
+    case "openai-completions":
+    case "mistral-conversations":
+      return "function";
+    case "google-generative-ai":
+    case "google-vertex":
+      return "any";
+    default:
+      return undefined;
+  }
+}
+
 function isLikelyStructuredToolFailure(message: string | undefined): boolean {
   return Boolean(message && /tool|function|schema|parameters|tool_choice|tools/i.test(message));
 }
@@ -208,14 +265,17 @@ async function runPromptGenerationStream(params: {
   useStructuredOutputTool: boolean;
   onUpdate?: (partialText: string) => void;
   signal?: AbortSignal;
+  manifestInputs?: Partial<WorkbenchGenerationManifestInput>;
+  fallbackReason?: string;
+  piAiModule?: PiAiModule;
 }): Promise<GenerationResult> {
   const { ctx, prompt, auth, onUpdate, useStructuredOutputTool } = params;
   const model = ctx.model;
   const controller = new AbortController();
   const abortFromParent = () => controller.abort();
   params.signal?.addEventListener("abort", abortFromParent, { once: true });
-  const systemPrompt = ctx.getSystemPrompt().trim() || "You are a helpful assistant.";
-  const { stream } = await importPiAi();
+  const systemPrompt = WORKBENCH_COMPILER_SYSTEM_PROMPT;
+  const { stream } = params.piAiModule ?? await importPiAi();
   const s = stream(
     model,
     {
@@ -277,13 +337,33 @@ async function runPromptGenerationStream(params: {
   let status: GenerationResult["status"] = "done";
   if (debug.stopReason === "aborted") status = "aborted";
   else if (debug.stopReason === "error") status = "error";
+  const outputMode = structured.output ? "structured-tool" : "text";
+  const manifest = createWorkbenchGenerationManifest({
+    internalPrompt: prompt,
+    ...params.manifestInputs,
+    modelOutput: text,
+    outputSchema: useStructuredOutputTool ? PROMPT_WORKBENCH_OUTPUT_TOOL : undefined,
+    provider: debug.provider ?? model?.provider,
+    model: debug.model ?? model?.id,
+    api: debug.api ?? model?.api,
+    stopReason: debug.stopReason,
+    outputChannelAttempted: useStructuredOutputTool,
+    outputChannelUsed: Boolean(structured.output),
+    providerToolChoiceMode: providerToolChoiceMode(model),
+    fallbackReason: params.fallbackReason,
+    parserMode: outputMode,
+    diagnostics: structured.diagnostics,
+    streamingPreview: { enabled: Boolean(onUpdate), mode: useStructuredOutputTool ? "structured-or-text-delta" : "text-delta" },
+    compilerReasoningMode: "low",
+  });
   return {
     text,
     debug,
     status,
-    outputMode: structured.output ? "structured-tool" : "text",
+    outputMode,
     ...(structured.output ? { structuredOutput: structured.output } : {}),
     ...(structured.diagnostics.length > 0 ? { structuredOutputDiagnostics: structured.diagnostics } : {}),
+    manifest,
   };
 }
 
@@ -294,6 +374,9 @@ export async function generateImprovedPrompt(params: {
   signal?: AbortSignal;
   /** Defaults to true. Disable for tests or legacy text-only fallback. */
   useStructuredOutputTool?: boolean;
+  manifestInputs?: Partial<WorkbenchGenerationManifestInput>;
+  /** Test seam for direct stream plumbing; production callers use the dynamic @earendil-works/pi-ai import. */
+  piAiModule?: PiAiModule;
 }): Promise<GenerationResult> {
   const { ctx, prompt, onUpdate } = params;
   const model = ctx.model;
@@ -305,17 +388,17 @@ export async function generateImprovedPrompt(params: {
 
   const useStructuredOutputTool = params.useStructuredOutputTool ?? true;
   if (!useStructuredOutputTool) {
-    return runPromptGenerationStream({ ctx, prompt, auth, useStructuredOutputTool: false, onUpdate, signal: params.signal });
+    return runPromptGenerationStream({ ctx, prompt, auth, useStructuredOutputTool: false, onUpdate, signal: params.signal, manifestInputs: params.manifestInputs, piAiModule: params.piAiModule });
   }
 
   try {
-    const structuredAttempt = await runPromptGenerationStream({ ctx, prompt, auth, useStructuredOutputTool: true, onUpdate, signal: params.signal });
+    const structuredAttempt = await runPromptGenerationStream({ ctx, prompt, auth, useStructuredOutputTool: true, onUpdate, signal: params.signal, manifestInputs: params.manifestInputs, piAiModule: params.piAiModule });
     if (structuredAttempt.status === "error" && isLikelyStructuredToolFailure(structuredAttempt.debug.errorMessage ?? structuredAttempt.text)) {
-      return runPromptGenerationStream({ ctx, prompt, auth, useStructuredOutputTool: false, onUpdate, signal: params.signal });
+      return runPromptGenerationStream({ ctx, prompt, auth, useStructuredOutputTool: false, onUpdate, signal: params.signal, manifestInputs: params.manifestInputs, fallbackReason: "structured-output-tool-failure", piAiModule: params.piAiModule });
     }
     return structuredAttempt;
   } catch (error) {
     if (!isLikelyStructuredToolFailure(error instanceof Error ? error.message : String(error))) throw error;
-    return runPromptGenerationStream({ ctx, prompt, auth, useStructuredOutputTool: false, onUpdate, signal: params.signal });
+    return runPromptGenerationStream({ ctx, prompt, auth, useStructuredOutputTool: false, onUpdate, signal: params.signal, manifestInputs: params.manifestInputs, fallbackReason: "structured-output-tool-exception", piAiModule: params.piAiModule });
   }
 }

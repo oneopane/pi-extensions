@@ -12,13 +12,44 @@ import { showGeneratingPreviewOverlay, showPreviewOverlay, type PreviewOverlayRe
 export type PreviewAction = "accepted" | "cancelled" | "regenerate" | "correction";
 
 export function getPromptDraft(state: WorkbenchState): string {
-  return state.parsedOutput?.improvedPrompt ?? state.currentDraft ?? "";
+  return state.promptArtifact?.renderedPrompt.text ?? state.parsedOutput?.artifact?.renderedPrompt.text ?? state.parsedOutput?.improvedPrompt ?? state.currentDraft ?? "";
+}
+
+function list(items: string[]): string {
+  return items.length ? items.map(item => `- ${item}`).join("\n") : "- none";
+}
+
+function artifactReviewText(state: WorkbenchState): string {
+  const artifact = state.promptArtifact;
+  if (!artifact) return "";
+  return [
+    `# Prompt artifact review`,
+    `## Objective\n\n${artifact.intent.objective || "_missing_"}`,
+    artifact.deliverable ? `## Deliverable\n\n${list([artifact.deliverable.description, artifact.deliverable.kind ? `Kind: ${artifact.deliverable.kind}` : undefined, artifact.deliverable.format ? `Format: ${artifact.deliverable.format}` : undefined, ...(artifact.deliverable.requiredSections ?? []).map(section => `Required section: ${section}`), ...(artifact.deliverable.outputExpectations ?? []).map(item => `Expectation: ${item}`)].filter((item): item is string => Boolean(item)))}` : `## Deliverable\n\n_missing_`,
+    `## Assumptions\n\n${list(artifact.assumptions.map(item => `${item.text}${item.confidence ? ` (confidence: ${item.confidence})` : ""}`))}`,
+    `## Ambiguities\n\n${list(artifact.ambiguities.map(item => `${item.blocking ? "[blocking] " : ""}${item.text}`))}`,
+    `## Open questions\n\n${list(artifact.openQuestions.map(item => `${item.blocking ? "[blocking] " : ""}${item.question}`))}`,
+    `## Acceptance criteria\n\n${list(artifact.acceptanceCriteria.map(item => `${item.required === false ? "[optional] " : ""}${item.text}`))}`,
+    `## Verification\n\n${list(artifact.verification.map(item => `${item.required === false ? "[optional] " : ""}${item.text}`))}`,
+    `## Context claims\n\n${list(artifact.contextUsageClaims.map(item => `${item.sourceId}: ${item.usedFor.join(", ")}${item.note ? ` — ${item.note}` : ""}`))}`,
+    `## Lint (${artifact.lint.status})\n\n${list(artifact.lint.diagnostics.map(item => `${item.severity} ${item.code}: ${item.message}`))}`,
+    `## Target compatibility (${artifact.targetCompatibility.status})\n\nTarget: ${artifact.targetCompatibility.targetProfileId}\n\n${list(artifact.targetCompatibility.diagnostics.map(item => `${item.severity} ${item.code}: ${item.message}`))}`,
+    `## Provenance\n\n${list(Object.entries(artifact.provenance).map(([key, value]) => `${key}: ${String(value)}`))}`,
+    `## Final prompt\n\n${artifact.renderedPrompt.text}`,
+  ].join("\n\n");
 }
 
 export function getPreviewText(state: WorkbenchState): string {
   const prompt = getPromptDraft(state);
+  const artifactReview = artifactReviewText(state);
   const notes = state.parsedOutput ? composeWorkbenchNotesText(state.parsedOutput) : "";
-  return [prompt, notes].filter(part => part.trim().length > 0).join("\n\n").trim();
+  const compliance = state.parsedOutput?.complianceDiagnostics?.length
+    ? `## Output compliance diagnostics\n\n${state.parsedOutput.complianceDiagnostics.map(diagnostic => `- ${diagnostic.severity}: ${diagnostic.message}`).join("\n")}`
+    : "";
+  const lint = state.promptArtifact?.lint.diagnostics.length
+    ? `## Artifact lint (${state.promptArtifact.lint.status})\n\n${state.promptArtifact.lint.diagnostics.map(diagnostic => `- ${diagnostic.severity}: ${diagnostic.message}`).join("\n")}`
+    : "";
+  return [artifactReview || prompt, !artifactReview ? notes : "", compliance, lint].filter(part => part.trim().length > 0).join("\n\n").trim();
 }
 
 async function applyPreviewChoice(ctx: ExtensionCommandContext, state: WorkbenchState, templates: Map<string, PromptTemplate> | undefined, choice: PreviewOverlayResult | string | undefined): Promise<PreviewAction | undefined> {
@@ -32,6 +63,10 @@ async function applyPreviewChoice(ctx: ExtensionCommandContext, state: Workbench
     return undefined;
   }
   if (choice === "accept" || (typeof choice === "string" && choice.startsWith("Accept"))) {
+    const warning = state.parsedOutput?.complianceDiagnostics?.find(diagnostic => diagnostic.severity === "warning" || diagnostic.severity === "error");
+    if (warning) ctx.ui.notify(`Accepting with Prompt Workbench output warning: ${warning.message}`, warning.severity === "error" ? "error" : "warning");
+    const lintWarning = state.promptArtifact?.lint.status === "fail" || state.promptArtifact?.ambiguities.some(item => item.blocking) || state.promptArtifact?.openQuestions.some(item => item.blocking);
+    if (lintWarning) ctx.ui.notify("Accepting a prompt artifact with failing lint or blocking ambiguity. Review before submitting it elsewhere.", "warning");
     await applyFinalPrompt(ctx, draft, state.options);
     return "accepted";
   }
@@ -64,8 +99,11 @@ async function applyPreviewChoice(ctx: ExtensionCommandContext, state: Workbench
     }
   } else if (choice === "copy" || choice === "Copy") {
     try {
+      const warning = state.parsedOutput?.complianceDiagnostics?.find(diagnostic => diagnostic.severity === "warning" || diagnostic.severity === "error");
+      if (warning) ctx.ui.notify(`Copying with Prompt Workbench output warning: ${warning.message}`, warning.severity === "error" ? "error" : "warning");
+      if (state.promptArtifact?.lint.status === "fail") ctx.ui.notify("Copying a prompt artifact with failing lint. Review before submitting it elsewhere.", "warning");
       await copyToClipboard(draft);
-      ctx.ui.notify("Copied improved prompt to clipboard.", "info");
+      ctx.ui.notify("Copied rendered prompt artifact prompt to clipboard.", "info");
     } catch (err) {
       ctx.ui.notify(`Copy failed: ${err instanceof Error ? err.message : String(err)}`, "error");
     }
@@ -83,8 +121,7 @@ async function applyPreviewChoice(ctx: ExtensionCommandContext, state: Workbench
 
 export async function showPreview(ctx: ExtensionCommandContext, state: WorkbenchState, templates?: Map<string, PromptTemplate>): Promise<PreviewAction> {
   if (!ctx.hasUI) {
-    const text = getPromptDraft(state);
-    if (text) await applyFinalPrompt(ctx, text, state.options);
+    // No-UI/RPC-safe fallback: report state to the caller but never mutate editor or submit prompts.
     return "accepted";
   }
 

@@ -14,6 +14,18 @@ defaults:
   questionsPolicy: omit
   acceptanceCriteria: none
   preserveUserVoice: true
+deliverable:
+  kind: cleaned-prompt-or-note
+  format: markdown
+  description: Cleaned dictated text preserving intent and voice.
+  outputExpectations:
+    - Directly usable prompt text
+    - No Workbench-only notes inside the final prompt
+target:
+  defaultProfile: pi.prompt.v1
+  compatibleProfiles:
+    - generic.prompt.v1
+    - pi.prompt.v1
 selectionHints:
   - dictation
   - transcript
