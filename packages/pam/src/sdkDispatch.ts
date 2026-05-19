@@ -78,10 +78,27 @@ function finalOutputTool(sdk: any, config: StructuredOutputConfig, payloads: unk
     }
   });
 }
-function createSdkTools(_sdk: any, _cwd: string, policy?: EffectivePolicy, finalOutputConfig?: StructuredOutputConfig): string[] | undefined {
-  const names = selectedToolNames(policy);
+function createSdkTools(_sdk: any, _cwd: string, policy?: EffectivePolicy, _finalOutputConfig?: StructuredOutputConfig): string[] | undefined {
+  const names = selectedToolNames(policy).filter(name => BUILTIN_TOOL_NAMES.has(name));
+  return [...new Set(names)].sort();
+}
+function customToolNames(policy: EffectivePolicy | undefined, finalOutputConfig: StructuredOutputConfig | undefined): string[] {
+  const names = selectedToolNames(policy).filter(name => PAM_CUSTOM_TOOL_NAMES.has(name));
   if (finalOutputConfig) names.push(PAM_FINAL_OUTPUT_TOOL);
   return [...new Set(names)].sort();
+}
+function structuredOutputDiagnostic(args: { enabled: boolean; sdkTools?: string[]; customToolNames?: string[]; finalPayloadCount: number; eventCount: number; timedOut?: boolean; error?: string }): Json {
+  return {
+    type: "pam.structured_output.diagnostic",
+    enabled: args.enabled,
+    sdkTools: args.sdkTools ?? [],
+    customToolNames: args.customToolNames ?? [],
+    finalOutputToolRegistered: Boolean(args.customToolNames?.includes(PAM_FINAL_OUTPUT_TOOL)),
+    finalOutputPayloadCount: args.finalPayloadCount,
+    eventCount: args.eventCount,
+    timedOut: Boolean(args.timedOut),
+    error: args.error
+  } as Json;
 }
 
 function createPamCustomTools(sdk: any, policy: EffectivePolicy | undefined, finalOutputConfig: StructuredOutputConfig | undefined, payloads: unknown[]): unknown[] | undefined {
@@ -165,7 +182,9 @@ function fakeSdkDispatch(request: SdkDispatchRequest): SdkDispatchResult {
     toolNames: selectedToolNames(request.effectivePolicy),
     policyId: request.effectivePolicy?.policyId
   };
-  return { stdout: `${JSON.stringify(summary)}\n`, stderr: "", exitCode: 0, sessionId: request.agent.session.sessionId, sessionPath: request.agent.session.sessionPath, sessionRoot: request.agent.session.sessionRoot, bindingStatus: request.agent.session.bindingStatus === "missing" ? "sdk-created" : request.agent.session.bindingStatus, finalResponse: JSON.stringify(summary), activities: [{ type: "fake_sdk_dispatch", taskId: request.task.taskId, agentId: request.agent.agentId, toolNames: summary.toolNames, policyId: summary.policyId, finalOutputTool: request.structuredOutput ? PAM_FINAL_OUTPUT_TOOL : undefined, structuredOutput }], structuredOutput, eventCount: 1, backend: "sdk" };
+  const sdkTools = createSdkTools(undefined, request.agent.cwd, request.effectivePolicy, request.structuredOutput);
+  const customNames = customToolNames(request.effectivePolicy, request.structuredOutput);
+  return { stdout: `${JSON.stringify(summary)}\n`, stderr: "", exitCode: 0, sessionId: request.agent.session.sessionId, sessionPath: request.agent.session.sessionPath, sessionRoot: request.agent.session.sessionRoot, bindingStatus: request.agent.session.bindingStatus === "missing" ? "sdk-created" : request.agent.session.bindingStatus, finalResponse: JSON.stringify(summary), activities: [{ type: "fake_sdk_dispatch", taskId: request.task.taskId, agentId: request.agent.agentId, toolNames: summary.toolNames, policyId: summary.policyId, finalOutputTool: request.structuredOutput ? PAM_FINAL_OUTPUT_TOOL : undefined, structuredOutput }, structuredOutputDiagnostic({ enabled: Boolean(request.structuredOutput), sdkTools, customToolNames: customNames, finalPayloadCount: structuredOutput?.payloads.length ?? 0, eventCount: 1 })], structuredOutput, eventCount: 1, backend: "sdk" };
 }
 
 export async function dispatchTaskWithSdk(request: SdkDispatchRequest): Promise<SdkDispatchResult> {
@@ -184,6 +203,7 @@ export async function dispatchTaskWithSdk(request: SdkDispatchRequest): Promise<
     if (typeof createAgentSession !== "function") throw new Error("Pi SDK createAgentSession export is unavailable");
     const sessionManager = request.agent.session.sessionPath && SessionManager?.open ? SessionManager.open(request.agent.session.sessionPath) : SessionManager?.create ? SessionManager.create(request.agent.cwd) : SessionManager?.inMemory?.();
     const tools = createSdkTools(sdk, request.agent.cwd, request.effectivePolicy, request.structuredOutput);
+    const customNames = customToolNames(request.effectivePolicy, request.structuredOutput);
     const customTools = createPamCustomTools(sdk, request.effectivePolicy, request.structuredOutput, finalPayloads);
     const modelConfig = resolveSdkModel(sdk, request.agent.model);
     const created = await createAgentSession({ cwd: request.agent.cwd, sessionManager, ...modelConfig, tools, customTools });
@@ -201,10 +221,12 @@ export async function dispatchTaskWithSdk(request: SdkDispatchRequest): Promise<
       if (timer) clearTimeout(timer);
       if (typeof unsubscribe === "function") unsubscribe();
     }
-    return { stdout: text || events.map(e => JSON.stringify(e)).join("\n"), stderr, exitCode: 0, timedOut, sessionId: session.sessionId ?? request.agent.session.sessionId, sessionPath: session.sessionFile ?? request.agent.session.sessionPath, sessionRoot: request.agent.cwd, bindingStatus: request.agent.session.sessionPath ? "sdk-bound" : "sdk-created", finalResponse: text, usage: extractUsage(events), activities: events.map(normalizeSdkEvent).filter(Boolean) as Json[], structuredOutput: request.structuredOutput ? { payloads: finalPayloads, timedOut } : undefined, eventCount: events.length, backend: "sdk" };
+    return { stdout: text || events.map(e => JSON.stringify(e)).join("\n"), stderr, exitCode: 0, timedOut, sessionId: session.sessionId ?? request.agent.session.sessionId, sessionPath: session.sessionFile ?? request.agent.session.sessionPath, sessionRoot: request.agent.cwd, bindingStatus: request.agent.session.sessionPath ? "sdk-bound" : "sdk-created", finalResponse: text, usage: extractUsage(events), activities: [...events.map(normalizeSdkEvent).filter(Boolean), structuredOutputDiagnostic({ enabled: Boolean(request.structuredOutput), sdkTools: tools, customToolNames: customNames, finalPayloadCount: finalPayloads.length, eventCount: events.length, timedOut })] as Json[], structuredOutput: request.structuredOutput ? { payloads: finalPayloads, timedOut } : undefined, eventCount: events.length, backend: "sdk" };
   } catch (error) {
     stderr = error instanceof Error ? error.message : String(error);
-    return { stdout: text, stderr, exitCode: timedOut ? null : 1, timedOut, sessionId: session?.sessionId ?? request.agent.session.sessionId, sessionPath: session?.sessionFile ?? request.agent.session.sessionPath, sessionRoot: request.agent.cwd, bindingStatus: "failed", finalResponse: text, usage: extractUsage(events), activities: events.map(normalizeSdkEvent).filter(Boolean) as Json[], structuredOutput: request.structuredOutput ? { payloads: finalPayloads, timedOut } : undefined, eventCount: events.length, backend: "sdk" };
+    const tools = createSdkTools(undefined, request.agent.cwd, request.effectivePolicy, request.structuredOutput);
+    const customNames = customToolNames(request.effectivePolicy, request.structuredOutput);
+    return { stdout: text, stderr, exitCode: timedOut ? null : 1, timedOut, sessionId: session?.sessionId ?? request.agent.session.sessionId, sessionPath: session?.sessionFile ?? request.agent.session.sessionPath, sessionRoot: request.agent.cwd, bindingStatus: "failed", finalResponse: text, usage: extractUsage(events), activities: [...events.map(normalizeSdkEvent).filter(Boolean), structuredOutputDiagnostic({ enabled: Boolean(request.structuredOutput), sdkTools: tools, customToolNames: customNames, finalPayloadCount: finalPayloads.length, eventCount: events.length, timedOut, error: stderr })] as Json[], structuredOutput: request.structuredOutput ? { payloads: finalPayloads, timedOut } : undefined, eventCount: events.length, backend: "sdk" };
   } finally {
     try { session?.dispose?.(); } catch {}
   }

@@ -25,6 +25,27 @@ const COMPLETION_REFRESH_TOOLS = new Set([
   "pam_dispatch_task"
 ]);
 
+function conciseAgentResponse(result: { summary?: string; finalResponse?: string; invocationId?: string; runId?: string; taskId?: string; status?: string; agent?: string }): string {
+  const refs = [`status=${result.status}`, result.runId && `run=${result.runId}`, result.invocationId && `invocation=${result.invocationId}`].filter(Boolean).join(" · ");
+  const fallback = `${result.summary ?? "PAM agent call completed"}${refs ? `\n${refs}` : ""}`;
+  const raw = result.finalResponse?.trim();
+  if (!raw) return fallback;
+  try {
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+      const record = parsed as Record<string, any>;
+      const lines = [record.summary ?? record.status ?? result.summary].filter(Boolean).map(String);
+      for (const key of ["changes", "importantFiles", "architectureNotes", "risks", "recommendedNextSteps"]) {
+        const value = record[key];
+        if (Array.isArray(value) && value.length) lines.push(`${key}:`, ...value.slice(0, 6).map(item => `- ${typeof item === "string" ? item : JSON.stringify(item)}`));
+      }
+      if (refs) lines.push(refs);
+      return lines.length ? lines.join("\n") : fallback;
+    }
+  } catch {}
+  return raw.length > 4000 ? `${raw.slice(0, 4000)}…` : raw;
+}
+
 export function registerCoreTools(pi: ExtensionAPI) {
   const registerPamTool = (tool: any) => {
     const execute = typeof tool.execute === "function"
@@ -77,7 +98,7 @@ export function registerCoreTools(pi: ExtensionAPI) {
     prepareArguments(args: any) { return args?.timeout && !args.timeoutMs ? { ...args, timeoutMs: args.timeout } : args; },
     async execute(_toolCallId, params) {
       const result = await callAgentService(serviceContext(store()), params as any);
-      return { content: [{ type: "text", text: result.finalResponse || `${result.summary}\ninvocationId=${result.invocationId} runId=${result.runId} taskId=${result.taskId} status=${result.status}` }], details: result };
+      return { content: [{ type: "text", text: conciseAgentResponse(result) }], details: result };
     },
     promptSnippet: "Use pam_call_agent to call durable PAM agents and receive the final response directly with invocation/session metadata.",
     promptGuidelines: ["Prefer pam_run_typed for schema-validated subagent calls; use pam_call_agent when durable normal-session behavior is required.", "Default behavior is a fresh invocation/session (target=new); set target=reuse only when the user explicitly wants continuity with an existing durable session.", "For scout/fan-out/investigation workflows, keep target=new.", "target=fork and queuePolicy=enqueue are explicitly deferred; use pam_send_message for asynchronous communication."]

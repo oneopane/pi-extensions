@@ -310,6 +310,54 @@ function compactTiming(details: Record<string, any>): string | undefined {
   return timingSummary(details).duration;
 }
 
+function isAgentCallProfile(profile: PamToolProfile): boolean {
+  return ["pam_run_agent", "pam_call_agent"].includes(profile.name ?? "");
+}
+
+function detailErrorText(details: Record<string, any>): string | undefined {
+  const structured = findObject(details, ["structuredOutput"]);
+  return [
+    findScalar(details, ["error"]),
+    findScalar(details, ["stderrExcerpt"]),
+    findScalar(details, ["stderr"]),
+    findScalar(details, ["failureKind"]),
+    scalar(structured?.failureKind),
+    findScalar(details, ["summary"])
+  ].filter(Boolean).join("\n") || undefined;
+}
+
+function summarizePamFailure(details: Record<string, any>): string | undefined {
+  const text = detailErrorText(details);
+  if (!text) return undefined;
+  if (/No API key found for ([^.\n]+)/i.test(text)) return `missing ${text.match(/No API key found for ([^.\n]+)/i)?.[1]} API key`;
+  if (/Structured output invalid:\s*([^\n]+)/i.test(text)) return `structured output invalid: ${text.match(/Structured output invalid:\s*([^\n]+)/i)?.[1]}`;
+  if (/model_never_called_final_tool/i.test(text)) return "agent did not return required structured final output";
+  if (/timeout/i.test(text)) return "timed out";
+  return oneLine(text).slice(0, 220);
+}
+
+function agentTaskSummary(details: Record<string, any>): string | undefined {
+  const task = findScalar(details, ["task", "prompt", "input", "context"]);
+  return task ? compactValue(oneLine(task), 140) : undefined;
+}
+
+function agentResultSummary(result: any, details: Record<string, any>): string | undefined {
+  const failure = summarizePamFailure(details);
+  const statusText = String(findScalar(details, ["status"]) ?? "");
+  if (failure && /fail|error|invalid|blocked|cancel|timeout/i.test(statusText)) return failure;
+  const output = details.output !== undefined ? safeJson(details.output, 0) : undefined;
+  const final = findScalar(details, ["finalResponse", "summary"]) ?? firstContentText(result) ?? output;
+  return final ? compactValue(oneLine(final), 240) : undefined;
+}
+
+function latestAgentProgress(details: Record<string, any>): string | undefined {
+  const activities = findArray(details, ["activities", "recentEvents"]);
+  if (!activities?.length) return undefined;
+  const nonStream = [...activities].reverse().find((item: any) => activityCategory(item) !== "stream");
+  if (!nonStream) return `${activities.length} event(s)`;
+  return [activityType(nonStream), nonStream.toolName && `tool=${nonStream.toolName}`, nonStream.status && `status=${nonStream.status}`].filter(Boolean).join(" · ");
+}
+
 function activityType(activity: any): string {
   const type = String(activity?.type ?? activity?.eventType ?? "event");
   const messageType = activity?.messageType ?? activity?.assistantMessageEvent?.type;
@@ -434,6 +482,19 @@ function compactProfileSummary(result: any, details: Record<string, any>, profil
     const children = parallelChildren(details);
     const counts = parallelCounts(details, children);
     parts = [`tasks=${counts.total}`, `succeeded=${counts.succeeded}`, counts.failed ? `failed=${counts.failed}` : undefined];
+  } else if (isAgentCallProfile(profile)) {
+    const agent = findScalar(details, ["agent", "agentId", "targetAgentId"]);
+    const status = findScalar(details, ["status"]);
+    const resultLine = summarizePamFailure(details) ?? agentResultSummary(result, details);
+    parts = [
+      agent ? `agent=${agent}` : undefined,
+      status ? `status=${status}` : undefined,
+      findScalar(details, ["target"]) ? `target=${findScalar(details, ["target"])}` : undefined,
+      primaryId ? `${details.runId ?? nested.runId ? "run" : "invocation"}=${primaryId}` : undefined,
+      details.invocationId ?? nested.invocationId ? `invocation=${details.invocationId ?? nested.invocationId}` : undefined,
+      timing ? `duration=${timing}` : undefined,
+      resultLine ? `result=${compactValue(resultLine, 120)}` : responseSize ? `response=${responseSize}` : undefined
+    ];
   } else if (profile.family === "agent" || profile.family === "bg") {
     parts = [
       findScalar(details, ["agent", "agentId", "targetAgentId"]) ? `agent=${findScalar(details, ["agent", "agentId", "targetAgentId"])}` : undefined,
@@ -563,6 +624,46 @@ function parallelCounts(details: Record<string, any>, children = parallelChildre
   return { total, succeeded, failed };
 }
 
+function appendAgentCallSections(lines: string[], result: any, details: Record<string, any>, context: any, profile: PamToolProfile): void {
+  const refs = collectPamFields(details);
+  const agent = findScalar(details, ["agent", "agentId", "targetAgentId"]);
+  const status = context?.isError ? "error" : findScalar(details, ["status"]);
+  const task = agentTaskSummary(details);
+  const duration = compactTiming(details);
+  const progress = context?.isPartial ? latestAgentProgress(details) ?? "starting agent session…" : undefined;
+  const failure = summarizePamFailure(details);
+  const summary = agentResultSummary(result, details);
+  const outcome = [
+    agent ? `agent: ${agent}` : undefined,
+    status ? `status: ${status}` : undefined,
+    findScalar(details, ["target"]) ? `target: ${findScalar(details, ["target"])}` : undefined,
+    duration ? `duration: ${duration}` : undefined,
+    task ? `task: ${task}` : undefined,
+    progress ? `progress: ${progress}` : undefined
+  ].filter((line): line is string => Boolean(line));
+  appendSection(lines, "Agent call:", outcome);
+  if (failure) lines.push("Failure:", `  ${failure}`);
+  else if (summary) lines.push(profile.name === "pam_call_agent" ? "Response:" : "Result:", ...previewLines(summary, 5, 900));
+  appendSection(lines, "Outcome:", expandedOutcomeLines(details, context));
+  const manifest = manifestInfo(details, refs);
+  appendSection(lines, "Refs:", [
+    details.runId ?? refs.runId ? `run: ${details.runId ?? refs.runId}` : undefined,
+    details.taskId ?? refs.taskId ? `task: ${details.taskId ?? refs.taskId}` : undefined,
+    details.invocationId ?? refs.invocationId ? `invocation: ${details.invocationId ?? refs.invocationId}` : undefined,
+    details.backgroundId ?? refs.backgroundId ? `background: ${details.backgroundId ?? refs.backgroundId}` : undefined,
+    details.messageId ?? refs.messageId ? `message: ${details.messageId ?? refs.messageId}` : undefined,
+    details.artifactId ?? refs.artifactId ? `artifact: ${details.artifactId ?? refs.artifactId}` : undefined,
+    details.programRunId ?? refs.programRunId ? `programRun: ${details.programRunId ?? refs.programRunId}` : undefined,
+    details.nodeRunId ?? refs.nodeRunId ? `nodeRun: ${details.nodeRunId ?? refs.nodeRunId}` : undefined,
+    manifest.ref ? `manifest: ${manifest.ref}` : undefined,
+    manifest.path ? `manifest path: ${manifest.path}` : undefined
+  ].filter((line): line is string => Boolean(line)));
+  if (profile.name === "pam_run_typed") appendSection(lines, "Structured output:", [structuredOutputStatus(details) ?? (details.output !== undefined ? "schema valid" : undefined)].filter((line): line is string => Boolean(line)));
+  appendSection(lines, "Usage:", expandedUsageLines(details));
+  appendSection(lines, "Activity:", expandedActivityLines(details));
+  appendSection(lines, "Inspect:", expandedInspectLines(details, profile).slice(0, 8));
+}
+
 function appendPamStatusSections(lines: string[], details: Record<string, any>): void {
   const status = asRecord(details.status) as Record<string, any>;
   appendSection(lines, "Health counts:", [
@@ -664,6 +765,7 @@ function appendExpandedResultSections(lines: string[], result: any, details: Rec
   if (isProfile(profile, "pam_status")) return appendPamStatusSections(lines, details);
   if (isProfile(profile, "pam_agents") || isProfile(profile, "pam_list_agents")) return appendAgentListSections(lines, details, profile);
   if (isProfile(profile, "pam_run_typed")) return appendTypedRunSections(lines, result, details);
+  if (isAgentCallProfile(profile)) return appendAgentCallSections(lines, result, details, context, profile);
   if (isProfile(profile, "pam_run_parallel")) return appendParallelSections(lines, details);
   const text = firstContentText(result);
   const responseFirst = isProfile(profile, "pam_call_agent");

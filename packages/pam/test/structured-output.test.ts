@@ -72,6 +72,10 @@ describe("structured output runtime", () => {
     expect(state.tasks[result.taskId].structuredOutput?.output).toEqual({ summary: "done", files: ["a.ts"] });
     expect(state.invocations?.[result.invocationId].structuredOutput?.output).toEqual({ summary: "done", files: ["a.ts"] });
     expect(JSON.stringify(result.activities)).toContain("pam_final_output");
+    const diagnostic = result.activities?.find((activity: any) => activity?.type === "pam.structured_output.diagnostic") as any;
+    expect(diagnostic).toMatchObject({ enabled: true, finalOutputToolRegistered: true, finalOutputPayloadCount: 1 });
+    expect(diagnostic.sdkTools).not.toContain("pam_final_output");
+    expect(diagnostic.customToolNames).toContain("pam_final_output");
     const manifest = JSON.parse(await Bun.file(result.manifestRef!.path).text());
     expect(manifest.availableTools).toContain("pam_final_output");
     expect(manifest.policyEnforcementSnapshot.enforcedTools.availableTools).toEqual(["find", "grep", "ls", "read"]);

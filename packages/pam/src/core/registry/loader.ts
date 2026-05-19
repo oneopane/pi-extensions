@@ -1,4 +1,4 @@
-import { readdir, readFile, writeFile } from "node:fs/promises";
+import { readdir, readFile, stat, writeFile } from "node:fs/promises";
 import { existsSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -23,10 +23,14 @@ function assertKind(sourcePath: string, expected: RegistryDefinitionKind, defini
   throw new Error(`${sourcePath}: expected ${expected} definition for directory, got ${definition.__pamDefinition}`);
 }
 
-function resolveRelativeImportPath(base: string, specifier: string): string {
+async function resolveRelativeImportPath(base: string, specifier: string): Promise<string> {
   const resolved = resolve(base, specifier);
   for (const candidate of [resolved, `${resolved}.ts`, `${resolved}.tsx`, `${resolved}.js`, `${resolved}.mjs`, join(resolved, "index.ts"), join(resolved, "index.tsx"), join(resolved, "index.js")]) {
-    if (existsSync(candidate)) return candidate;
+    try {
+      if ((await stat(candidate)).isFile()) return candidate;
+    } catch {
+      // Try the next extension/index candidate.
+    }
   }
   return resolved;
 }
@@ -60,7 +64,7 @@ async function cacheBustedRelativeImports(source: string, sourcePath: string, ca
   const base = dirname(sourcePath);
   const rewriteSpecifier = async (specifier: string): Promise<string> => {
     if (!specifier.startsWith("./") && !specifier.startsWith("../")) return specifier;
-    const cachePath = await materializeCacheBustedModule(resolveRelativeImportPath(base, specifier), cacheToken, seen);
+    const cachePath = await materializeCacheBustedModule(await resolveRelativeImportPath(base, specifier), cacheToken, seen);
     return `${pathToFileURL(cachePath).href}?pamRegistryReload=${encodeURIComponent(cacheToken)}`;
   };
   const staticRewritten = await replaceImportSpecifiers(source, /(\bfrom\s*["'])(\.{1,2}\/[^"']*)(["'])/g, rewriteSpecifier);
