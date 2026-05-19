@@ -831,7 +831,7 @@ But prefer `@oneopane/shared`.
 
 - `rg "improvement-kit/src|\\.\\./\\.\\./.*improvement-kit" packages/pam/src packages/pam/test` returns nothing.
 - PAM still registers the `pam` feedback domain.
-- `pam_record_insight` and `/pam fb ...` remain functional.
+- `feedback_record` and `/pam fb ...` remain functional.
 
 ### Validation
 

@@ -29,7 +29,7 @@ PAM currently uses generic renderers in `src/ui/renderers.ts` for most tools. Re
 - No interactive affordances inside tool boxes.
 - No copy-friendly / audit-friendly variants.
 - Activity is summarized, but not semantically grouped enough yet.
-- Tool-specific user intent is underused; `pam_call_agent` and `pam_record_insight` should not look like the same class of event.
+- Tool-specific user intent is underused; `pam_call_agent` and `feedback_record` should not look like the same class of event.
 - Follow-up commands are text only, not actionable.
 - Timing, cost, session, manifest, and continuation semantics could be surfaced more clearly.
 
@@ -66,7 +66,7 @@ Examples:
 
 - `pam_call_agent`: invocation/session/result profile
 - `pam_spawn_agent`: background handle profile
-- `pam_record_insight`: durable note/decision profile
+- `feedback_record`: durable note/decision profile
 - `pam_list_agents`: table profile
 - `pam_run_parallel`: fanout profile
 
@@ -372,7 +372,7 @@ Examples:
 ```text
 [agent] PAM Call scout
 [bg] PAM Spawn worker
-[gov] PAM Record Insight decision
+[gov] Feedback Record decision
 [registry] PAM List Agents
 ```
 
@@ -698,7 +698,7 @@ Recommendation: status should be action-oriented.
 
 ---
 
-### `pam_record_insight`
+### `feedback_record`
 
 Collapsed:
 
@@ -884,14 +884,14 @@ Inspect with:
   pam_agent_status invocationId=inv_456
 ```
 
-## Collapsed `pam_record_insight`
+## Collapsed `feedback_record`
 
 ```text
-PAM Record Insight kind=decision topic=tool-ui
+Feedback Record kind=decision topic=tool-ui
 ✓ PAM complete · insight=dec_123
 ```
 
-## Expanded `pam_record_insight`
+## Expanded `feedback_record`
 
 ```text
 ✓ PAM complete · decision=dec_123
@@ -949,7 +949,7 @@ Inspect with:
    - `pam_call_agent`
    - `pam_spawn_agent`
    - `pam_agent_status`
-   - `pam_record_insight`
+   - `feedback_record`
    - `pam_run_parallel`
 6. Strengthen tests for bounded output and activity filtering.
 
@@ -1024,7 +1024,7 @@ This is where PAM stops using a mostly generic renderer and starts rendering too
 12. Custom profile for `pam_call_agent`.
 13. Custom profile for `pam_spawn_agent`.
 14. Custom profile for `pam_agent_status`.
-15. Custom profile for `pam_record_insight`.
+15. Custom profile for `feedback_record`.
 16. Custom profile for `pam_list_agents`.
 17. Custom profile for `pam_run_typed`.
 18. Custom profile for `pam_run_parallel`.

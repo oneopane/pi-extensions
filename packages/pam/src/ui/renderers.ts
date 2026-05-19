@@ -521,12 +521,6 @@ function compactProfileSummary(result: any, details: Record<string, any>, profil
       timing ? `duration=${timing}` : undefined,
       responseSize ? `response=${responseSize}` : undefined
     ];
-  } else if (isProfile(profile, "pam_record_insight")) {
-    parts = [
-      findScalar(details, ["kind", "action", "type"]) ? `kind=${findScalar(details, ["kind", "action", "type"])}` : undefined,
-      findScalar(details, ["id", "insightId", "decisionId", "recordId"]) ? `id=${findScalar(details, ["id", "insightId", "decisionId", "recordId"])}` : undefined,
-      findScalar(details, ["topic", "scope"]) ? `topic=${findScalar(details, ["topic", "scope"])}` : undefined
-    ];
   } else if (isProfile(profile, "pam_agents") || isProfile(profile, "pam_list_agents")) {
     const agents = findArray(details, ["agents"]);
     const active = agents?.filter((agent: any) => /running|active|enabled|sdk-bound/i.test(`${agent?.status ?? ""} ${agent?.session?.bindingStatus ?? ""}`)).length;
@@ -559,22 +553,6 @@ function appendBackgroundStatusSections(lines: string[], result: any, details: R
   appendSection(lines, "Timing:", expandedTimingLines(details));
   if (finalResponse) lines.push("Final response:", ...previewLines(finalResponse));
   appendSection(lines, "Controls:", expandedInspectLines(details, profile));
-}
-
-function appendInsightSections(lines: string[], result: any, details: Record<string, any>): void {
-  const id = findScalar(details, ["id", "insightId", "decisionId", "recordId", "artifactId"]);
-  const kind = findScalar(details, ["kind", "action", "type"]);
-  const topic = findScalar(details, ["topic", "scope"]);
-  const severity = findScalar(details, ["severity", "level"]);
-  const text = findScalar(details, ["text", "decision", "note", "notes", "summary", "reason"]) ?? firstContentText(result);
-  appendSection(lines, "Recorded insight:", [
-    kind ? `kind: ${kind}` : undefined,
-    id ? `id: ${id}` : undefined,
-    topic ? `topic: ${topic}` : undefined,
-    severity ? `severity: ${severity}` : undefined
-  ].filter((line): line is string => Boolean(line)));
-  if (text) lines.push("Text:", ...previewLines(text, 8, 1200));
-  appendSection(lines, "Stored for:", ["PAM self-improvement", "protocol/audit review"]);
 }
 
 function appendAgentListSections(lines: string[], details: Record<string, any>, profile: PamToolProfile): void {
@@ -778,7 +756,6 @@ function copyFriendlyLines(result: any, details: Record<string, any>, profile: P
 function appendExpandedResultSections(lines: string[], result: any, details: Record<string, any>, context: any, profile: PamToolProfile): void {
   if (isProfile(profile, "pam_spawn_agent")) return appendBackgroundSpawnSections(lines, details, context, profile);
   if (isProfile(profile, "pam_agent_status")) return appendBackgroundStatusSections(lines, result, details, context, profile);
-  if (isProfile(profile, "pam_record_insight")) return appendInsightSections(lines, result, details);
   if (isProfile(profile, "pam_status")) return appendPamStatusSections(lines, details);
   if (isProfile(profile, "pam_agents") || isProfile(profile, "pam_list_agents")) return appendAgentListSections(lines, details, profile);
   if (isProfile(profile, "pam_run_typed")) return appendTypedRunSections(lines, result, details);

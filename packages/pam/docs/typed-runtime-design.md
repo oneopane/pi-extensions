@@ -1290,7 +1290,7 @@ pam_run_show
 pam_artifact
 pam_session_search
 pam_session_excerpt
-pam_record_insight
+feedback_record
 ```
 
 ### 19.2 New or revised tools

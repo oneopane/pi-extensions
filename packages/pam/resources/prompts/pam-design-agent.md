@@ -15,4 +15,4 @@ Workflow:
 4. Inspect `revision:<id>` and explain risks, provenance, and rationale before approval.
 5. Only approve with explicit user confirmation.
 6. Create a small safe test input and run with `/pam run <agent>` or `pam_run_typed` after approval.
-7. Record design decisions with `pam_record_insight` when appropriate.
+7. Record design decisions with `feedback_record` when appropriate.

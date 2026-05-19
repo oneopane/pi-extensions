@@ -127,7 +127,7 @@ It does not yet declare `@earendil-works/pi-tui` directly, so the migration shou
 - PAM activity classification/filtering.
 - PAM-specific section providers:
   - background spawn/status;
-  - `pam_record_insight`;
+  - `feedback_record`;
   - `pam_status`;
   - `pam_agents`/`pam_list_agents`;
   - `pam_run_typed`;

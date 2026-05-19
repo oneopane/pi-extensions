@@ -164,7 +164,7 @@ No proposal action runner executes automatically on approval. No prompt, skill, 
 PAM registers a `pam` feedback domain and wraps legacy surfaces through Improvement Kit:
 
 - `/pam fb ...` and legacy `/pam improve`, `/pam annotate`, `/pam protocol`, `/pam session-find`, `/pam think`
-- `pam_record_insight`
+- `feedback_record`
 - PAM learning candidate/proposal services
 - PAM legacy import through `/fb import-pam`
 

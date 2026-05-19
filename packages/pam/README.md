@@ -202,7 +202,6 @@ Compatibility/convenience tools still available where useful:
 - `pam_status`, `pam_queue`, `pam_run_show`, `pam_dispatch_task`
 - `pam_audit`, `pam_artifact`, `pam_schema_validate`
 - `pam_session_search`, `pam_session_excerpt`
-- `pam_record_insight`
 
 `pam_validate_work` has been removed from the public core surface. Express review/validation loops as typed composite agents or userspace flow code.
 
@@ -212,7 +211,7 @@ PAM feedback surfaces are backed by the generic Improvement Kit extension/SDK:
 
 - `/pam fb note|decision|list|annotate|find-session|think|protocol|iteration|oracle|parallel ...`
 - legacy aliases `/pam improve`, `/pam annotate`, `/pam protocol`, `/pam session-find`, and `/pam think`
-- model tool `pam_record_insight`
+- model tool `feedback_record`
 - learning candidate/proposal services used by `learn ...` CLI commands
 
 New feedback annotations, notes, decisions, protocol records, learning candidates, and learning proposals live only in the Improvement Kit store (`IMPROVEMENT_KIT_STORE_DIR`, default `agent/improvement-kit`). Existing PAM commands keep their old names and response shapes where possible, but PAM MeshStore no longer stores `annotations`, `learningCandidates`, or `learningProposals` fields.

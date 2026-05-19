@@ -1487,7 +1487,7 @@ Add compact renderers to:
 ```text
 src/registerCoreTools.ts
 src/registerOpsTools.ts
-src/registerGovernanceTools.ts
+src/registerUi.ts feedback command branches
 ```
 
 Priority tools:
@@ -1585,7 +1585,7 @@ The `pam-orchestration` skill should teach the model to:
 - inspect agents, policies, and manifests before acting;
 - use manifests for debugging/replay evidence;
 - use `pam_status` / projections before dispatching;
-- use durable feedback tools such as `pam_record_insight` when available;
+- use durable feedback tools such as `feedback_record` when available;
 - avoid inventing agent IDs;
 - run `pam_reload_registry` before relying on new `.pi/pam` definitions;
 - treat draft revisions as non-executable until approved.

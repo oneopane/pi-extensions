@@ -42,7 +42,7 @@ const renderers = toolBox.createRenderers({
   - `pam_call_agent`
   - `pam_spawn_agent`
   - `pam_agent_status`
-  - `pam_record_insight`
+  - `feedback_record`
   - `pam_agents` / `pam_list_agents`
   - `pam_run_typed`
   - `pam_run_parallel`

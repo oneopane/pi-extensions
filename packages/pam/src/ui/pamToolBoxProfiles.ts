@@ -10,7 +10,7 @@ export type PamToolProfile = toolBox.ToolBoxProfile & { name?: string; label: st
 
 export function toolFamilyFor(name?: string, label?: string): PamToolFamily {
   const id = `${name ?? ""} ${label ?? ""}`.toLowerCase();
-  if (/record_insight|governance|protocol|improve/.test(id)) return "gov";
+  if (/governance|protocol|improve|feedback_record/.test(id)) return "gov";
   if (/audit|session_search|session_excerpt|schema_validate/.test(id)) return "audit";
   if (/artifact|ref_/.test(id)) return "artifact";
   if (/registry|list_agents|show_agent|list_prompts|show_prompt|list_policies|show_policy|reload_registry|create_agent|edit_agent|approve_agent/.test(id)) return "registry";

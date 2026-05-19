@@ -14,4 +14,4 @@ Workflow:
 3. Use `/pam topology <ref>`, `/pam timeline <ref>`, and `/pam lineage <ref>` when graph or provenance context is needed.
 4. If policy/tooling is relevant, use `/pam explain-policy <ref>`.
 5. If a manifest exists, inspect `/pam manifest <id>` and determine replay eligibility before recommending retry/replay.
-6. Record durable findings with `pam_record_insight` if the user wants the lesson preserved.
+6. Record durable findings with `feedback_record` if the user wants the lesson preserved.

@@ -102,7 +102,7 @@ Resolved: the SDK/installer conflict has been split. `getImprovementKit(pi)` is 
 |---|---|
 | `agent/extensions/pam/src/services/improvement.ts` | Keep only as compatibility wrapper for old `/pam improve` and `/pam protocol` shapes. Remove direct legacy JSONL behavior unless `PAM_FEEDBACK_LEGACY_MIRROR=1` remains required. Delegate all records to `kit.feedback.record/list`. |
 | `agent/extensions/pam/src/registerUi.ts` | Keep PAM namespace parsing, but delegate feedback branches to `kit.feedback`, `kit.evidence`, and compatibility services. Avoid directly creating generic records in multiple places if service wrappers can centralize it. |
-| `agent/extensions/pam/src/registerGovernanceTools.ts` | Keep `pam_record_insight` only as a compatibility wrapper around `kit.feedback.record(domain: "pam")`; do not create MeshStore annotations. If compatibility can be broken, delete this tool and use `feedback_record`. |
+| Removed PAM-specific model feedback tool | **Resolved.** Delete the PAM-specific wrapper and use the canonical Improvement Kit `feedback_record` tool with `domain=pam`. |
 | `agent/extensions/pam/src/services/artifacts.ts` | **Resolved.** `annotateService()` records Improvement Kit `domain=pam`, `kind/category=annotation` feedback and no longer writes MeshStore annotations. Artifact link/excerpt services remain PAM-owned. |
 | `agent/extensions/pam/src/cli.ts` | Keep old CLI commands as compatibility wrappers, but route `improve`, `protocol`, and `session find` through Improvement Kit-backed services. |
 | `agent/extensions/pam/src/ui/commandMetadata.ts` | Already updated conceptually; keep metadata as compatibility aliases. |
@@ -155,7 +155,7 @@ Resolved: the SDK/installer conflict has been split. `getImprovementKit(pi)` is 
 
 - `agent/extensions/pam/src/services/improvement.ts` — keep exported `improveService`, `protocolService`, `buildThinkMessage` for compatibility, but delete legacy JSONL-first behavior.
 - `agent/extensions/pam/src/services/sessions.ts` — keep `parseSessionService` if PAM needs it; keep `sessionFindService` wrapper if old CLI/UI needs it. Delete generic search implementation and legacy recording unless mirror mode remains.
-- `agent/extensions/pam/src/registerGovernanceTools.ts` — keep only `pam_record_insight` wrapper or delete the file entirely if dropping the PAM-specific tool.
+- Removed PAM-specific model feedback tool — deleted; use canonical Improvement Kit `feedback_record` with `domain=pam`.
 - `agent/extensions/pam/src/ui/schemaForm.ts` — keep as wrapper or delete after updating all callers to direct Improvement Kit imports.
 - `agent/extensions/pam/src/learning.ts` — keep only audit-to-candidate adapter and artifact-mirroring if still needed; delete lifecycle/state-machine code.
 - `agent/extensions/pam/src/services/learning.ts` — keep compatibility wrappers only.

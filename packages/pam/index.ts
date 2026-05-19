@@ -5,7 +5,6 @@ import { getPamStore } from "./src/registerSupport";
 import { evaluateToolPolicy, recordPolicyDecision } from "./src/policy";
 import { registerCoreTools } from "./src/registerCoreTools";
 import { registerOpsTools } from "./src/registerOpsTools";
-import { registerGovernanceTools } from "./src/registerGovernanceTools";
 import { registerUi } from "./src/registerUi";
 import { registerPamImprovementKitDomain } from "./src/integrations/improvementKit";
 
@@ -27,7 +26,6 @@ export default function persistentAgentMesh(pi: ExtensionAPI) {
   registerPamImprovementKitDomain(pi);
   registerCoreTools(pi);
   registerOpsTools(pi);
-  registerGovernanceTools(pi);
   registerUi(pi);
 
   pi.on("resources_discover", () => ({

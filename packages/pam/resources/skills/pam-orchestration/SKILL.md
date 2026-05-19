@@ -21,7 +21,7 @@ Use this skill when a user asks to run, debug, inspect, design, or govern PAM ag
 - Treat invocation manifests as execution witnesses: inspect them with `/pam manifest <id>` and explain policy with `/pam policy explain manifest:<id>` (legacy alias: `/pam explain-policy <ref>`).
 - Respect policy and tool restrictions. If a run is blocked or output-invalid, inspect the relevant run/invocation before retrying.
 - Draft revisions require approval before normal execution. Use `/pam inspect revision:<id>` or `pam_approve_agent_revision` only after reviewing provenance and rationale.
-- Record durable feedback with `pam_record_insight` when users provide process notes, decisions, lessons, or protocol issues.
+- Record durable feedback with `feedback_record` when users provide process notes, decisions, lessons, or protocol issues.
 
 ## Common workflows
 
@@ -49,7 +49,7 @@ Use this skill when a user asks to run, debug, inspect, design, or govern PAM ag
 2. Review existing agents with `pam_list_agents` and `pam_show_agent`.
 3. Create or edit drafts with `pam_create_agent` / `pam_edit_agent`.
 4. Inspect `revision:<id>` and approve only after user confirmation.
-5. Capture rationale and durable decisions with `pam_record_insight`.
+5. Capture rationale and durable decisions with `feedback_record`.
 
 ### Design, run, or inspect a durable program
 
@@ -59,7 +59,7 @@ Use this skill when a user asks to run, debug, inspect, design, or govern PAM ag
 4. Run programs with `/pam run program <id>` or `/pam run program --path .pi/pam/programs/name.flow.json|name.ts`; TypeScript execution must show trusted-local confirmation.
 5. Inspect execution with `/pam inspect programRun:<id>`, `/pam topology programRun:<id>`, `/pam timeline programRun:<id>`, and `/pam monitor programRun:<id>`.
 6. Resume stored child conversations with `/pam resume invocation:<id>|agentSessionBinding:<id>|programRun:<id> <message>` only when a normal Pi session binding is available and safe. Active steering remains deferred.
-7. Record requested UX/runtime gaps with `pam_record_insight`, especially hardened live monitor streaming and pause/steer/jump-in continuation.
+7. Record requested UX/runtime gaps with `feedback_record`, especially hardened live monitor streaming and pause/steer/jump-in continuation.
 
 ## Useful commands
 

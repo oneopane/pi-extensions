@@ -490,7 +490,6 @@ Modify:
 ```text
 src/registerCoreTools.ts
 src/registerOpsTools.ts
-src/registerGovernanceTools.ts
 src/registerUi.ts
 ```
 

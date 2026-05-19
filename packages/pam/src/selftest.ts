@@ -10,7 +10,6 @@ import { generateRunAudit, generateSessionAudit } from "./audit";
 import { recordSemanticPiEvents } from "./piJsonEvents";
 import { parsePiSession } from "./sessionParser";
 import { executeReadOnlyInquiry } from "./inquiry";
-import { discoverAgentDefinitions } from "./agentDefinitions";
 import { createLearningProposal, enqueueLearningsFromAudits, transitionLearningProposal } from "./learning";
 import { buildLiveRunProjection, writeOperationalReport } from "./reports";
 import persistentAgentMesh from "../index";

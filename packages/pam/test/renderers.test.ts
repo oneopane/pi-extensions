@@ -141,20 +141,6 @@ describe("PAM renderers", () => {
     expect(statusExpanded).toContain("Controls:");
   });
 
-  test("pam_record_insight profile explains durable memory impact", () => {
-    const renderers = pamToolRenderers({ name: "pam_record_insight", label: "PAM Record Insight" });
-    const result = { details: { id: "dec-1", kind: "decision", topic: "tool-ui", severity: "info", text: "Use curated summaries instead of raw JSON dumps." } };
-    const collapsed = renderers.renderResult(result, { expanded: false }, theme).render(160).join("\n");
-    expect(collapsed).toContain("[gov]");
-    expect(collapsed).toContain("kind=decision");
-    expect(collapsed).toContain("id=dec-1");
-    const expanded = renderers.renderResult(result, { expanded: true }, theme).render(160).join("\n");
-    expect(expanded).toContain("Recorded insight:");
-    expect(expanded).toContain("kind: decision");
-    expect(expanded).toContain("Text:");
-    expect(expanded).toContain("Stored for:");
-    expect(expanded).toContain("PAM self-improvement");
-  });
 
   test("agent listing profiles render bounded tables and summaries", () => {
     const sessions = pamToolRenderers({ name: "pam_agents", label: "PAM Agent Sessions" });
@@ -350,7 +336,7 @@ describe("PAM renderers", () => {
   test("tool renderer profiles add family badges from tool names", () => {
     expect(pamToolRenderers({ name: "pam_call_agent", label: "PAM Call Agent" }).renderCall({ agent: "scout" }, theme).render(120).join("\n")).toContain("[agent] PAM Call Agent");
     expect(pamToolRenderers({ name: "pam_spawn_agent", label: "PAM Spawn Agent" }).renderCall({ agent: "worker" }, theme).render(120).join("\n")).toContain("[bg] PAM Spawn Agent");
-    expect(pamToolRenderers({ name: "pam_record_insight", label: "PAM Record Insight" }).renderCall({ kind: "decision" }, theme).render(120).join("\n")).toContain("[gov] PAM Record Insight");
+    expect(pamToolRenderers({ name: "feedback_record", label: "Feedback Record" }).renderCall({ kind: "decision" }, theme).render(120).join("\n")).toContain("[gov] Feedback Record");
     expect(pamToolRenderers({ name: "pam_audit", label: "PAM Audit" }).renderCall({ action: "tail" }, theme).render(120).join("\n")).toContain("[audit] PAM Audit");
     expect(pamToolRenderers({ name: "pam_list_agents", label: "PAM List Agent Definitions" }).renderCall({}, theme).render(120).join("\n")).toContain("[registry] PAM List Agent Definitions");
   });

@@ -33,7 +33,7 @@ Inspected implementation and tests, especially:
 - `src/registerSupport.ts`
 - `src/registerCoreTools.ts`
 - `src/registerOpsTools.ts`
-- `src/registerGovernanceTools.ts`
+- `src/registerUi.ts` feedback command branches
 - `src/registerUi.ts`
 - `src/flow.ts`
 - `src/kernel/flow-ir/nodes.ts`

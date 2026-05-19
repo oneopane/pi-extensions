@@ -34,7 +34,6 @@ Add these new files:
 - agent/extensions/pam/src/core/types/governance.ts
 - agent/extensions/pam/src/registerCoreTools.ts
 - agent/extensions/pam/src/registerOpsTools.ts
-- agent/extensions/pam/src/registerGovernanceTools.ts
 - agent/extensions/pam/src/registerUi.ts
 These new files are not optional in this plan; they are the concrete module boundaries the rest of the refactor is anchored on.
 Existing Files To Touch
@@ -251,9 +250,8 @@ Do exactly this:
 2. Extract tool/UI/event registration into:
    - src/registerCoreTools.ts
    - src/registerOpsTools.ts
-   - src/registerGovernanceTools.ts
    - src/registerUi.ts
-3. In index.ts, call those four registration helpers in order.
+3. In index.ts, call those registration helpers in order.
 4. Keep global tool_call policy hook registration here, but delegate evaluation/recording logic to runtimeGate.
 5. Do not change tool names in this phase.
 6. Do not remove any existing tool from the public surface in this phase.
@@ -530,14 +528,12 @@ Do exactly this:
    - audit
    - schema
    - session search/excerpt
-64. agent/extensions/pam/src/registerGovernanceTools.ts
-Action: new file.
+64. PAM-specific feedback wrapper tool
+Action: removed.
 Do exactly this:
-1. Move governance tool registration out of index.ts:
-   - annotations
-   - inquiries if exposed
-   - improve/protocol/think
-   - learning-related helpers
+1. Do not add a duplicate PAM-specific model-facing feedback tool.
+2. Use the generic Improvement Kit `feedback_record` tool with `domain=pam` for model-facing feedback capture.
+3. Keep user-facing feedback commands under registerUi where PAM namespace behavior is needed.
 65. agent/extensions/pam/src/registerUi.ts
 Action: new file.
 Do exactly this:

@@ -23,7 +23,7 @@ Key recommendations:
   - `/pam protocol`
   - `/pam session-find`
   - `/pam think`
-  - `pam_record_insight`
+  - `feedback_record`
 - Keep Ralph/RLM in PAM or a future orchestration extension. `improvement-kit` should expose hooks/action-runner interfaces only.
 
 The final shape should let another extension author do this:
@@ -146,8 +146,8 @@ PAM edits later:
 extensions/pam/src/integrations/improvementKit.ts
 extensions/pam/src/services/improvement.ts
 extensions/pam/src/services/sessions.ts
-extensions/pam/src/registerGovernanceTools.ts
 extensions/pam/src/registerUi.ts
+PAM feedback guidance/resources
 extensions/pam/src/ui/schemaForm.ts
 extensions/pam/src/learning.ts
 extensions/pam/src/services/learning.ts
@@ -199,7 +199,7 @@ Changes:
 - registers `pam` feedback domain with `improvement-kit`
 - forwards `/pam fb ...` to `improvement-kit`
 - keeps old commands as compatibility wrappers
-- keeps `pam_record_insight` as compatibility wrapper around `feedback_record`
+- uses canonical `feedback_record` directly for model-facing feedback capture
 
 ### Other Pi extensions
 
@@ -239,7 +239,7 @@ deriveCandidates()
 | `extensions/pam/src/ui/schemaForm.ts` | **Copy with minor modifications** | Generic already. Rename/expand return types, move to `improvement-kit/src/forms/schemaForm.ts`. |
 | `extensions/pam/src/services/improvement.ts` | **Heavily refactor/generalize** | Current note/decision/protocol service is useful but PAM-shaped and JSONL-path-specific. Convert to domain-scoped `FeedbackService`. |
 | `extensions/pam/src/services/sessions.ts` | **Copy with minor modifications + split** | `appendJsonlFile`, `tailJsonlFile`, `nowIso` move to storage utils; session search service moves to evidence module. |
-| `extensions/pam/src/registerGovernanceTools.ts` | **Replace with compatibility wrapper** | Generic tool should be `feedback_record`; PAM keeps `pam_record_insight` wrapper. Existing `annotation` behavior is misleading. |
+| Removed PAM-specific model feedback tool | **Delete wrapper** | Generic tool is `feedback_record`; PAM should not maintain a duplicate model-facing feedback surface. |
 | `extensions/pam/src/learning.ts` | **Heavily refactor/generalize** | Candidate/proposal lifecycle is valuable but audit/PAM artifact assumptions need generic domain/evidence model. |
 | `extensions/pam/src/services/learning.ts` | **Heavily refactor/generalize** | Thin wrappers can become `improvement-kit/src/improvements/service.ts`. |
 | `extensions/pam/src/core/storage/governanceRepo.ts` | **Partially copy concepts, not implementation** | Annotation/candidate/proposal semantics useful, but repo tied to PAM `MeshStore`. |
@@ -569,7 +569,7 @@ PAM keeps:
 /pam protocol
 /pam session-find
 /pam think
-pam_record_insight
+feedback_record
 ```
 
 All delegate to `improvement-kit` with `domain: "pam"`.
@@ -1589,21 +1589,21 @@ extensions/pam/src/services/sessions.ts
 
 ---
 
-### 24. Replace PAM governance tool with wrapper
+### 24. Delete duplicate PAM model feedback wrapper
 
-**Goal:** Preserve `pam_record_insight`.
+**Goal:** Use the canonical `feedback_record` tool directly.
 
 **Files edited:**
 
 ```text
-extensions/pam/src/registerGovernanceTools.ts
+PAM extension entrypoint and feedback guidance
 ```
 
 **Instructions:**
 
-- Keep tool name `pam_record_insight`.
-- Call generic kit `feedback.record` with `domain: "pam"`.
-- Fix prior annotation behavior: either map `kind: "annotation"` to category `annotation`, or document as feedback annotation. Do not claim it creates PAM `AnnotationRecord` unless it does.
+- Do not register a duplicate PAM-specific model-facing feedback tool.
+- When model-facing PAM feedback capture is needed, call generic `feedback_record` with `domain: "pam"`.
+- Keep `/pam fb ...` user commands as PAM namespace conveniences backed by Improvement Kit.
 
 **Acceptance criteria:**
 
@@ -1798,7 +1798,7 @@ PAM_FEEDBACK_LEGACY_MIRROR=1
 - Generic `feedback_record` tool works.
 - Schema forms are usable independently of feedback.
 - PAM `/pam fb ...` and legacy feedback commands still work.
-- `pam_record_insight` still works as compatibility wrapper.
+- PAM no longer registers a duplicate model-facing feedback wrapper.
 - Existing PAM feedback/learning records can be imported.
 - Improvement proposals require explicit approval before any accepted action/verification.
 - PAM-specific runtime/orchestration remains in PAM.
