@@ -42,10 +42,14 @@ Completed:
   - command metadata parity for current domain preset commands,
   - tests proving the loader finds the pack and hardcoded commands still win during parallel migration.
 
+In progress / partially complete:
+
+- Phase 10 command handoff: hardcoded preset command handlers now prefer installed recipe definitions for matching domain commands and fall back to legacy templates when recipes are absent.
+
 Not started yet:
 
-- Recipe-backed execution for current preset commands that currently collide with hardcoded commands.
-- Legacy command map/template removal.
+- Final legacy command map/template removal.
+- Missing-recipe UX for the no-external-recipes case after hardcoded domain commands are removed.
 - PAM adapter work.
 
 ## Compatibility baseline
@@ -146,14 +150,16 @@ Stage 1: implemented.
 - register only non-conflicting generated commands;
 - warn on collisions.
 
-Stage 2:
+Stage 2: implemented for command execution handoff.
 
-- if a recipe provides a current command, use recipe-backed execution;
-- fallback to legacy template-backed execution if recipe is missing.
+- if a recipe provides a current command, use recipe-backed execution; ✅
+- fallback to legacy template-backed execution if recipe is missing. ✅
+
+Implementation note: the command registration itself is still hardcoded for current preset names, but those handlers now prefer installed recipe definitions discovered at extension startup. This lets installed recipes prove execution parity before deleting legacy templates/command maps.
 
 Stage 3:
 
-- after parity, remove hardcoded domain command map;
+- after parity and missing-recipe UX are settled, remove hardcoded domain command map;
 - register only core commands plus generated recipe commands.
 
 ## External current-preset recipe pack
@@ -185,8 +191,8 @@ Only remove built-in templates after:
 - external recipe pack exists; ✅
 - installation/migration path is documented; ✅
 - current command metadata parity is verified; ✅
-- current command execution has recipe-backed parity; not yet complete because hardcoded commands still win during parallel migration;
-- missing recipe behavior is clear and user-friendly.
+- current command execution has recipe-backed parity when matching recipes are installed; ✅
+- missing recipe behavior is clear and user-friendly after hardcoded domain commands are removed; not yet complete.
 
 ## Output parser/apply cleanup
 

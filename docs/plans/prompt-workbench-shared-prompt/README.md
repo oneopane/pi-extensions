@@ -14,8 +14,9 @@ Status: active implementation plan and progress tracker, reorganized from `docs/
 - 2026-05-18: Phase 7 external recipe loading completed with Prompt Workbench recipe path resolution, JSON/YAML file parsing, shared validation integration, source metadata, precedence overrides, diagnostics, and tests.
 - 2026-05-18: Phase 8 generated recipe commands completed with deterministic command-map construction, reserved/occupied/duplicate command diagnostics, prompt-namespace enforcement, extension startup registration, recipe-backed execution path, and tests.
 - 2026-05-18: Phase 9 current preset recipe pack added under `packages/prompt-workbench/recipe-packs/current-presets/` with YAML recipes for every built-in template, install/test instructions, command metadata parity, and loader/command-map tests.
+- 2026-05-18: Phase 10 command handoff started: installed recipes now supply preset command metadata/execution for existing domain command names while legacy template fallback remains when recipes are absent.
 
-Current next step: Phase 10, switch preset command execution to recipe-backed behavior after installed-recipe parity is proven, then remove legacy hardcoded command/template architecture when safe.
+Current next step: complete Phase 10 legacy removal when safe: stop registering hardcoded domain commands without recipes, remove built-in runtime templates after missing-recipe UX is settled, and keep only core commands plus generated recipe commands.
 
 ## Core invariant
 

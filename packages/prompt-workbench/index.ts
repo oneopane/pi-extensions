@@ -5,7 +5,7 @@ import { defaultContextSources, renderContextXml } from "./context";
 import { buildImprovementPrompt, buildRecipeImprovementPrompt } from "./prompt-builder";
 import { loadPromptTemplates, requireTemplate } from "./template-loader";
 import { loadPromptRecipes, type LoadedPromptRecipe } from "./recipe-loader";
-import { registerRecipeCommands } from "./recipe-commands";
+import { buildRecipeCommandMap, registerRecipeCommands, type RecipeCommandEntry } from "./recipe-commands";
 import { parseImproveOutput } from "./parser";
 import { createWorkbenchState, createRecipeWorkbenchState, getLatestWorkbenchState, addCorrectionNote, updateDraft } from "./state";
 import { generateImprovedPrompt } from "./model";
@@ -58,15 +58,22 @@ async function generateAndPreview(pi: ExtensionAPI, ctx: ExtensionCommandContext
   if (ctx.hasUI) ctx.ui.notify("Stopped after too many regeneration attempts.", "warning");
 }
 
-async function runPresetCommand(pi: ExtensionAPI, commandName: string, args: string, ctx: ExtensionCommandContext): Promise<void> {
+async function runPresetCommand(pi: ExtensionAPI, commandName: string, args: string, ctx: ExtensionCommandContext, presetRecipe?: LoadedPromptRecipe): Promise<void> {
   await ctx.waitForIdle();
-  const templates = await loadPromptTemplates(ctx.cwd);
-  const template = requireTemplate(templates, getTemplateIdForCommand(commandName) ?? "coding-agent-request");
   const capture = await resolveCapture(args, ctx);
   if (!capture) {
     if (ctx.hasUI) ctx.ui.notify(`Usage: /${commandName} <rough notes> or put rough notes in the editor first.`, "warning");
     return;
   }
+
+  const templates = await loadPromptTemplates(ctx.cwd);
+  if (presetRecipe && commandName !== "prompt:improve") {
+    const state = createRecipeWorkbenchState({ capture, recipe: presetRecipe.recipe });
+    await generateAndPreview(pi, ctx, state, templates);
+    return;
+  }
+
+  const template = requireTemplate(templates, getTemplateIdForCommand(commandName) ?? "coding-agent-request");
   const state = createWorkbenchState({ capture, template });
   if (commandName === "prompt:improve") {
     const action = await configureWorkbench(ctx, state, templates, {
@@ -132,13 +139,22 @@ async function runRecipeCommand(pi: ExtensionAPI, commandName: string, loadedRec
   await generateAndPreview(pi, ctx, state, templates);
 }
 
+function presetDescription(commandName: string, recipeEntry?: RecipeCommandEntry): string {
+  if (commandName === "prompt:improve") return "Improve rough notes into a strong prompt";
+  return recipeEntry?.description ?? `Improve rough notes using the ${getTemplateIdForCommand(commandName)} template`;
+}
+
 export default async function promptWorkbenchExtension(pi: ExtensionAPI) {
+  const recipes = await loadPromptRecipes(process.cwd());
+  const recipeEntriesByCommand = new Map(buildRecipeCommandMap(recipes).entries.map(entry => [entry.commandName, entry]));
+
   for (const commandName of PROMPT_PRESET_COMMANDS) {
+    const presetRecipeEntry = recipeEntriesByCommand.get(commandName);
     pi.registerCommand(commandName, {
-      description: commandName === "prompt:improve" ? "Improve rough notes into a strong prompt" : `Improve rough notes using the ${getTemplateIdForCommand(commandName)} template`,
+      description: presetDescription(commandName, presetRecipeEntry),
       handler: async (args, ctx) => {
         try {
-          await runPresetCommand(pi, commandName, args, ctx);
+          await runPresetCommand(pi, commandName, args, ctx, presetRecipeEntry?.loaded);
         } catch (err) {
           notifyError(ctx, err, `/${commandName} failed`);
         }
@@ -168,7 +184,6 @@ export default async function promptWorkbenchExtension(pi: ExtensionAPI) {
     },
   });
 
-  const recipes = await loadPromptRecipes(process.cwd());
   registerRecipeCommands(
     pi,
     recipes,

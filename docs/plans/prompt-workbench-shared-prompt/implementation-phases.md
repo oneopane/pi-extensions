@@ -365,21 +365,31 @@ Acceptance criteria:
 
 ## Phase 10 — Remove legacy architecture after parity
 
+Status: command-execution handoff started as of 2026-05-18; final legacy removal is still deferred.
+
 Goal: make recipes primary and remove hardcoded domain behavior.
 
 Items:
 
-1. Stop using `command-map.ts` for domain commands.
-2. Register only core commands plus generated recipe commands.
-3. Remove built-in domain templates after external pack parity.
-4. Remove template compatibility adapter only when no longer needed.
-5. Update docs.
+0. Prefer installed recipe definitions for current preset command handlers while keeping legacy template fallback. ✅
+1. Stop using `command-map.ts` for domain commands. Not yet complete.
+2. Register only core commands plus generated recipe commands. Not yet complete.
+3. Remove built-in domain templates after external pack parity and missing-recipe UX are settled. Not yet complete.
+4. Remove template compatibility adapter only when no longer needed. Not yet complete.
+5. Update docs. In progress.
+
+Implemented artifacts for the handoff step:
+
+- `packages/prompt-workbench/index.ts`
+- `packages/prompt-workbench/test/extension-registration.test.ts`
 
 Acceptance criteria:
 
-- With external recipe pack installed, current command set appears.
-- Without external recipe pack, only core commands appear.
-- Runtime source no longer hardcodes domain command IDs.
+- With external recipe pack installed, current command set appears. ✅
+- With external recipe pack installed, existing preset handlers use matching recipe definitions internally. ✅
+- Without external recipe pack, legacy fallback still preserves current preset behavior during migration. ✅
+- Without external recipe pack, only core commands appear. Not yet complete; this belongs to final legacy removal.
+- Runtime source no longer hardcodes domain command IDs. Not yet complete; this belongs to final legacy removal.
 
 ## Phase 11 — PAM adapter, later and conservative
 

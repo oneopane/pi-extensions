@@ -123,14 +123,15 @@ Validate:
 - current preset recipe pack loads from `packages/prompt-workbench/recipe-packs/current-presets/` through explicit `recipePaths`;
 - current preset recipe pack IDs cover every current built-in template;
 - current preset recipe pack command metadata covers current domain preset commands while leaving `/prompt:improve` core/hardcoded;
-- hardcoded preset commands still win over current-preset recipe commands during parallel migration;
+- hardcoded preset command registrations still win over current-preset generated command registrations during parallel migration;
+- installed recipes supply preset command descriptions and recipe-backed execution state through the hardcoded handler handoff;
 - `/prompt:workbench` works with no recipes installed;
 - `/prompt:improve` works with no external recipes installed;
 - default accept inserts only `parsedOutput.improvedPrompt` after apply cleanup.
 
 ## Latest Prompt Workbench validation commands
 
-Recent Prompt Workbench validation run after Phase 9 current preset recipe pack migration:
+Recent Prompt Workbench validation run after Phase 10 preset command handoff:
 
 ```bash
 bun run typecheck:prompt-workbench
@@ -212,7 +213,8 @@ With external recipes installed from `packages/prompt-workbench/recipe-packs/cur
 Expected during the current parallel migration:
 
 - loader finds the recipe pack and command metadata has parity;
-- hardcoded preset commands still own these names and generated colliding commands are skipped with diagnostics;
+- hardcoded preset command registrations still own these names and generated colliding commands are skipped with diagnostics;
+- those hardcoded handlers prefer installed recipe definitions internally for matching domain commands;
 - non-conflicting recipe commands still register;
 - generated commands do not execute downstream tasks;
 - accept inserts improved prompt only;

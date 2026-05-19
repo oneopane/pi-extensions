@@ -34,7 +34,7 @@ describe("prompt workbench extension registration", () => {
     expect(Object.keys(commands).filter(name => name.startsWith("clarify:"))).toEqual([]);
   });
 
-  test("registers non-conflicting external recipe commands in parallel with hardcoded presets", async () => {
+  test("uses installed recipe metadata for preset commands while registering non-conflicting recipe commands", async () => {
     const root = await tempRoot();
     const recipeDir = join(root, "recipes");
     await mkdir(recipeDir, { recursive: true });
@@ -53,7 +53,7 @@ describe("prompt workbench extension registration", () => {
       id: "colliding",
       label: "Colliding",
       description: "Should not replace hardcoded PRD command",
-      command: { enabled: true, name: "prompt:prd" },
+      command: { enabled: true, name: "prompt:prd", description: "Prepare PRD via installed recipe" },
       improvementGuidance: "Improve colliding notes.",
     }, null, 2)}\n`);
 
@@ -63,6 +63,7 @@ describe("prompt workbench extension registration", () => {
     });
 
     expect(commands["prompt:phase-eight"]?.description).toBe("Prepare a phase-eight prompt");
-    expect(commands["prompt:prd"]?.description).toContain("Improve rough notes using");
+    expect(commands["prompt:prd"]?.description).toBe("Prepare PRD via installed recipe");
+    expect(commands["prompt:improve"]?.description).toBe("Improve rough notes into a strong prompt");
   });
 });
