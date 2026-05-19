@@ -79,6 +79,26 @@ export type ParsedImproveOutput = {
   sections: MarkdownSection[];
 };
 
+export type StructuredImproveOutput = {
+  improvedPrompt: string;
+  workbenchNotes?: string;
+  assumptions?: string;
+  questions?: string;
+  changeLog?: string;
+};
+
+export type ImproveOutputDiagnostic = {
+  severity: "warning" | "error";
+  code: string;
+  message: string;
+  tag?: string;
+  path?: string;
+};
+
+export type ImproveOutputParseResult =
+  | { ok: true; output: ParsedImproveOutput; diagnostics: ImproveOutputDiagnostic[] }
+  | { ok: false; raw: string; diagnostics: ImproveOutputDiagnostic[] };
+
 export type MarkdownSection = {
   index: number;
   heading: string;
@@ -117,4 +137,7 @@ export type GenerationResult = {
   text: string;
   debug: CompletionDebug;
   status: "done" | "error" | "aborted";
+  outputMode?: "structured-tool" | "text";
+  structuredOutput?: StructuredImproveOutput;
+  structuredOutputDiagnostics?: ImproveOutputDiagnostic[];
 };

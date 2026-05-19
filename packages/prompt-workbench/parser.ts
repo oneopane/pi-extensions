@@ -1,13 +1,67 @@
-import type { MarkdownSection, ParsedImproveOutput } from "./types";
+import type { ImproveOutputDiagnostic, ImproveOutputParseResult, MarkdownSection, ParsedImproveOutput, StructuredImproveOutput } from "./types";
 
 function unescapeXml(value: string): string {
   return value.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+type TagExtraction = {
+  value?: string;
+  diagnostics: ImproveOutputDiagnostic[];
+  matchCount: number;
+  openCount: number;
+  closeCount: number;
+};
+
+function diagnostic(severity: "warning" | "error", code: string, message: string, extras: Partial<ImproveOutputDiagnostic> = {}): ImproveOutputDiagnostic {
+  return { severity, code, message, ...extras };
+}
+
+function extractTagInfo(raw: string, tag: string, required = false): TagExtraction {
+  const escaped = escapeRegExp(tag);
+  const pairRe = new RegExp(`<${escaped}\\b[^>]*>([\\s\\S]*?)<\\/${escaped}>`, "gi");
+  const openRe = new RegExp(`<${escaped}\\b[^>]*>`, "gi");
+  const closeRe = new RegExp(`<\\/${escaped}>`, "gi");
+  const matches = [...raw.matchAll(pairRe)];
+  const openCount = [...raw.matchAll(openRe)].length;
+  const closeCount = [...raw.matchAll(closeRe)].length;
+  const diagnostics: ImproveOutputDiagnostic[] = [];
+
+  if (matches.length > 1) {
+    diagnostics.push(diagnostic("warning", "duplicate-tag", `Model output contained ${matches.length} <${tag}> blocks; using the first one`, { tag }));
+  }
+
+  if ((openCount > 0 || closeCount > 0) && (openCount !== closeCount || matches.length !== Math.min(openCount, closeCount))) {
+    diagnostics.push(diagnostic(
+      required ? "error" : "warning",
+      "malformed-tag",
+      `Model output has malformed or nested <${tag}> tags (open=${openCount}, close=${closeCount}, parsed=${matches.length})`,
+      { tag },
+    ));
+  }
+
+  const first = matches[0]?.[1]?.trim();
+  if (!first) {
+    if (required) {
+      diagnostics.push(diagnostic("error", "missing-improved-prompt", `Model output did not include a non-empty <${tag}>...</${tag}> block`, { tag }));
+    }
+    return { diagnostics, matchCount: matches.length, openCount, closeCount };
+  }
+
+  return {
+    value: unescapeXml(first),
+    diagnostics,
+    matchCount: matches.length,
+    openCount,
+    closeCount,
+  };
+}
+
 function extractTag(raw: string, tag: string): string | undefined {
-  const re = new RegExp(`<${tag}[^>]*>([\\s\\S]*?)<\\/${tag}>`, "i");
-  const match = raw.match(re);
-  return match?.[1]?.trim() ? unescapeXml(match[1]!.trim()) : undefined;
+  return extractTagInfo(raw, tag).value;
 }
 
 export function parseMarkdownSections(markdown: string): MarkdownSection[] {
@@ -67,17 +121,58 @@ export function composeParsedOutputText(parsed: Pick<ParsedImproveOutput, "impro
   return composePromptPreviewText(parsed);
 }
 
-export function parseImproveOutput(raw: string): ParsedImproveOutput {
-  const improvedPrompt = extractTag(raw, "improved_prompt") ?? raw.trim();
-  const parsed = {
-    improvedPrompt,
-    workbenchNotes: extractTag(raw, "workbench_notes"),
-    assumptions: extractTag(raw, "assumptions"),
-    questions: extractTag(raw, "questions"),
-    changeLog: extractTag(raw, "change_log"),
+export function parsedImproveOutputFromStructuredOutput(output: StructuredImproveOutput, raw = ""): ParsedImproveOutput {
+  const parsed: ParsedImproveOutput = {
+    improvedPrompt: output.improvedPrompt.trim(),
+    ...(output.workbenchNotes?.trim() ? { workbenchNotes: output.workbenchNotes.trim() } : {}),
+    ...(output.assumptions?.trim() ? { assumptions: output.assumptions.trim() } : {}),
+    ...(output.questions?.trim() ? { questions: output.questions.trim() } : {}),
+    ...(output.changeLog?.trim() ? { changeLog: output.changeLog.trim() } : {}),
     raw,
-    sections: [] as MarkdownSection[],
+    sections: [],
   };
   parsed.sections = parseMarkdownSections(composeParsedOutputText(parsed));
   return parsed;
+}
+
+export function parseImproveOutputStrict(raw: string): ImproveOutputParseResult {
+  const improved = extractTagInfo(raw, "improved_prompt", true);
+  const notes = extractTagInfo(raw, "workbench_notes");
+  const assumptions = extractTagInfo(raw, "assumptions");
+  const questions = extractTagInfo(raw, "questions");
+  const changeLog = extractTagInfo(raw, "change_log");
+  const diagnostics = [
+    ...improved.diagnostics,
+    ...notes.diagnostics,
+    ...assumptions.diagnostics,
+    ...questions.diagnostics,
+    ...changeLog.diagnostics,
+  ];
+
+  if (!improved.value || diagnostics.some(item => item.severity === "error" && (item.tag === "improved_prompt" || item.code === "missing-improved-prompt"))) {
+    return { ok: false, raw, diagnostics };
+  }
+
+  return {
+    ok: true,
+    output: parsedImproveOutputFromStructuredOutput({
+      improvedPrompt: improved.value,
+      ...(notes.value ? { workbenchNotes: notes.value } : {}),
+      ...(assumptions.value ? { assumptions: assumptions.value } : {}),
+      ...(questions.value ? { questions: questions.value } : {}),
+      ...(changeLog.value ? { changeLog: changeLog.value } : {}),
+    }, raw),
+    diagnostics,
+  };
+}
+
+export function parseImproveOutput(raw: string): ParsedImproveOutput {
+  const improvedPrompt = extractTag(raw, "improved_prompt") ?? raw.trim();
+  return parsedImproveOutputFromStructuredOutput({
+    improvedPrompt,
+    ...(extractTag(raw, "workbench_notes") ? { workbenchNotes: extractTag(raw, "workbench_notes") } : {}),
+    ...(extractTag(raw, "assumptions") ? { assumptions: extractTag(raw, "assumptions") } : {}),
+    ...(extractTag(raw, "questions") ? { questions: extractTag(raw, "questions") } : {}),
+    ...(extractTag(raw, "change_log") ? { changeLog: extractTag(raw, "change_log") } : {}),
+  }, raw);
 }

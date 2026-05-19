@@ -34,6 +34,7 @@
         "@earendil-works/pi-coding-agent": "0.74.1",
         "@earendil-works/pi-tui": "0.74.1",
         "@oneopane/shared": "workspace:*",
+        "typebox": "^1.1.24",
       },
     },
     "packages/shared": {

@@ -6,7 +6,7 @@ import { buildImprovementPrompt, buildRecipeImprovementPrompt } from "./prompt-b
 import { loadPromptRecipes, type LoadedPromptRecipe } from "./recipe-loader";
 import { registerRecipeCommands } from "./recipe-commands";
 import type { CaptureResult, PromptTemplate } from "./types";
-import { parseImproveOutput } from "./parser";
+import { parsedImproveOutputFromStructuredOutput, parseImproveOutputStrict } from "./parser";
 import { createRecipeWorkbenchState, getLatestWorkbenchState, addCorrectionNote, updateDraft } from "./state";
 import { generateImprovedPrompt } from "./model";
 import { configureWorkbench } from "./ui/workbench-overlay";
@@ -25,8 +25,18 @@ async function generateIntoState(ctx: ExtensionCommandContext, state: ReturnType
   try {
     const result = await generateImprovedPrompt({ ctx, prompt });
     if (result.status === "error") throw new Error(result.debug.errorMessage ?? result.text);
-    const parsed = parseImproveOutput(result.text);
-    updateDraft(state, parsed.improvedPrompt, parsed);
+    const parsedResult = result.structuredOutput
+      ? { ok: true as const, output: parsedImproveOutputFromStructuredOutput(result.structuredOutput, result.text), diagnostics: result.structuredOutputDiagnostics ?? [] }
+      : parseImproveOutputStrict(result.text);
+    if (!parsedResult.ok) {
+      const details = parsedResult.diagnostics.map(diagnostic => `${diagnostic.code}: ${diagnostic.message}`).join("\n");
+      throw new Error(details || "Model output did not match the Prompt Workbench output contract.");
+    }
+    if (ctx.hasUI) {
+      const warning = parsedResult.diagnostics.find(diagnostic => diagnostic.severity === "warning");
+      if (warning) ctx.ui.notify(`Prompt output warning: ${warning.message}`, "warning");
+    }
+    updateDraft(state, parsedResult.output.improvedPrompt, parsedResult.output);
   } finally {
     if (ctx.hasUI) ctx.ui.setStatus?.("prompt-workbench", undefined);
   }

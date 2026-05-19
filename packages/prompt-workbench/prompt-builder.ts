@@ -47,7 +47,10 @@ function renderContextRules(): string {
 function renderOutputRules(): string {
   return [
     "Output rules:",
-    "- Return XML-like tags exactly as follows.",
+    "- If a tool named prompt_workbench_output is available, call that tool exactly once as your final action.",
+    "- For prompt_workbench_output, put the final user-facing prompt in improvedPrompt and optional notes in workbenchNotes, assumptions, questions, and changeLog.",
+    "- Do not call any other tools. Do not emit a prose answer after calling prompt_workbench_output.",
+    "- If no structured-output tool is available, return XML-like tags exactly as follows.",
     "- Put the final user-facing prompt inside <improved_prompt>...</improved_prompt>.",
     "- Optionally include <workbench_notes>, <assumptions>, <questions>, and <change_log> after the improved prompt.",
     "- The improved prompt should be directly usable as a prompt to Pi.",
