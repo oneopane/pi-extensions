@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { normalizeSchema } from "../sdk/schema";
+import { isTypedSchema, z } from "../sdk/schema";
 import { executeFlowProgramIR } from "../kernel/flow-ir";
 import { executionLogForContext, type ServiceContext } from "../services/context";
 import type { LoadedProgramDefinition, RunProgramRequest, RunProgramResult } from "./types";
@@ -9,14 +9,14 @@ function programRunIdFor(programId: string): string { return `program-${programI
 function resultStatus(status: string): RunProgramResult["status"] { return ["succeeded", "failed", "blocked", "cancelled", "output_invalid", "exhausted"].includes(status) ? status as any : status === "paused" ? "cancelled" : "failed"; }
 function validateInput(program: LoadedProgramDefinition, input: unknown): unknown {
   if (!program.inputSchema) return input ?? {};
-  const validation = normalizeSchema(program.inputSchema).safeParse(input ?? {});
-  if (!validation.ok) throw new Error(`PAM program input schema invalid: ${validation.issues.map(issue => `${issue.path}: ${issue.message}`).join("; ")}`);
-  return validation.value;
+  const validation = (isTypedSchema(program.inputSchema) ? program.inputSchema : z.jsonSchema(program.inputSchema)).safeParse(input ?? {});
+  if (!validation.success) throw new Error(`PAM program input schema invalid: ${((validation as any).issues ?? []).map((issue: any) => `${issue.path}: ${issue.message}`).join("; ")}`);
+  return validation.data;
 }
 function validateOutput(program: LoadedProgramDefinition, output: unknown): void {
   if (!program.outputSchema) return;
-  const validation = normalizeSchema(program.outputSchema).safeParse(output);
-  if (!validation.ok) throw new Error(`PAM program output schema invalid: ${validation.issues.map(issue => `${issue.path}: ${issue.message}`).join("; ")}`);
+  const validation = (isTypedSchema(program.outputSchema) ? program.outputSchema : z.jsonSchema(program.outputSchema)).safeParse(output);
+  if (!validation.success) throw new Error(`PAM program output schema invalid: ${((validation as any).issues ?? []).map((issue: any) => `${issue.path}: ${issue.message}`).join("; ")}`);
 }
 
 export async function runLoadedProgram(ctx: ServiceContext, program: LoadedProgramDefinition, request: RunProgramRequest = {}): Promise<RunProgramResult> {

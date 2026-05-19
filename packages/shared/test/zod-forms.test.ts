@@ -23,20 +23,19 @@ describe("zod-backed forms", () => {
     expect(validateSchemaValue(schema, { task: "ship", count: 1 }).ok).toBe(true);
   });
 
+  test("rejects non-Zod schemas instead of using a compatibility path", async () => {
+    const jsonLikeSchema = { type: "object", properties: { count: { type: "number" } } };
+    expect(jsonSkeletonFromSchema(jsonLikeSchema)).toEqual({});
+    const invalid = validateSchemaValue(jsonLikeSchema, { count: 1 });
+    expect(invalid.ok).toBe(false);
+    expect(invalid.issues[0].code).toBe("invalid_schema");
+    await expect(collectSchemaInput({ hasUI: false }, { title: "Compat", schema: jsonLikeSchema, initial: { count: 1 } })).resolves.toEqual({ status: "invalid", issues: invalid.issues });
+  });
+
   test("collectSchemaInput returns parsed Zod output", async () => {
     const schema = z.object({ count: z.coerce.number().int() });
     const ctx = { hasUI: true, ui: { editor: async () => JSON.stringify({ count: "4" }) } };
     await expect(collectSchemaInput(ctx, { title: "Count", schema })).resolves.toEqual({ status: "submitted", value: { count: 4 } });
-  });
-
-  test("schemaKind controls Zod vs compatibility handling", async () => {
-    const zodSchema = z.object({ count: z.coerce.number() });
-    const compatResult = await collectSchemaInput({ hasUI: false }, { title: "Compat", schema: zodSchema, schemaKind: "json-schema-compat", initial: { count: "4" } });
-    expect(compatResult).toEqual({ status: "submitted", value: { count: "4" } });
-
-    const invalidZodKind = validateSchemaValue({ type: "object" }, {}, "zod");
-    expect(invalidZodKind.ok).toBe(false);
-    expect(invalidZodKind.issues[0].code).toBe("invalid_schema_kind");
   });
 
   test("collectSchemaInput supports async Zod refinements", async () => {

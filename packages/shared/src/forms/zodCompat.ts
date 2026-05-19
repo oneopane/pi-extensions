@@ -5,27 +5,25 @@ export interface ZodLikeSchema {
   safeParseAsync?(value: unknown): Promise<{ success: true; data: unknown } | { success: false; error: { issues?: unknown[] } }>;
   _def?: unknown;
   def?: unknown;
+  type?: unknown;
 }
 
 export function isZodLikeSchema(schema: unknown): schema is ZodLikeSchema {
   if (!schema || typeof schema !== "object") return false;
-  return typeof (schema as { safeParse?: unknown }).safeParse === "function" && ("_def" in schema || "def" in schema || "type" in schema);
+  return typeof (schema as { safeParse?: unknown }).safeParse === "function"
+    && ("_def" in schema || "def" in schema || "type" in schema);
 }
 
-export function shouldUseZodSchema(schema: unknown, schemaKind: "auto" | "zod" | "json-schema-compat" = "auto"): schema is ZodLikeSchema {
-  if (schemaKind === "json-schema-compat") return false;
-  if (schemaKind === "zod") return isZodLikeSchema(schema);
-  return isZodLikeSchema(schema);
+
+export function invalidZodSchemaIssue(): FormIssue[] {
+  return [{ path: "$", message: "Form schema must be a Zod schema", code: "invalid_schema", source: "form" }];
 }
 
-export function zodKindIssue(): FormIssue[] {
-  return [{ path: "$", message: "schemaKind is 'zod' but schema is not a Zod-like schema", code: "invalid_schema_kind", source: "form" }];
-}
 
 export function validateZodSchemaValue(schema: ZodLikeSchema, value: unknown): FormValidationResult {
   try {
     const result = schema.safeParse(value);
-    if (result.success) return { ok: true, issues: [] };
+    if (result.success === true) return { ok: true, issues: [] };
     return { ok: false, issues: normalizeZodIssues(result.error?.issues) };
   } catch (error) {
     return { ok: false, issues: [{ path: "$", message: asyncZodMessage(error), code: "async_schema", source: "zod" }] };
@@ -35,7 +33,8 @@ export function validateZodSchemaValue(schema: ZodLikeSchema, value: unknown): F
 export async function parseZodSchemaValueAsync(schema: ZodLikeSchema, value: unknown): Promise<{ ok: true; value: unknown } | { ok: false; issues: FormIssue[] }> {
   try {
     const result = typeof schema.safeParseAsync === "function" ? await schema.safeParseAsync(value) : schema.safeParse(value);
-    return result.success ? { ok: true, value: result.data } : { ok: false, issues: normalizeZodIssues(result.error?.issues) };
+    if (result.success === true) return { ok: true, value: result.data };
+    return { ok: false, issues: normalizeZodIssues(result.error?.issues) };
   } catch (error) {
     return { ok: false, issues: [{ path: "$", message: error instanceof Error ? error.message : String(error), code: "zod_parse_error", source: "zod" }] };
   }
@@ -46,7 +45,7 @@ function asyncZodMessage(error: unknown): string {
   return message || "Zod schema requires asynchronous validation; use async collection";
 }
 
-function normalizeZodIssues(rawIssues: unknown): FormIssue[] {
+export function normalizeZodIssues(rawIssues: unknown): FormIssue[] {
   if (!Array.isArray(rawIssues)) return [{ path: "$", message: "Invalid value", source: "zod" }];
   return rawIssues.map((issue): FormIssue => {
     const record = issue && typeof issue === "object" ? issue as Record<string, unknown> : {};
@@ -110,11 +109,13 @@ function skeletonFromDef(schema: unknown): unknown {
   if (type === "enum") return Object.values(def?.entries ?? {})[0] ?? "";
   if (type === "literal") return Array.isArray(def?.values) ? def.values[0] : def?.value;
   if (def?.innerType) return skeletonFromDef(def.innerType);
+  if (def?.out) return skeletonFromDef(def.out);
+  if (def?.in) return skeletonFromDef(def.in);
   return {};
 }
 
 export function zodSchemaUsesJsonFallback(schema: unknown): boolean {
-  if (!isZodLikeSchema(schema)) return false;
+  if (!isZodLikeSchema(schema)) return true;
   return zodDefUsesFallback(schema);
 }
 

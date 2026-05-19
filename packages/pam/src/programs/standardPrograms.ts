@@ -1,32 +1,24 @@
+import { z } from "zod";
 import { runRalphLikeLoop, runRlmWorkspace } from "../std";
+import { toJsonSchema } from "../sdk/schema";
 import type { LoadedProgramDefinition } from "./types";
 
-const ralphInputSchema = {
-  type: "object",
-  properties: {
-    task: { type: "string", description: "Task title or prompt for the loop" },
-    maxIterations: { type: "integer", default: 1, minimum: 0 },
-    reflectEvery: { type: "integer", default: 0, minimum: 0 },
-    initialState: { description: "Initial JSON state" },
-    checklist: { type: "array", items: { type: "object" } }
-  },
-  required: ["task"],
-  additionalProperties: true
-};
+const ralphInputSchema = z.object({
+  task: z.string().describe("Task title or prompt for the loop"),
+  maxIterations: z.number().int().min(0).default(1),
+  reflectEvery: z.number().int().min(0).default(0),
+  initialState: z.unknown().describe("Initial JSON state").optional(),
+  checklist: z.array(z.object({}).passthrough()).optional()
+}).passthrough();
 
-const rlmInputSchema = {
-  type: "object",
-  properties: {
-    task: { type: "string", description: "Root workspace task" },
-    maxDepth: { type: "integer", default: 1, minimum: 0 },
-    maxCalls: { type: "integer", default: 1, minimum: 0 },
-    maxFanout: { type: "integer", default: 0, minimum: 0 },
-    rootPayload: {},
-    agentId: { type: "string" }
-  },
-  required: ["task"],
-  additionalProperties: true
-};
+const rlmInputSchema = z.object({
+  task: z.string().describe("Root workspace task"),
+  maxDepth: z.number().int().min(0).default(1),
+  maxCalls: z.number().int().min(0).default(1),
+  maxFanout: z.number().int().min(0).default(0),
+  rootPayload: z.unknown().optional(),
+  agentId: z.string().optional()
+}).passthrough();
 
 function record(value: unknown): Record<string, any> { return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, any> : {}; }
 
@@ -38,8 +30,9 @@ export function standardProgramDefinitions(): LoadedProgramDefinition[] {
       kind: "standard-behavior",
       trustOrigin: "builtin",
       status: "available",
-      inputSchema: ralphInputSchema,
-      outputSchema: { type: "object" },
+      inputSchema: toJsonSchema(ralphInputSchema),
+      outputSchema: toJsonSchema(z.object({}).passthrough()),
+      inputFormSchema: ralphInputSchema,
       labels: ["std", "loop", "ralph"],
       async standardRunner(ctx) {
         const input = record(ctx.input);
@@ -62,8 +55,9 @@ export function standardProgramDefinitions(): LoadedProgramDefinition[] {
       kind: "standard-behavior",
       trustOrigin: "builtin",
       status: "available",
-      inputSchema: rlmInputSchema,
-      outputSchema: { type: "object" },
+      inputSchema: toJsonSchema(rlmInputSchema),
+      outputSchema: toJsonSchema(z.object({}).passthrough()),
+      inputFormSchema: rlmInputSchema,
       labels: ["std", "rlm", "workspace"],
       async standardRunner(ctx) {
         const input = record(ctx.input);

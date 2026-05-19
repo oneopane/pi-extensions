@@ -1,5 +1,5 @@
 import type { Json, JsonSchema, StructuredOutputCapture, StructuredOutputConfig, StructuredOutputFailureKind, StructuredOutputResult } from "./types";
-import { normalizeSchema } from "./sdk/schema";
+import { z } from "./sdk/schema";
 
 export const PAM_FINAL_OUTPUT_TOOL = "pam_final_output";
 export const STRUCTURED_OUTPUT_FAILURE_KINDS: StructuredOutputFailureKind[] = [
@@ -17,9 +17,9 @@ function issuesToStrings(issues: Array<{ path: string; message: string }>): stri
 function asJson(value: unknown): Json | undefined { return value as Json | undefined; }
 
 export function validateStructuredOutputPayload(outputSchema: JsonSchema, payload: unknown): { ok: true; output: Json } | { ok: false; validationErrors: string[] } {
-  const schema = normalizeSchema<Json>(outputSchema);
+  const schema = z.jsonSchema(outputSchema);
   const result = schema.safeParse(payload);
-  return result.ok ? { ok: true, output: result.value as Json } : { ok: false, validationErrors: issuesToStrings(result.issues) };
+  return result.success ? { ok: true, output: result.data as Json } : { ok: false, validationErrors: issuesToStrings((result as any).issues ?? []) };
 }
 
 export function normalizeStructuredOutputPayload(config: StructuredOutputConfig, payload: unknown): StructuredOutputResult {

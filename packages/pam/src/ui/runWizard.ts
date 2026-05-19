@@ -1,6 +1,8 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { pathToFileURL } from "node:url";
 import { createFlow } from "../flow";
-import { normalizeSchema } from "../sdk/schema";
+import { zodIssuesToSchemaIssues } from "../sdk/schema";
+import { validateDefaultExport } from "../sdk/define";
 import type { PamObjectProjection } from "../core/objects";
 import { collectSchemaInput, jsonSkeletonFromSchema } from "./schemaForm";
 import type { ServiceContext } from "../services/context";
@@ -43,14 +45,26 @@ async function maybeInput(ctx: unknown, title: string, placeholder: string, curr
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
+async function loadAgentInputFormSchema(agent: Awaited<ReturnType<typeof showTypedRegistryAgentService>>): Promise<unknown> {
+  if (!agent.sourcePath) throw new Error(`Typed agent ${agent.id} has no sourcePath; cannot load Zod input schema for forms`);
+  const mod = await import(`${pathToFileURL(agent.sourcePath).href}?pamFormSchema=${encodeURIComponent(agent.sourceHash)}`);
+  const definition = validateDefaultExport(mod.default);
+  if (definition.__pamDefinition !== "agent" && definition.__pamDefinition !== "compositeAgent") throw new Error(`Typed definition ${agent.id} is not an agent`);
+  return definition.input;
+}
+
 export async function openRunWizard(pi: ExtensionAPI, ctx: unknown, serviceCtx: ServiceContext, args: RunWizardArgs): Promise<PamObjectProjection | undefined> {
   const agentId = await chooseAgent(ctx, serviceCtx, args.agent);
   if (!agentId) { notify(ctx, "PAM run cancelled: no agent selected", "warning"); return undefined; }
   const agent = await showTypedRegistryAgentService(serviceCtx, agentId);
-  const input = await collectSchemaInput(ctx, { title: `Input for ${agentId}`, schema: agent.inputSchema, initial: args.input });
+  const inputSchema = await loadAgentInputFormSchema(agent);
+  const input = await collectSchemaInput(ctx, { title: `Input for ${agentId}`, schema: inputSchema, initial: args.input });
   if (input === undefined) { notify(ctx, "PAM run cancelled: no input submitted", "warning"); return undefined; }
-  const validation = normalizeSchema(agent.inputSchema).safeParse(input);
-  if (!validation.ok) throw new Error(`PAM run input schema invalid: ${validation.issues.map(issue => `${issue.path}: ${issue.message}`).join("; ")}`);
+  const validation = (inputSchema as any).safeParse(input);
+  if (!validation.success) {
+    const issues = zodIssuesToSchemaIssues(validation.error.issues);
+    throw new Error(`PAM run input schema invalid: ${issues.map(issue => `${issue.path}: ${issue.message}`).join("; ")}`);
+  }
 
   const policy = await maybeInput(ctx, "Policy override", "blank = agent default", args.policy);
   const model = await maybeInput(ctx, "Model override", "blank = agent/default model", args.model);

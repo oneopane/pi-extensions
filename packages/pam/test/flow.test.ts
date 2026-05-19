@@ -103,7 +103,7 @@ describe("flow.call execution objects", () => {
 
   test("SDK exports z and createFlow without breaking typed agent imports", () => {
     expect(typeof createFlow).toBe("function");
-    expect(z.object({ task: z.string() }).safeParse({ task: "ok" }).ok).toBe(true);
+    expect(z.object({ task: z.string() }).safeParse({ task: "ok" }).success).toBe(true);
   });
 
   test("flow.send creates a durable inbox message without creating an invocation", async () => {

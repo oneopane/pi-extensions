@@ -12,7 +12,7 @@ export const jsonEditorFormRenderer: FormRenderer = {
     const ui = contextObject(ctx).ui;
     const warning = formModeWarning(options);
     if (warning && typeof ui?.notify === "function") ui.notify(warning, "warning");
-    const fallback = options.fallbackJson ?? (options.mode === "json" || options.mode === "form" || schemaFormUsesFallback(options.schema, options.schemaKind) || form.capabilities.jsonFallback);
+    const fallback = options.fallbackJson ?? (options.mode === "json" || options.mode === "form" || schemaFormUsesFallback(options.schema) || form.capabilities.jsonFallback);
     const title = fallback ? `${options.title} (JSON)` : options.title;
     const maxAttempts = retryAttempts(options.retryOnInvalid);
     let nextText = formatJson(form.initialValue);
@@ -29,8 +29,8 @@ export const jsonEditorFormRenderer: FormRenderer = {
         nextText = String(edited);
         continue;
       }
-      const result = await parseCompiledFormValueAsync(form, options.schema, value, options.schemaKind);
-      if (result.ok) return { status: "submitted", value: result.value as T };
+      const result = await parseCompiledFormValueAsync(form, options.schema, value);
+      if (result.ok === true) return { status: "submitted", value: result.value as T };
       if (attempt + 1 >= maxAttempts) return { status: "invalid", issues: result.issues };
       notifyIssues(ui, result.issues, options);
       nextText = String(edited);

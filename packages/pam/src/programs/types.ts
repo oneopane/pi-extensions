@@ -74,6 +74,9 @@ export interface TrustedProgramDefinition<TInput = unknown, TOutput = unknown> {
 }
 
 export interface LoadedProgramDefinition extends PamProgramDefinition {
+  /** Runtime-only Zod schema used by shared forms; not persisted in public program records. */
+  inputFormSchema?: unknown;
+  outputFormSchema?: unknown;
   flow?: import("../kernel/flow-ir").FlowProgramIR;
   trustedModule?: TrustedProgramDefinition<any, any>;
   standardRunner?: (ctx: TrustedProgramRunContext<any>) => Promise<Json | unknown>;

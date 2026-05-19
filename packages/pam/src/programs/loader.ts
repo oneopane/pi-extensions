@@ -83,6 +83,8 @@ export async function loadTrustedTypescriptProgramFile(file: ProgramFile, store:
     status: "available",
     inputSchema: trustedModule.input ? toJsonSchema(trustedModule.input) : undefined,
     outputSchema: trustedModule.output ? toJsonSchema(trustedModule.output) : undefined,
+    inputFormSchema: trustedModule.input,
+    outputFormSchema: trustedModule.output,
     defaultPolicy: trustedModule.defaultPolicy,
     defaultModel: trustedModule.defaultModel,
     labels: trustedModule.labels,
@@ -104,4 +106,4 @@ export async function loadProgramFromPath(store: MeshStore, path: string): Promi
 }
 
 export function builtinProgramDefinitions(): LoadedProgramDefinition[] { return standardProgramDefinitions(); }
-export function publicProgramRecord(definition: LoadedProgramDefinition): PamProgramDefinition { const { flow: _flow, trustedModule: _trustedModule, standardRunner: _runner, ...record } = definition; return record; }
+export function publicProgramRecord(definition: LoadedProgramDefinition): PamProgramDefinition { const { inputFormSchema: _inputFormSchema, outputFormSchema: _outputFormSchema, flow: _flow, trustedModule: _trustedModule, standardRunner: _runner, ...record } = definition; return record; }

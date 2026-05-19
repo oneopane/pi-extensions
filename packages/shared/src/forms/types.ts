@@ -2,34 +2,11 @@ export interface FormUiSchema {
   [key: string]: unknown;
 }
 
-export type SchemaKind = "auto" | "zod" | "json-schema-compat";
-
-export interface FormValidator {
-  validate(value: unknown): FormValidationResult;
-  defaultValue?(): unknown;
-}
-
-export interface SchemaFormOptions {
-  title: string;
-  schema?: unknown;
-  schemaKind?: SchemaKind;
-  uiSchema?: FormUiSchema;
-  initial?: unknown;
-  submitLabel?: string;
-  mode?: "auto" | "json" | "form";
-  preferredRenderer?: "auto" | "json" | "tui" | "rpc" | "headless";
-  fallbackJson?: boolean;
-  retryOnInvalid?: boolean | { maxAttempts?: number; showIssues?: boolean };
-  noUiBehavior?: "cancel" | "submit-initial" | "submit-skeleton" | "error";
-  returnSkeletonWithoutUi?: boolean;
-  validator?: FormValidator;
-}
-
 export interface FormIssue {
   path: string;
   message: string;
   code?: string;
-  source?: "zod" | "json-schema-compat" | "form";
+  source?: "zod" | "form";
 }
 
 export interface FormValidationResult {
@@ -44,6 +21,21 @@ export type FormResult<T = unknown> =
   | { status: "cancelled" }
   | { status: "invalid"; issues: FormIssue[] };
 
+export interface SchemaFormOptions {
+  title: string;
+  /** Zod schema. Zod is the only supported validation/schema path. */
+  schema?: unknown;
+  uiSchema?: FormUiSchema;
+  initial?: unknown;
+  submitLabel?: string;
+  mode?: "auto" | "json" | "form";
+  preferredRenderer?: "auto" | "json" | "tui" | "rpc" | "headless";
+  fallbackJson?: boolean;
+  retryOnInvalid?: boolean | { maxAttempts?: number; showIssues?: boolean };
+  noUiBehavior?: "cancel" | "submit-initial" | "submit-skeleton" | "error";
+  returnSkeletonWithoutUi?: boolean;
+}
+
 export interface FormCapabilities {
   jsonFallback: boolean;
   generatedFields: boolean;
@@ -54,7 +46,6 @@ export interface CompiledForm {
   title: string;
   root: FormField;
   initialValue: unknown;
-  validator: FormValidator;
   capabilities: FormCapabilities;
 }
 

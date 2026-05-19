@@ -49,13 +49,10 @@ describe("compiled form field model", () => {
     expect(form.root.fields[0].nullable).toBe(true);
   });
 
-  test("compiles JSON compatibility schemas", () => {
-    const form = compileForm({ title: "Compat", schema: { type: "object", required: ["name"], properties: { name: { type: "string" }, count: { type: "integer" } } } });
-    expect(form.root.kind).toBe("object");
-    if (form.root.kind !== "object") throw new Error("expected object root");
-    expect(form.root.fields.map(field => [field.key, field.kind, field.required])).toEqual([
-      ["name", "string", true],
-      ["count", "integer", false]
-    ]);
+  test("non-Zod schemas compile to invalid-schema JSON fallback fields", () => {
+    const form = compileForm({ title: "Compat", schema: { type: "object", properties: { name: { type: "string" } } } });
+    expect(form.root.kind).toBe("json");
+    expect(form.capabilities.jsonFallback).toBe(true);
+    expect(form.capabilities.unsupportedReasons?.[0]).toBe("Schema is not a Zod schema");
   });
 });

@@ -1,10 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { z } from "zod";
 import { serviceContext } from "../src/services/context";
 import { jsonSkeletonFromSchema, openRunWizard } from "../src/ui/runWizard";
 import { MeshStore, now } from "../src/store";
+import { toJsonSchema } from "../src/sdk/schema";
+
+const sdkUrl = pathToFileURL(join(import.meta.dir, "..", "src", "sdk.ts")).href;
 
 async function tempStore() {
   const root = await mkdtemp(join(tmpdir(), "pam-run-wizard-test-"));
@@ -15,6 +20,19 @@ async function tempStore() {
 
 async function seedTypedAgent(store: MeshStore) {
   const at = now();
+  const sourcePath = join(store.cwd, ".pi", "pam", "agents", "agent-wizard.ts");
+  await mkdir(join(sourcePath, ".."), { recursive: true });
+  await writeFile(sourcePath, `import { defineAgent, z } from ${JSON.stringify(sdkUrl)};
+export default defineAgent({
+  id: "agent-wizard",
+  description: "wizard test agent",
+  input: z.object({ task: z.string(), count: z.number().int().default(1), optional: z.boolean().optional() }),
+  output: z.object({}),
+  defaults: { policy: "policy-safe", model: "test/model" },
+  task: ctx => ctx.input.task
+});
+`);
+  const inputSchema = toJsonSchema(z.object({ task: z.string(), count: z.number().int().default(1), optional: z.boolean().optional() }));
   await store.update("seed.runWizard", state => {
     state.typedRegistry ??= { agents: {}, prompts: {}, policies: {} };
     state.typedRegistry.agents["agent-wizard"] = {
@@ -24,29 +42,22 @@ async function seedTypedAgent(store: MeshStore) {
       currentRevisionId: "rev-wizard",
       status: "active",
       trustOrigin: "human-authored",
+      sourcePath,
       sourceHash: "agent-hash",
-      inputSchema: {
-        type: "object",
-        required: ["task", "count"],
-        properties: {
-          task: { type: "string" },
-          count: { type: "integer", default: 1 },
-          optional: { type: "boolean" }
-        }
-      },
-      outputSchema: { type: "object" },
+      inputSchema,
+      outputSchema: toJsonSchema(z.object({})),
       defaults: { policy: "policy-safe", model: "test/model" }
     };
     state.typedAgentRevisions ??= {};
-    state.typedAgentRevisions["rev-wizard"] = { agentId: "agent-wizard", revisionId: "rev-wizard", status: "active", persistence: "saved", trustOrigin: "human-authored", sourceHash: "agent-hash", labels: [], createdAt: at, definitionKind: "agent", description: "wizard test agent", inputSchema: state.typedRegistry!.agents["agent-wizard"].inputSchema, outputSchema: { type: "object" }, defaults: { policy: "policy-safe", model: "test/model" } };
+    state.typedAgentRevisions["rev-wizard"] = { agentId: "agent-wizard", revisionId: "rev-wizard", status: "active", persistence: "saved", trustOrigin: "human-authored", sourcePath, sourceHash: "agent-hash", labels: [], createdAt: at, definitionKind: "agent", description: "wizard test agent", inputSchema, outputSchema: toJsonSchema(z.object({})), defaults: { policy: "policy-safe", model: "test/model" } };
     state.agents["agent-wizard"] = { agentId: "agent-wizard", role: "wizard test agent", status: "enabled", session: { sessionId: "agent-wizard", bindingStatus: "missing", interactable: false }, cwd: store.cwd, model: "test/model", maxDepth: 3, remainingDepth: 3, createdAt: at, updatedAt: at };
   });
 }
 
 describe("PAM run wizard", () => {
-  test("generates JSON skeletons from object schemas", () => {
-    expect(jsonSkeletonFromSchema({ type: "object", required: ["name", "enabled"], properties: { name: { type: "string" }, enabled: { type: "boolean" }, count: { type: "integer", default: 3 } } })).toEqual({ name: "", enabled: false });
-    expect(jsonSkeletonFromSchema({ anyOf: [{ type: "array", items: { type: "string" } }] })).toEqual([]);
+  test("generates skeletons from Zod schemas", () => {
+    expect(jsonSkeletonFromSchema(z.object({ name: z.string(), enabled: z.boolean(), count: z.number().int().default(3).optional() }))).toEqual({ name: "", enabled: false });
+    expect(jsonSkeletonFromSchema(z.array(z.string()))).toEqual([]);
   });
 
   test("opens editor with schema-derived skeleton and cancels without dispatch", async () => {
@@ -74,7 +85,7 @@ describe("PAM run wizard", () => {
     await seedTypedAgent(store);
     const ctx = { hasUI: false, ui: { notify() {} } };
 
-    await expect(openRunWizard({} as any, ctx, serviceContext(store), { agent: "agent-wizard", input: { task: "missing count" } })).rejects.toThrow("input schema invalid");
+    await expect(openRunWizard({} as any, ctx, serviceContext(store), { agent: "agent-wizard", input: { task: 123, count: 1 } })).rejects.toThrow("Invalid schema input");
     expect(Object.keys((await store.load()).runs)).toHaveLength(0);
   });
 

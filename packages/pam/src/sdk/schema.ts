@@ -1,122 +1,113 @@
+import { z as zod, toJSONSchema, type ZodTypeAny } from "zod";
+
 export type JsonSchema = Record<string, unknown>;
-
 export interface SchemaValidationIssue { path: string; message: string }
-export interface SchemaValidationResult<T = unknown> { ok: boolean; value?: T; issues: SchemaValidationIssue[] }
+export type SchemaValidationResult<T = unknown> = { success: true; data: T } | { success: false; error: { issues: SchemaValidationIssue[] } };
+export type ProjectSafeParseResult<T = unknown> = { success: boolean; data?: T; error?: { issues: Array<{ path: PropertyKey[]; message: string }> }; ok: boolean; value?: T; issues?: SchemaValidationIssue[] };
+export type TypedSchema<T = unknown> = { parse(data: unknown): T; safeParse(data: unknown): ProjectSafeParseResult<T>; jsonSchema?: JsonSchema; [key: string]: any };
 
-export interface TypedSchema<T = unknown> {
-  readonly __pamSchema: true;
-  readonly jsonSchema: JsonSchema;
-  readonly optional?: boolean;
-  parse(value: unknown): T;
-  safeParse(value: unknown): SchemaValidationResult<T>;
-}
+type Shape = Record<string, ZodTypeAny>;
+export type InferSchema<T> = T extends ZodTypeAny ? zod.infer<T> : never;
+export type InferShape<T extends Shape> = zod.infer<ReturnType<typeof zod.object<T>>>;
 
-type Shape = Record<string, TypedSchema<any>>;
+const sourceJsonSchemas = new WeakMap<object, JsonSchema>();
 
-type InferSchema<T> = T extends TypedSchema<infer U> ? U : never;
-type InferShape<T extends Shape> = { [K in keyof T as T[K]["optional"] extends true ? never : K]: InferSchema<T[K]> } & { [K in keyof T as T[K]["optional"] extends true ? K : never]?: InferSchema<T[K]> };
-
-function issue(path: string, message: string): SchemaValidationIssue { return { path, message }; }
 function isObject(value: unknown): value is Record<string, unknown> { return !!value && typeof value === "object" && !Array.isArray(value); }
 function cloneSchema(schema: JsonSchema): JsonSchema { return JSON.parse(JSON.stringify(schema)); }
-function typeOf(value: unknown): string { return Array.isArray(value) ? "array" : value === null ? "null" : typeof value; }
+function isZodSchema(value: unknown): value is ZodTypeAny { return isObject(value) && typeof (value as any).safeParse === "function" && ("_def" in value || "def" in value || "type" in value); }
+function zodPath(path: PropertyKey[]): string { return path.reduce<string>((out, part) => out + (typeof part === "number" ? `[${part}]` : `.${String(part)}`), "$"); }
+export function zodIssuesToSchemaIssues(issues: Array<{ path: PropertyKey[]; message: string }>): SchemaValidationIssue[] { return issues.map(issue => ({ path: zodPath(issue.path), message: issue.message })); }
 
-function validateJsonSchema(schema: JsonSchema, value: unknown, path = "$", required = true): SchemaValidationIssue[] {
-  if (value === undefined && !required) return [];
-  if (schema.const !== undefined && value !== schema.const) return [issue(path, `expected const ${JSON.stringify(schema.const)}`)];
-  if (Array.isArray(schema.enum) && !schema.enum.includes(value)) return [issue(path, `expected one of ${schema.enum.map(v => JSON.stringify(v)).join(", ")}`)];
-  const variants = (Array.isArray(schema.anyOf) ? schema.anyOf : Array.isArray(schema.oneOf) ? schema.oneOf : undefined) as JsonSchema[] | undefined;
-  if (variants) {
-    const successes = variants.filter(variant => validateJsonSchema(variant, value, path, required).length === 0);
-    if (successes.length > 0) return [];
-    return [issue(path, "did not match any union variant")];
-  }
-  const schemaType = schema.type;
-  if (schemaType === undefined) return [];
-  if (Array.isArray(schemaType)) {
-    if (schemaType.some(t => validateJsonSchema({ ...schema, type: t }, value, path, required).length === 0)) return [];
-    return [issue(path, `expected one of types ${schemaType.join(", ")}; got ${typeOf(value)}`)];
-  }
-  if (schemaType === "string") return typeof value === "string" ? [] : [issue(path, `expected string; got ${typeOf(value)}`)];
-  if (schemaType === "number") return typeof value === "number" && Number.isFinite(value) ? [] : [issue(path, `expected number; got ${typeOf(value)}`)];
-  if (schemaType === "integer") return Number.isInteger(value) ? [] : [issue(path, `expected integer; got ${typeOf(value)}`)];
-  if (schemaType === "boolean") return typeof value === "boolean" ? [] : [issue(path, `expected boolean; got ${typeOf(value)}`)];
-  if (schemaType === "null") return value === null ? [] : [issue(path, `expected null; got ${typeOf(value)}`)];
-  if (schemaType === "array") {
-    if (!Array.isArray(value)) return [issue(path, `expected array; got ${typeOf(value)}`)];
-    const itemSchema = isObject(schema.items) ? schema.items as JsonSchema : {};
-    return value.flatMap((item, index) => validateJsonSchema(itemSchema, item, `${path}[${index}]`));
-  }
-  if (schemaType === "object") {
-    if (!isObject(value)) return [issue(path, `expected object; got ${typeOf(value)}`)];
-    const properties = isObject(schema.properties) ? schema.properties as Record<string, JsonSchema> : {};
-    const requiredKeys = Array.isArray(schema.required) ? schema.required.map(String) : [];
-    const issues: SchemaValidationIssue[] = [];
-    for (const key of requiredKeys) if (!(key in value)) issues.push(issue(`${path}.${key}`, "required"));
-    for (const [key, childSchema] of Object.entries(properties)) if (key in value) issues.push(...validateJsonSchema(childSchema, value[key], `${path}.${key}`));
-    if (schema.additionalProperties === false) {
-      for (const key of Object.keys(value)) if (!(key in properties)) issues.push(issue(`${path}.${key}`, "unexpected property"));
+function attachProjectSchemaAliases<T = unknown>(schema: ZodTypeAny, jsonSchema?: JsonSchema): TypedSchema<T> {
+  const record = schema as any;
+  if (record.__pamProjectSchemaAliases) return record as TypedSchema<T>;
+  const originalSafeParse = schema.safeParse.bind(schema);
+  Object.defineProperty(record, "__pamProjectSchemaAliases", { value: true, configurable: false });
+  Object.defineProperty(record, "safeParse", {
+    configurable: true,
+    value(input: unknown) {
+      const result = originalSafeParse(input);
+      if (result.success) return { ...result, ok: true, value: result.data };
+      return { ...result, ok: false, issues: zodIssuesToSchemaIssues(result.error.issues) };
     }
-    return issues;
-  }
-  return [];
+  });
+  Object.defineProperty(record, "jsonSchema", {
+    configurable: true,
+    get() { return cloneSchema(jsonSchema ?? sourceJsonSchemas.get(schema as object) ?? cleanJsonSchema(toJSONSchema(schema))); }
+  });
+  if (jsonSchema) sourceJsonSchemas.set(schema as object, cloneSchema(jsonSchema));
+  return record as TypedSchema<T>;
 }
 
-function schema<T>(jsonSchema: JsonSchema, parser?: (value: unknown) => T, options: { optional?: boolean } = {}): TypedSchema<T> {
-  const normalized = cloneSchema(jsonSchema);
-  return {
-    __pamSchema: true,
-    jsonSchema: normalized,
-    optional: options.optional,
-    parse(value: unknown): T {
-      const result = this.safeParse(value);
-      if (!result.ok) throw new Error(`PAM schema validation failed: ${result.issues.map(i => `${i.path}: ${i.message}`).join("; ")}`);
-      return result.value as T;
-    },
-    safeParse(value: unknown): SchemaValidationResult<T> {
-      const issues = validateJsonSchema(normalized, value, "$", !options.optional);
-      if (issues.length) return { ok: false, issues };
-      return { ok: true, value: parser ? parser(value) : value as T, issues: [] };
-    }
-  };
+function cleanJsonSchema(value: unknown): JsonSchema {
+  if (!isObject(value)) return {};
+  const { $schema: _schema, minimum, maximum, ...rest } = value as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const [key, child] of Object.entries(rest)) {
+    if ((key === "minimum" && child === -9007199254740991) || (key === "maximum" && child === 9007199254740991)) continue;
+    if (Array.isArray(child)) out[key] = child.map(item => isObject(item) ? cleanJsonSchema(item) : item);
+    else if (isObject(child)) {
+      if (key === "properties") out[key] = Object.fromEntries(Object.entries(child).map(([prop, schema]) => [prop, isObject(schema) ? cleanJsonSchema(schema) : schema]));
+      else out[key] = cleanJsonSchema(child);
+    } else out[key] = child;
+  }
+  return out;
 }
 
-export function isTypedSchema(value: unknown): value is TypedSchema { return isObject(value) && value.__pamSchema === true && isObject(value.jsonSchema) && typeof value.parse === "function" && typeof value.safeParse === "function"; }
+export function isTypedSchema(value: unknown): value is TypedSchema { return isZodSchema(value); }
+
 export function normalizeSchema<T = unknown>(value: unknown): TypedSchema<T> {
-  if (isTypedSchema(value)) return value as TypedSchema<T>;
-  if (isObject(value) && isObject(value.jsonSchema) && typeof value.parse === "function") return schema<T>(value.jsonSchema as JsonSchema, v => (value.parse as (v: unknown) => T)(v));
-  if (isObject(value) && (typeof value.type === "string" || Array.isArray(value.type) || value.const !== undefined || Array.isArray(value.enum) || Array.isArray(value.anyOf) || Array.isArray(value.oneOf))) return schema<T>(value as JsonSchema);
-  throw new Error("Expected a PAM typed schema or JSON Schema object");
+  if (isZodSchema(value)) return attachProjectSchemaAliases<T>(value);
+  if (isObject(value) && isZodSchema((value as any).zodSchema)) return attachProjectSchemaAliases<T>((value as any).zodSchema);
+  if (isObject(value) && (typeof value.type === "string" || Array.isArray(value.type) || value.const !== undefined || Array.isArray(value.enum) || Array.isArray(value.anyOf) || Array.isArray(value.oneOf))) return z.jsonSchema(value as JsonSchema) as TypedSchema<T>;
+  throw new Error("Expected a Zod schema or JSON Schema object");
 }
-export function toJsonSchema(value: unknown): JsonSchema { return cloneSchema(normalizeSchema(value).jsonSchema); }
 
-function optional<T>(inner: TypedSchema<T>): TypedSchema<T | undefined> { return schema<T | undefined>(inner.jsonSchema, value => value as T | undefined, { optional: true }); }
-function object<T extends Shape>(shape: T, options: { additionalProperties?: boolean } = {}): TypedSchema<InferShape<T>> {
-  const properties: Record<string, JsonSchema> = {};
-  const required: string[] = [];
-  for (const [key, value] of Object.entries(shape)) {
-    const child = normalizeSchema(value);
-    properties[key] = child.jsonSchema;
-    if (!child.optional) required.push(key);
+export function toJsonSchema(value: unknown): JsonSchema {
+  const schema = normalizeSchema(value);
+  const original = sourceJsonSchemas.get(schema as object);
+  if (original) return cloneSchema(original);
+  return cleanJsonSchema(toJSONSchema(schema as any));
+}
+
+function jsonSchemaToZod(schema: JsonSchema): ZodTypeAny {
+  if (schema.const !== undefined) return zod.literal(schema.const as never);
+  if (Array.isArray(schema.enum)) return schema.enum.length ? zod.enum(schema.enum.map(String) as [string, ...string[]]) : zod.never();
+  const variants = Array.isArray(schema.anyOf) ? schema.anyOf : Array.isArray(schema.oneOf) ? schema.oneOf : undefined;
+  if (variants?.length) return zod.union(variants.map(item => jsonSchemaToZod(isObject(item) ? item : {})) as [ZodTypeAny, ZodTypeAny, ...ZodTypeAny[]]);
+  const type = Array.isArray(schema.type) ? schema.type.find(item => item !== "null") : schema.type;
+  if (type === "string") return zod.string();
+  if (type === "number") return zod.number();
+  if (type === "integer") return zod.int();
+  if (type === "boolean") return zod.boolean();
+  if (type === "null") return zod.null();
+  if (type === "array") return zod.array(jsonSchemaToZod(isObject(schema.items) ? schema.items as JsonSchema : {}));
+  if (type === "object" || isObject(schema.properties)) {
+    const properties = isObject(schema.properties) ? schema.properties as Record<string, JsonSchema> : {};
+    const required = new Set(Array.isArray(schema.required) ? schema.required.map(String) : Object.keys(properties));
+    const shape: Record<string, ZodTypeAny> = {};
+    for (const [key, child] of Object.entries(properties)) {
+      const childSchema = jsonSchemaToZod(child);
+      shape[key] = required.has(key) ? childSchema : childSchema.optional();
+    }
+    const objectSchema = zod.object(shape);
+    return schema.additionalProperties === true ? objectSchema.passthrough() : schema.additionalProperties === false ? objectSchema.strict() : objectSchema;
   }
-  return schema<InferShape<T>>({ type: "object", properties, required, additionalProperties: options.additionalProperties ?? false });
+  return zod.unknown();
 }
 
-export const z = {
-  any: () => schema<any>({}),
-  unknown: () => schema<unknown>({}),
-  string: () => schema<string>({ type: "string" }),
-  number: () => schema<number>({ type: "number" }),
-  integer: () => schema<number>({ type: "integer" }),
-  boolean: () => schema<boolean>({ type: "boolean" }),
-  literal: <T extends string | number | boolean | null>(value: T) => schema<T>({ const: value }),
-  enum: <T extends readonly [string, ...string[]]>(values: T) => schema<T[number]>({ type: "string", enum: [...values] }),
-  array: <T>(item: TypedSchema<T>) => schema<T[]>({ type: "array", items: normalizeSchema(item).jsonSchema }),
-  record: <T>(value: TypedSchema<T>) => schema<Record<string, T>>({ type: "object", additionalProperties: normalizeSchema(value).jsonSchema }),
-  union: <T extends readonly TypedSchema<any>[]>(items: T) => schema<InferSchema<T[number]>>({ anyOf: items.map(item => normalizeSchema(item).jsonSchema) }),
-  optional,
-  object,
-  jsonSchema: <T = unknown>(jsonSchema: JsonSchema) => schema<T>(jsonSchema)
-};
+const zWithProjectAliases = new Proxy(zod as any, {
+  get(target, prop, receiver) {
+    if (prop === "integer") return (...args: unknown[]) => attachProjectSchemaAliases((target.int as Function)(...args));
+    if (prop === "jsonSchema") return <T = unknown>(jsonSchema: JsonSchema) => attachProjectSchemaAliases<T>(jsonSchemaToZod(jsonSchema), jsonSchema);
+    if (prop === "record") return (value: ZodTypeAny) => attachProjectSchemaAliases(target.record(target.string(), value));
+    const value = Reflect.get(target, prop, receiver);
+    if (typeof value !== "function") return value;
+    return (...args: unknown[]) => {
+      const result = value.apply(target, args);
+      return isZodSchema(result) ? attachProjectSchemaAliases(result) : result;
+    };
+  }
+});
 
-export type { InferSchema, InferShape };
+export const z = zWithProjectAliases;

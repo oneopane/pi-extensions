@@ -2,8 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Type } from "typebox";
-import { defineAgent, defineCompositeAgent, definePolicy, definePrompt, getBuiltinPolicy, normalizeSchema, prompt, renderPromptFragment, validateDefaultExport, z } from "../src/sdk";
+import { defineAgent, defineCompositeAgent, definePolicy, definePrompt, getBuiltinPolicy, normalizeSchema, prompt, renderPromptFragment, toJsonSchema, validateDefaultExport, z, zodIssuesToSchemaIssues } from "../src/sdk";
 import { MeshStore } from "../src/store";
 import { RuntimeRepo } from "../src/core/storage/runtimeRepo";
 import { compileEffectivePolicy } from "../src/core/policy/compiler";
@@ -22,8 +21,9 @@ describe("typed SDK definitions", () => {
 
     expect(agent.__pamDefinition).toBe("agent");
     expect(agent.input.parse({ task: "explain" })).toEqual({ task: "explain" });
-    expect(agent.input.safeParse({ focus: "missing task" }).ok).toBe(false);
-    expect(agent.input.jsonSchema).toEqual({
+    expect(agent.input.safeParse({ focus: "missing task" }).success).toBe(false);
+    expect(normalizeSchema(agent.input)).toBe(agent.input);
+    expect(toJsonSchema(agent.input)).toEqual({
       type: "object",
       properties: { task: { type: "string" }, focus: { type: "string" } },
       required: ["task"],
@@ -43,17 +43,19 @@ describe("typed SDK definitions", () => {
 
     expect(composite.__pamDefinition).toBe("compositeAgent");
     expect(await composite.run({ input: { task: "do it" }, flow: {} })).toEqual({ approved: true, attempts: 1 });
-    expect(composite.output.safeParse({ approved: true, attempts: "one" }).ok).toBe(false);
+    expect(composite.output.safeParse({ approved: true, attempts: "one" }).success).toBe(false);
   });
 
-  test("JSON Schema and TypeBox schemas normalize for validation", () => {
-    const typeboxSchema = normalizeSchema<{ name: string; count?: number }>(Type.Object({ name: Type.String(), count: Type.Optional(Type.Number()) }));
-    expect(typeboxSchema.safeParse({ name: "pam", count: 2 }).ok).toBe(true);
-    expect(typeboxSchema.safeParse({ count: 2 }).issues[0]?.path).toBe("$.name");
+  test("Zod schemas normalize for validation", () => {
+    const schema = normalizeSchema<{ name: string; count?: number }>(z.object({ name: z.string(), count: z.number().optional() }));
+    expect(schema.safeParse({ name: "pam", count: 2 }).success).toBe(true);
+    const invalid = schema.safeParse({ count: 2 });
+    expect(invalid.ok).toBe(false);
+    if (!invalid.ok) expect((invalid as any).issues[0]?.path).toBe("$.name");
 
-    const jsonSchema = normalizeSchema<string>({ type: "string" });
-    expect(jsonSchema.parse("ok")).toBe("ok");
-    expect(jsonSchema.safeParse(42).ok).toBe(false);
+    const stringSchema = normalizeSchema<string>(z.string());
+    expect(stringSchema.parse("ok")).toBe("ok");
+    expect(stringSchema.safeParse(42).success).toBe(false);
   });
 
   test("prompt primitives render without generated prompt fragments", async () => {

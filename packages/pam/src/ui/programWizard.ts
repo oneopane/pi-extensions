@@ -1,5 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { normalizeSchema } from "../sdk/schema";
+import { zodIssuesToSchemaIssues } from "../sdk/schema";
 import type { PamObjectProjection } from "../core/objects";
 import type { ServiceContext } from "../services/context";
 import { runProgramService } from "../services/programs";
@@ -34,11 +34,15 @@ async function confirmTrusted(ctx: unknown, program: Awaited<ReturnType<typeof r
 
 export async function openProgramWizard(pi: ExtensionAPI, ctx: unknown, serviceCtx: ServiceContext, args: ProgramWizardArgs): Promise<PamObjectProjection | undefined> {
   const program = await resolveProgramDefinition(serviceCtx, { program: args.program, path: args.path });
-  const input = await collectSchemaInput(ctx, { title: `Input for program ${program.id}`, schema: program.inputSchema, initial: args.input });
+  const formSchema = program.inputFormSchema ?? program.inputSchema;
+  const input = await collectSchemaInput(ctx, { title: `Input for program ${program.id}`, schema: formSchema, initial: args.input });
   if (input === undefined) { notify(ctx, "PAM program run cancelled: no input submitted", "warning"); return undefined; }
-  if (program.inputSchema) {
-    const validation = normalizeSchema(program.inputSchema).safeParse(input);
-    if (!validation.ok) throw new Error(`PAM program input schema invalid: ${validation.issues.map(issue => `${issue.path}: ${issue.message}`).join("; ")}`);
+  if (program.inputFormSchema) {
+    const validation = (program.inputFormSchema as any).safeParse(input);
+    if (!validation.success) {
+      const issues = zodIssuesToSchemaIssues(validation.error.issues);
+      throw new Error(`PAM program input schema invalid: ${issues.map(issue => `${issue.path}: ${issue.message}`).join("; ")}`);
+    }
   }
   const policy = await maybeInput(ctx, "Program policy override", "blank = program default", args.policy);
   const model = await maybeInput(ctx, "Program model override", "blank = program/default model", args.model);

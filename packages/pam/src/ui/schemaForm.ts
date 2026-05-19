@@ -4,7 +4,6 @@ import { collectSchemaInput as collectImprovementKitSchemaInput } from "@oneopan
 import type { SchemaFormOptions } from "@oneopane/shared/forms";
 
 export async function collectSchemaInput(ctx: unknown, options: SchemaFormOptions): Promise<unknown | undefined> {
-  if (options.initial !== undefined) return options.initial;
   const result = await collectImprovementKitSchemaInput(ctx, options);
   if (result.status === "submitted") return result.value;
   if (result.status === "cancelled") return undefined;

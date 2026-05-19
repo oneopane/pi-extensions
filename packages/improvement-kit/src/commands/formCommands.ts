@@ -1,5 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { readFile } from "node:fs/promises";
+import { pathToFileURL } from "node:url";
 import { resolve } from "node:path";
 import type { ImprovementKitApi } from "@oneopane/shared/improvement";
 import { commandParts, value } from "./args";
@@ -8,7 +8,7 @@ import { formatIssues, formatJson } from "@oneopane/shared/forms";
 
 export function registerFormCommands(pi: ExtensionAPI, kit: ImprovementKitApi): void {
   pi.registerCommand("form", {
-    description: "Inspect and collect JSON-schema-driven forms",
+    description: "Inspect and collect Zod-driven forms",
     handler: async (rawArgs: unknown, ctx: unknown) => {
       const args = commandParts(rawArgs);
       const action = args.shift();
@@ -17,7 +17,7 @@ export function registerFormCommands(pi: ExtensionAPI, kit: ImprovementKitApi): 
           case "skeleton": return handleSkeleton(ctx, kit, args);
           case "collect": return handleCollect(ctx, kit, args);
           case "validate": return handleValidate(ctx, kit, args);
-          default: return notify(ctx, "Usage: /form skeleton --schema path | /form collect --schema path | /form validate --schema path --input path-or-json", "info");
+          default: return notify(ctx, "Usage: /form skeleton --schema path-to-ts-module | /form collect --schema path-to-ts-module | /form validate --schema path-to-ts-module --input path-or-json", "info");
         }
       } catch (error) {
         notify(ctx, error instanceof Error ? error.message : String(error), "error");
@@ -49,8 +49,12 @@ async function handleValidate(ctx: unknown, kit: ImprovementKitApi, args: string
 
 async function readSchema(args: string[]): Promise<unknown> {
   const schemaPath = value(args, "schema");
-  if (!schemaPath) throw new Error("--schema path is required");
-  return JSON.parse(await readFile(resolve(stripAt(schemaPath)), "utf8"));
+  if (!schemaPath) throw new Error("--schema path to a TypeScript module exporting a Zod schema is required");
+  const absolute = resolve(stripAt(schemaPath));
+  const mod = await import(`${pathToFileURL(absolute).href}?formSchema=${Date.now()}`);
+  const schema = mod.default ?? mod.schema ?? mod.Schema;
+  if (!schema || typeof schema !== "object" || typeof schema.safeParse !== "function") throw new Error(`${schemaPath}: expected default export, schema, or Schema to be a Zod schema`);
+  return schema;
 }
 
 async function readInput(args: string[]): Promise<unknown> {
@@ -58,6 +62,7 @@ async function readInput(args: string[]): Promise<unknown> {
   if (!raw) throw new Error("--input path-or-json is required");
   const cleaned = stripAt(raw);
   if (cleaned.trim().startsWith("{") || cleaned.trim().startsWith("[")) return JSON.parse(cleaned);
+  const { readFile } = await import("node:fs/promises");
   return JSON.parse(await readFile(resolve(cleaned), "utf8"));
 }
 

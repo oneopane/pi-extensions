@@ -1,7 +1,7 @@
 import { jsonSkeletonFromSchema } from "./schemaForm";
-import type { CompiledForm, FormField, FormUiSchema, FormValidator, SchemaFormOptions } from "./types";
-import { parseSchemaValue, parseSchemaValueAsync, validateSchemaValue } from "./validation";
-import { shouldUseZodSchema } from "./zodCompat";
+import type { CompiledForm, FormField, FormIssue, FormUiSchema, SchemaFormOptions } from "./types";
+import { parseSchemaValue, parseSchemaValueAsync } from "./validation";
+import { isZodLikeSchema } from "./zodCompat";
 
 function isRecord(value: unknown): value is Record<string, unknown> { return Boolean(value) && typeof value === "object" && !Array.isArray(value); }
 function childPath(parent: string, key: string): string { return parent === "$" ? `$.${key}` : `${parent}.${key}`; }
@@ -19,18 +19,13 @@ function applyUi<T extends FormField>(field: T, uiSchema: FormUiSchema | undefin
 }
 
 export function compileForm(options: SchemaFormOptions): CompiledForm {
-  const initialValue = options.initial !== undefined ? options.initial : options.validator?.defaultValue?.() ?? jsonSkeletonFromSchema(options.schema, options.schemaKind);
-  const validator: FormValidator = options.validator ?? {
-    validate: value => validateSchemaValue(options.schema, value, options.schemaKind),
-    defaultValue: () => jsonSkeletonFromSchema(options.schema, options.schemaKind)
-  };
+  const initialValue = options.initial !== undefined ? options.initial : jsonSkeletonFromSchema(options.schema);
   const root = fieldFromSchema(options.schema, "$", undefined, options.title, true, options);
   const unsupportedReasons = collectUnsupportedReasons(root);
   return {
     title: options.title,
     root,
     initialValue,
-    validator,
     capabilities: {
       jsonFallback: unsupportedReasons.length > 0,
       generatedFields: unsupportedReasons.length === 0,
@@ -39,23 +34,18 @@ export function compileForm(options: SchemaFormOptions): CompiledForm {
   };
 }
 
-export function parseCompiledFormValue(form: CompiledForm, schema: unknown, value: unknown, schemaKind: SchemaFormOptions["schemaKind"] = "auto"): { ok: true; value: unknown } | { ok: false; issues: ReturnType<FormValidator["validate"]>["issues"] } {
-  // Preserve Zod transforms/coercions when the compiled form came from a Zod schema.
-  if (shouldUseZodSchema(schema, schemaKind)) return parseSchemaValue(schema, value, schemaKind);
-  const validation = form.validator.validate(value);
-  return validation.ok ? { ok: true, value } : { ok: false, issues: validation.issues };
+export function parseCompiledFormValue(_form: CompiledForm, schema: unknown, value: unknown): { ok: true; value: unknown } | { ok: false; issues: FormIssue[] } {
+  return parseSchemaValue(schema, value);
 }
 
-export async function parseCompiledFormValueAsync(form: CompiledForm, schema: unknown, value: unknown, schemaKind: SchemaFormOptions["schemaKind"] = "auto"): Promise<{ ok: true; value: unknown } | { ok: false; issues: ReturnType<FormValidator["validate"]>["issues"] }> {
-  if (shouldUseZodSchema(schema, schemaKind) || schemaKind === "zod") return parseSchemaValueAsync(schema, value, schemaKind);
-  const validation = form.validator.validate(value);
-  return validation.ok ? { ok: true, value } : { ok: false, issues: validation.issues };
+export async function parseCompiledFormValueAsync(_form: CompiledForm, schema: unknown, value: unknown): Promise<{ ok: true; value: unknown } | { ok: false; issues: FormIssue[] }> {
+  return parseSchemaValueAsync(schema, value);
 }
 
-export function fieldFromSchema(schema: unknown, path = "$", key?: string, label = labelFromKey(key, "Value"), required = true, options: Pick<SchemaFormOptions, "schemaKind" | "uiSchema"> = {}): FormField {
-  return shouldUseZodSchema(schema, options.schemaKind)
+export function fieldFromSchema(schema: unknown, path = "$", key?: string, label = labelFromKey(key, "Value"), required = true, options: Pick<SchemaFormOptions, "uiSchema"> = {}): FormField {
+  return isZodLikeSchema(schema)
     ? fieldFromZod(schema, path, key, label, required, options.uiSchema)
-    : fieldFromJsonCompat(schema, path, key, label, required, options.uiSchema);
+    : applyUi({ kind: "json", path, key, label, required, reason: "Schema is not a Zod schema", schema }, options.uiSchema);
 }
 
 function fieldFromZod(schema: unknown, path: string, key: string | undefined, label: string, required: boolean, uiSchema?: FormUiSchema): FormField {
@@ -66,7 +56,7 @@ function fieldFromZod(schema: unknown, path: string, key: string | undefined, la
 
   if (type === "default" || type === "catch") {
     const inner = fieldFromZod(def.innerType, path, key, label, false, uiSchema);
-    return "defaultValue" in inner ? { ...inner, required: false, defaulted: true, defaultValue: jsonSkeletonFromSchema(schema, "zod") } : { ...inner, required: false, defaulted: true };
+    return "defaultValue" in inner ? { ...inner, required: false, defaulted: true, defaultValue: jsonSkeletonFromSchema(schema) } : { ...inner, required: false, defaulted: true };
   }
   if (type === "optional") return fieldFromZod(def.innerType, path, key, label, false, uiSchema);
   if (type === "nullable") return { ...fieldFromZod(def.innerType, path, key, label, required, uiSchema), nullable: true };
@@ -78,7 +68,7 @@ function fieldFromZod(schema: unknown, path: string, key: string | undefined, la
     return applyUi({ kind: "object", path, key, label, description, required, unknownKeys, fields }, uiSchema);
   }
   if (type === "array") return applyUi({ kind: "array", path, key, label, description, required, item: def.element ? fieldFromZod(def.element, `${path}[0]`, undefined, "Item", true, uiSchema) : undefined }, uiSchema);
-  if (type === "string" || type === "number" || type === "boolean") return applyUi({ kind: type, path, key, label, description, required, defaultValue: jsonSkeletonFromSchema(schema, "zod") }, uiSchema);
+  if (type === "string" || type === "number" || type === "boolean") return applyUi({ kind: type, path, key, label, description, required, defaultValue: jsonSkeletonFromSchema(schema) }, uiSchema);
   if (type === "int" || type === "integer") return applyUi({ kind: "integer", path, key, label, description, required, defaultValue: 0 }, uiSchema);
   if (type === "enum") return applyUi({ kind: "enum", path, key, label, description, required, options: Object.values(def.entries ?? {}).map(value => ({ label: String(value), value })) }, uiSchema);
   if (type === "literal") {
@@ -86,23 +76,6 @@ function fieldFromZod(schema: unknown, path: string, key: string | undefined, la
     return applyUi({ kind: "literal", path, key, label, description, required, value }, uiSchema);
   }
   return applyUi({ kind: "json", path, key, label, description, required, reason: `Unsupported Zod schema type: ${String(type ?? "unknown")}`, schema }, uiSchema);
-}
-
-function fieldFromJsonCompat(schema: unknown, path: string, key: string | undefined, label: string, required: boolean, uiSchema?: FormUiSchema): FormField {
-  if (!isRecord(schema)) return applyUi({ kind: "json", path, key, label, required, reason: "Schema is not an object", schema }, uiSchema);
-  const description = typeof schema.description === "string" ? schema.description : undefined;
-  const nullable = Array.isArray(schema.type) && schema.type.includes("null");
-  if (Array.isArray(schema.enum)) return applyUi({ kind: "enum", path, key, label, description, required, nullable, options: schema.enum.map(value => ({ label: String(value), value })) }, uiSchema);
-  if ("const" in schema) return applyUi({ kind: "literal", path, key, label, description, required, nullable, value: schema.const }, uiSchema);
-  const type = Array.isArray(schema.type) ? schema.type.find(item => item !== "null") : schema.type;
-  if (type === "object" || isRecord(schema.properties)) {
-    const requiredKeys = new Set(Array.isArray(schema.required) ? schema.required.filter((item): item is string => typeof item === "string") : Object.keys(isRecord(schema.properties) ? schema.properties : {}));
-    const fields = orderFields(Object.entries(isRecord(schema.properties) ? schema.properties : {}).map(([childKey, child]) => fieldFromJsonCompat(child, childPath(path, childKey), childKey, labelFromKey(childKey, childKey), requiredKeys.has(childKey), uiSchema)), uiSchema);
-    return applyUi({ kind: "object", path, key, label, description, required, nullable, fields }, uiSchema);
-  }
-  if (type === "array") return applyUi({ kind: "array", path, key, label, description, required, nullable, item: schema.items ? fieldFromJsonCompat(schema.items, `${path}[0]`, undefined, "Item", true, uiSchema) : undefined }, uiSchema);
-  if (type === "string" || type === "number" || type === "integer" || type === "boolean") return applyUi({ kind: type, path, key, label, description, required, nullable, defaultValue: jsonSkeletonFromSchema(schema, "json-schema-compat") }, uiSchema);
-  return applyUi({ kind: "json", path, key, label, description, required, nullable, reason: `Unsupported JSON compatibility schema type: ${String(type ?? "unknown")}`, schema }, uiSchema);
 }
 
 function orderFields(fields: FormField[], uiSchema: FormUiSchema | undefined): FormField[] {

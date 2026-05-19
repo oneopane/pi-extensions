@@ -7,7 +7,7 @@ export { defineProgram } from "../programs/define";
 export { prompt, renderPromptFragment } from "./prompt";
 export type { PromptContext, PromptDefinition as PromptFragmentDefinition, PromptFragment } from "./prompt";
 export { BUILTIN_POLICY_IDS, builtinPolicies, getBuiltinPolicy } from "./policy";
-export { isTypedSchema, normalizeSchema, toJsonSchema, z } from "./schema";
+export { isTypedSchema, normalizeSchema, toJsonSchema, z, zodIssuesToSchemaIssues } from "./schema";
 export type { InferSchema, InferShape, JsonSchema, SchemaValidationIssue, SchemaValidationResult, TypedSchema } from "./schema";
 export type { AgentDefaults, AgentDefinition, AgentMetadata, AgentRevisionRecord, AgentRevisionMode, AgentRevisionStatus, AgentTaskContext, CompositeAgentContext, CompositeAgentDefinition, ModelBackedAgentDefinition, PamDefinition, PolicyDefinition, TrustOrigin } from "./types";
 export type { PamProgramDefinition, PamProgramSummary, RunProgramRequest, RunProgramResult, TrustedProgramDefinition, TrustedProgramRunContext } from "../programs/types";
