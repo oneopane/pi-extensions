@@ -393,6 +393,8 @@ const OPTION_ROWS: readonly OptionRow[] = [
   { label: "Latest note wins", key: "latestNoteWins", kind: "boolean" },
 ];
 
+type StreamingGenerate = (onStreamUpdate?: () => void) => Promise<void>;
+
 class GeneratingPreviewOverlay extends PreviewOverlay {
   private status: "generating" | "ready" | "error" = "generating";
   private errorMessage = "";
@@ -403,7 +405,7 @@ class GeneratingPreviewOverlay extends PreviewOverlay {
     done: (result: PreviewOverlayResult) => void,
     draft: () => string,
     templateLabel: () => string,
-    private readonly generate: () => Promise<void>,
+    private readonly generate: StreamingGenerate,
   ) {
     super(tui, theme, done, draft, templateLabel);
     void this.runGenerate();
@@ -415,7 +417,7 @@ class GeneratingPreviewOverlay extends PreviewOverlay {
     this.scroll = 0;
     this.tui.requestRender?.();
     try {
-      await this.generate();
+      await this.generate(() => this.tui.requestRender?.());
       this.status = "ready";
     } catch (err) {
       this.status = "error";
@@ -439,10 +441,19 @@ class GeneratingPreviewOverlay extends PreviewOverlay {
 
   override bodyLines(width: number): string[] {
     if (this.status === "generating") {
+      const draft = this.draftText().trim();
+      if (draft) {
+        return [
+          fg(this.theme, "accent", bold(this.theme, "Generating your improved prompt…")),
+          fg(this.theme, "dim", "Streaming model output. You can accept, edit, or regenerate when generation finishes."),
+          "",
+          ...super.bodyLines(width),
+        ];
+      }
       return [
         fg(this.theme, "accent", bold(this.theme, "Generating your improved prompt…")),
         "",
-        fg(this.theme, "dim", "The workbench stays open while the model runs. The result will appear here automatically."),
+        fg(this.theme, "dim", "The workbench stays open while the model runs. The streamed result will appear here automatically."),
         "",
         `Template: ${this.templateLabelText()}`,
       ];
@@ -789,7 +800,7 @@ export async function showGeneratingPreviewOverlay(
   ctx: CustomUiContext,
   draft: () => string,
   templateLabel: () => string,
-  generate: () => Promise<void>,
+  generate: StreamingGenerate,
 ): Promise<PreviewOverlayResult> {
   if (typeof ctx.ui?.custom !== "function") return "cancel";
   return await ctx.ui.custom((tui: TuiLike, theme: ThemeLike, _keybindings: unknown, done: (result: PreviewOverlayResult) => void) => {

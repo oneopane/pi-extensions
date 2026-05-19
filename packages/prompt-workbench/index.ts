@@ -6,7 +6,7 @@ import { buildImprovementPrompt, buildRecipeImprovementPrompt } from "./prompt-b
 import { loadPromptRecipes, type LoadedPromptRecipe } from "./recipe-loader";
 import { registerRecipeCommands } from "./recipe-commands";
 import type { CaptureResult, PromptTemplate } from "./types";
-import { parsedImproveOutputFromStructuredOutput, parseImproveOutputStrict } from "./parser";
+import { extractStreamingImprovedPromptPreview, parsedImproveOutputFromStructuredOutput, parseImproveOutputStrict } from "./parser";
 import { createRecipeWorkbenchState, getLatestWorkbenchState, addCorrectionNote, updateDraft } from "./state";
 import { generateImprovedPrompt } from "./model";
 import { configureWorkbench } from "./ui/workbench-overlay";
@@ -15,15 +15,25 @@ import { notifyError } from "./ui/common";
 
 const EMPTY_TEMPLATES = new Map<string, PromptTemplate>();
 
-async function generateIntoState(ctx: ExtensionCommandContext, state: ReturnType<typeof createRecipeWorkbenchState>): Promise<void> {
+async function generateIntoState(ctx: ExtensionCommandContext, state: ReturnType<typeof createRecipeWorkbenchState>, onStreamUpdate?: () => void): Promise<void> {
   const contextSources = state.options.contextPolicy === "raw-plus-session-tail"
     ? [{ ...(state.contextSources.find((source) => source.type === "session-tail") ?? defaultContextSources()[0]!), enabled: true }]
     : state.contextSources;
   const contextXml = state.options.contextPolicy === "raw-only" ? "" : renderContextXml(ctx, contextSources);
   const prompt = state.recipe ? await buildRecipeImprovementPrompt(state, contextXml) : buildImprovementPrompt(state, contextXml);
   if (ctx.hasUI) ctx.ui.setStatus?.("prompt-workbench", `Generating ${state.template.label}…`);
+  updateDraft(state, "");
+  onStreamUpdate?.();
   try {
-    const result = await generateImprovedPrompt({ ctx, prompt });
+    const result = await generateImprovedPrompt({
+      ctx,
+      prompt,
+      onUpdate: (partialText) => {
+        const preview = extractStreamingImprovedPromptPreview(partialText);
+        updateDraft(state, preview);
+        onStreamUpdate?.();
+      },
+    });
     if (result.status === "error") throw new Error(result.debug.errorMessage ?? result.text);
     const parsedResult = result.structuredOutput
       ? { ok: true as const, output: parsedImproveOutputFromStructuredOutput(result.structuredOutput, result.text), diagnostics: result.structuredOutputDiagnostics ?? [] }
@@ -59,7 +69,7 @@ async function generateAndPreview(pi: ExtensionAPI, ctx: ExtensionCommandContext
     }
 
     const action = typeof ctx.ui.custom === "function"
-      ? await generateAndShowPreviewInOverlay(ctx, state, () => generateIntoState(ctx, state))
+      ? await generateAndShowPreviewInOverlay(ctx, state, (onStreamUpdate) => generateIntoState(ctx, state, onStreamUpdate))
       : await (async () => {
         await generateIntoState(ctx, state);
         return showPreview(ctx, state);

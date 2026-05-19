@@ -119,7 +119,7 @@ export async function showPreview(ctx: ExtensionCommandContext, state: Workbench
 export async function generateAndShowPreviewInOverlay(
   ctx: ExtensionCommandContext,
   state: WorkbenchState,
-  generate: () => Promise<void>,
+  generate: (onStreamUpdate?: () => void) => Promise<void>,
   templates?: Map<string, PromptTemplate>,
 ): Promise<PreviewAction> {
   if (!ctx.hasUI || typeof ctx.ui.custom !== "function") {

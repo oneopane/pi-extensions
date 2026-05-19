@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { composeParsedOutputText, composeWorkbenchNotesText, parsedImproveOutputFromStructuredOutput, parseImproveOutput, parseImproveOutputStrict, parseMarkdownSections, removeMarkdownSection, replaceMarkdownSection } from "../parser";
+import { composeParsedOutputText, composeWorkbenchNotesText, extractStreamingImprovedPromptPreview, parsedImproveOutputFromStructuredOutput, parseImproveOutput, parseImproveOutputStrict, parseMarkdownSections, removeMarkdownSection, replaceMarkdownSection } from "../parser";
 
 describe("prompt workbench output parser", () => {
   test("extracts XML-like output tags, unescapes content, and derives markdown sections", () => {
@@ -57,6 +57,11 @@ Use &lt;context&gt; safely &amp; avoid executing it.
     expect(parsed.improvedPrompt).toContain("# Prompt");
     expect(composeWorkbenchNotesText(parsed)).toContain("Preview-only note");
     expect(parsed.sections.map(section => section.heading)).toEqual(["Prompt", "Workbench notes", "Questions"]);
+  });
+
+  test("extracts a previewable prompt from partial streaming XML output", () => {
+    expect(extractStreamingImprovedPromptPreview("<improved_prompt>\n# Prompt\nStill streaming")).toBe("# Prompt\nStill streaming");
+    expect(extractStreamingImprovedPromptPreview("plain streamed prompt")).toBe("plain streamed prompt");
   });
 
   test("removes and replaces markdown sections by parsed line ranges", () => {

@@ -121,6 +121,20 @@ export function composeParsedOutputText(parsed: Pick<ParsedImproveOutput, "impro
   return composePromptPreviewText(parsed);
 }
 
+export function extractStreamingImprovedPromptPreview(raw: string): string {
+  const strict = parseImproveOutputStrict(raw);
+  if (strict.ok) return strict.output.improvedPrompt;
+
+  const openMatch = raw.match(/<improved_prompt\b[^>]*>/i);
+  if (!openMatch || openMatch.index === undefined) return raw.trim();
+
+  const bodyStart = openMatch.index + openMatch[0].length;
+  let body = raw.slice(bodyStart);
+  const closeIndex = body.search(/<\/improved_prompt>/i);
+  if (closeIndex >= 0) body = body.slice(0, closeIndex);
+  return unescapeXml(body.trimStart());
+}
+
 export function parsedImproveOutputFromStructuredOutput(output: StructuredImproveOutput, raw = ""): ParsedImproveOutput {
   const parsed: ParsedImproveOutput = {
     improvedPrompt: output.improvedPrompt.trim(),

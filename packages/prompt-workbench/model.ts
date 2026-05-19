@@ -109,15 +109,29 @@ function readStructuredString(
   return trimmed || undefined;
 }
 
+function promptWorkbenchToolCallsFromMessage(msg: unknown): any[] | undefined {
+  const content = (msg as { content?: unknown })?.content;
+  if (!Array.isArray(content)) return undefined;
+  return content.filter((part: any) => part?.type === "toolCall" && part.name === PROMPT_WORKBENCH_OUTPUT_TOOL_NAME);
+}
+
+function promptWorkbenchStructuredDraftFromMessage(msg: unknown): string | undefined {
+  const toolCalls = promptWorkbenchToolCallsFromMessage(msg);
+  const selected = toolCalls?.[toolCalls.length - 1] as { arguments?: unknown } | undefined;
+  const args = selected?.arguments;
+  if (!args || typeof args !== "object" || Array.isArray(args)) return undefined;
+  const record = args as Record<string, unknown>;
+  const value = record.improvedPrompt ?? record.improved_prompt;
+  return typeof value === "string" ? value : undefined;
+}
+
 export function extractPromptWorkbenchStructuredOutput(msg: unknown): { output?: StructuredImproveOutput; diagnostics: ImproveOutputDiagnostic[] } {
   const diagnostics: ImproveOutputDiagnostic[] = [];
-  const content = (msg as { content?: unknown })?.content;
-  if (!Array.isArray(content)) {
+  const toolCalls = promptWorkbenchToolCallsFromMessage(msg);
+  if (!toolCalls) {
     diagnostics.push(diagnostic("warning", "missing-structured-tool-call", "Assistant message content was not an array"));
     return { diagnostics };
   }
-
-  const toolCalls = content.filter((part: any) => part?.type === "toolCall" && part.name === PROMPT_WORKBENCH_OUTPUT_TOOL_NAME);
   if (toolCalls.length === 0) {
     diagnostics.push(diagnostic("warning", "missing-structured-tool-call", `Assistant did not call ${PROMPT_WORKBENCH_OUTPUT_TOOL_NAME}`));
     return { diagnostics };
@@ -225,13 +239,19 @@ async function runPromptGenerationStream(params: {
   );
 
   const parts: Record<number, string> = {};
-  const update = () => {
+  let lastStreamUpdate = "";
+  const emitUpdate = (text: string | undefined) => {
+    if (!text || text === lastStreamUpdate) return;
+    lastStreamUpdate = text;
+    onUpdate?.(text);
+  };
+  const updateText = () => {
     const text = Object.keys(parts)
       .map(Number)
       .sort((a, b) => a - b)
       .map((index) => parts[index] ?? "")
       .join("\n");
-    onUpdate?.(text);
+    emitUpdate(text);
   };
 
   try {
@@ -239,7 +259,9 @@ async function runPromptGenerationStream(params: {
       if (ev?.type === "text_delta") {
         const i = typeof ev.contentIndex === "number" ? ev.contentIndex : 0;
         parts[i] = (parts[i] ?? "") + String(ev.delta ?? "");
-        update();
+        updateText();
+      } else if (useStructuredOutputTool && (ev?.type === "toolcall_delta" || ev?.type === "toolcall_end")) {
+        emitUpdate(promptWorkbenchStructuredDraftFromMessage(ev.partial ?? { content: ev.toolCall ? [ev.toolCall] : [] }));
       }
     }
   } catch {
