@@ -1,12 +1,27 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import promptWorkbenchExtension from "../index";
 import { PROMPT_PRESET_COMMANDS } from "../command-map";
-import { fakePi } from "../../../test/helpers";
+import { fakePi, withEnv } from "../../../test/helpers";
+
+const tempRoots: string[] = [];
+
+async function tempRoot(): Promise<string> {
+  const root = await mkdtemp(join(tmpdir(), "prompt-workbench-extension-"));
+  tempRoots.push(root);
+  return root;
+}
+
+afterEach(async () => {
+  await Promise.all(tempRoots.splice(0).map(root => rm(root, { recursive: true, force: true })));
+});
 
 describe("prompt workbench extension registration", () => {
-  test("registers prompt commands and does not expose removed clarify commands", () => {
+  test("registers prompt commands and does not expose removed clarify commands", async () => {
     const { pi, commands } = fakePi();
-    promptWorkbenchExtension(pi as any);
+    await promptWorkbenchExtension(pi as any);
 
     for (const commandName of PROMPT_PRESET_COMMANDS) {
       expect(commands[commandName]).toBeDefined();
@@ -17,5 +32,37 @@ describe("prompt workbench extension registration", () => {
     expect(commands["prompt:workbench"]?.description).toContain("Open the prompt workbench");
     expect(commands["prompt:refine"]?.description).toContain("correction note");
     expect(Object.keys(commands).filter(name => name.startsWith("clarify:"))).toEqual([]);
+  });
+
+  test("registers non-conflicting external recipe commands in parallel with hardcoded presets", async () => {
+    const root = await tempRoot();
+    const recipeDir = join(root, "recipes");
+    await mkdir(recipeDir, { recursive: true });
+    await writeFile(join(recipeDir, "phase-eight.recipe.json"), `${JSON.stringify({
+      schemaVersion: "prompt.recipe.v1",
+      assetType: "recipe",
+      id: "phase-eight",
+      label: "Phase Eight",
+      description: "Recipe command registration test",
+      command: { enabled: true, name: "prompt:phase-eight", description: "Prepare a phase-eight prompt" },
+      improvementGuidance: "Improve phase-eight notes.",
+    }, null, 2)}\n`);
+    await writeFile(join(recipeDir, "colliding.recipe.json"), `${JSON.stringify({
+      schemaVersion: "prompt.recipe.v1",
+      assetType: "recipe",
+      id: "colliding",
+      label: "Colliding",
+      description: "Should not replace hardcoded PRD command",
+      command: { enabled: true, name: "prompt:prd" },
+      improvementGuidance: "Improve colliding notes.",
+    }, null, 2)}\n`);
+
+    const { pi, commands } = fakePi();
+    await withEnv({ PROMPT_WORKBENCH_RECIPE_PATHS: recipeDir, XDG_CONFIG_HOME: join(root, "xdg") }, async () => {
+      await promptWorkbenchExtension(pi as any);
+    });
+
+    expect(commands["prompt:phase-eight"]?.description).toBe("Prepare a phase-eight prompt");
+    expect(commands["prompt:prd"]?.description).toContain("Improve rough notes using");
   });
 });

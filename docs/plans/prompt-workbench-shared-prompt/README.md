@@ -12,8 +12,9 @@ Status: active implementation plan and progress tracker, reorganized from `docs/
 - 2026-05-18: Phase 5 Prompt Workbench compatibility path completed with template-to-recipe adapters, optional recipe-backed workbench state, recipe-backed prompt builder, and targeted tests.
 - 2026-05-18: Phase 6 output contract/apply cleanup completed with `<workbench_notes>` parsing, prompt-only draft storage/apply behavior, preview notes display helpers, and tests.
 - 2026-05-18: Phase 7 external recipe loading completed with Prompt Workbench recipe path resolution, JSON/YAML file parsing, shared validation integration, source metadata, precedence overrides, diagnostics, and tests.
+- 2026-05-18: Phase 8 generated recipe commands completed with deterministic command-map construction, reserved/occupied/duplicate command diagnostics, prompt-namespace enforcement, extension startup registration, recipe-backed execution path, and tests.
 
-Current next step: Phase 8, generated recipe command registration in parallel with existing hardcoded commands.
+Current next step: Phase 9, migrate built-in prompt templates to an external recipe pack and define recipe-pack distribution.
 
 ## Core invariant
 

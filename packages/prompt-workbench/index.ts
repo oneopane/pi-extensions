@@ -2,10 +2,12 @@ import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-c
 import { PROMPT_PRESET_COMMANDS, getTemplateIdForCommand } from "./command-map";
 import { resolveCapture, resolveCorrectionNote } from "./capture";
 import { defaultContextSources, renderContextXml } from "./context";
-import { buildImprovementPrompt } from "./prompt-builder";
+import { buildImprovementPrompt, buildRecipeImprovementPrompt } from "./prompt-builder";
 import { loadPromptTemplates, requireTemplate } from "./template-loader";
+import { loadPromptRecipes, type LoadedPromptRecipe } from "./recipe-loader";
+import { registerRecipeCommands } from "./recipe-commands";
 import { parseImproveOutput } from "./parser";
-import { createWorkbenchState, getLatestWorkbenchState, addCorrectionNote, updateDraft } from "./state";
+import { createWorkbenchState, createRecipeWorkbenchState, getLatestWorkbenchState, addCorrectionNote, updateDraft } from "./state";
 import { generateImprovedPrompt } from "./model";
 import { configureWorkbench } from "./ui/workbench-overlay";
 import { generateAndShowPreviewInOverlay, showPreview } from "./ui/preview-overlay";
@@ -16,7 +18,7 @@ async function generateIntoState(ctx: ExtensionCommandContext, state: ReturnType
     ? [{ ...(state.contextSources.find((source) => source.type === "session-tail") ?? defaultContextSources()[0]!), enabled: true }]
     : state.contextSources;
   const contextXml = state.options.contextPolicy === "raw-only" ? "" : renderContextXml(ctx, contextSources);
-  const prompt = buildImprovementPrompt(state, contextXml);
+  const prompt = state.recipe ? await buildRecipeImprovementPrompt(state, contextXml) : buildImprovementPrompt(state, contextXml);
   if (ctx.hasUI) ctx.ui.setStatus?.("prompt-workbench", `Generating ${state.template.label}…`);
   try {
     const result = await generateImprovedPrompt({ ctx, prompt });
@@ -37,7 +39,7 @@ async function generateAndPreview(pi: ExtensionAPI, ctx: ExtensionCommandContext
           customType: "prompt-workbench",
           content: state.currentDraft ?? state.parsedOutput?.improvedPrompt ?? "",
           display: true,
-          details: { templateId: state.templateId, captureSource: state.captureSource, options: state.options },
+          details: { templateId: state.templateId, recipeId: state.recipeId, captureSource: state.captureSource, options: state.options },
         },
         { triggerTurn: false },
       );
@@ -117,7 +119,20 @@ async function runRefine(pi: ExtensionAPI, args: string, ctx: ExtensionCommandCo
   await generateAndPreview(pi, ctx, state, templates);
 }
 
-export default function promptWorkbenchExtension(pi: ExtensionAPI) {
+async function runRecipeCommand(pi: ExtensionAPI, commandName: string, loadedRecipe: LoadedPromptRecipe, args: string, ctx: ExtensionCommandContext): Promise<void> {
+  await ctx.waitForIdle();
+  const capture = await resolveCapture(args, ctx);
+  if (!capture) {
+    if (ctx.hasUI) ctx.ui.notify(`Usage: /${commandName} <rough notes> or put rough notes in the editor first.`, "warning");
+    return;
+  }
+
+  const templates = await loadPromptTemplates(ctx.cwd);
+  const state = createRecipeWorkbenchState({ capture, recipe: loadedRecipe.recipe });
+  await generateAndPreview(pi, ctx, state, templates);
+}
+
+export default async function promptWorkbenchExtension(pi: ExtensionAPI) {
   for (const commandName of PROMPT_PRESET_COMMANDS) {
     pi.registerCommand(commandName, {
       description: commandName === "prompt:improve" ? "Improve rough notes into a strong prompt" : `Improve rough notes using the ${getTemplateIdForCommand(commandName)} template`,
@@ -152,4 +167,18 @@ export default function promptWorkbenchExtension(pi: ExtensionAPI) {
       }
     },
   });
+
+  const recipes = await loadPromptRecipes(process.cwd());
+  registerRecipeCommands(
+    pi,
+    recipes,
+    (entry) => async (args, ctx) => {
+      try {
+        await runRecipeCommand(pi, entry.commandName, entry.loaded, args, ctx);
+      } catch (err) {
+        notifyError(ctx, err, `/${entry.commandName} failed`);
+      }
+    },
+    { occupiedCommands: PROMPT_PRESET_COMMANDS },
+  );
 }

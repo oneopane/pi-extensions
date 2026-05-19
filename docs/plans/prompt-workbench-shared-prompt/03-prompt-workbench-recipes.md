@@ -208,6 +208,13 @@ Shared still does not parse YAML. Prompt Workbench parses recipe files, then pas
 
 ## Generated commands
 
+Current Phase 8 implementation lives in:
+
+```text
+packages/prompt-workbench/recipe-commands.ts
+packages/prompt-workbench/index.ts
+```
+
 Recipe command field:
 
 ```yaml
@@ -223,6 +230,8 @@ If `name` is omitted and `enabled: true`, default to:
 prompt:<recipe.id>
 ```
 
+Prompt Workbench generated recipe commands currently require the `prompt:` namespace. Commands outside that namespace are skipped with a diagnostic.
+
 Reserved core commands:
 
 ```text
@@ -231,11 +240,14 @@ prompt:improve
 prompt:refine
 ```
 
-Collision policy:
+Implemented Phase 8 collision policy:
 
-- recipe command colliding with core command: skip and warn;
-- two recipes with same command: higher-precedence recipe wins;
-- during migration, recipe command colliding with hardcoded command: initially skip or prefer legacy, then later recipe-backed flow wins once parity is proven.
+- recipe command colliding with core command: skip and warn with `recipe-command-reserved`;
+- recipe command colliding with hardcoded preset command during parallel migration: skip and warn with `recipe-command-occupied`;
+- two recipes with the same generated command: higher-precedence loaded recipe wins and warns with `recipe-command-duplicate`;
+- recipe command outside `prompt:` namespace: skip and warn with `recipe-command-invalid-namespace`.
+
+Current generated command execution uses recipe-backed workbench state and `buildRecipeImprovementPrompt()`, while hardcoded preset commands still use the existing template-backed path.
 
 ## Base commands
 

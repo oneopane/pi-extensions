@@ -89,13 +89,22 @@ Current implementation: output hash is over final rendered text; input/options h
 
 19. During migration, if an external recipe collides with a hardcoded command, should legacy or recipe-backed command win?
 
-Current Phase 7 loader behavior resolves only recipe ID collisions by search precedence. Command collision policy is deferred to Phase 8.
+Resolved for Phase 8: hardcoded commands win during parallel migration. Colliding recipe commands are skipped with `recipe-command-occupied`. Switching existing preset commands to recipe-backed execution is deferred to a later phase.
 
 20. What exact command-collision diagnostics should Phase 8 expose to users?
 
+Resolved for Phase 8 command-map construction:
+
+- `recipe-command-reserved`
+- `recipe-command-occupied`
+- `recipe-command-duplicate`
+- `recipe-command-invalid-namespace`
+
+Open follow-up: decide how much of these diagnostics should be shown in user-facing UI versus tests/logs.
+
 21. Should recipe-generated commands reload dynamically when recipe files change, or only on extension reload?
 
-Current implementation only loads recipes when `loadPromptRecipes()` is called. No watcher/reload behavior exists yet.
+Current implementation loads recipes during extension startup and when `loadPromptRecipes()` is explicitly called. No watcher/reload behavior exists yet.
 
 22. Should project-local recipe commands appear only for the active cwd?
 

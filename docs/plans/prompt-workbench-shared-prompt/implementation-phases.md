@@ -295,7 +295,7 @@ Implemented artifacts:
 
 ## Phase 8 — Generated commands in parallel
 
-Status: next phase; not started.
+Status: complete as of 2026-05-18.
 
 Goal: add recipe-generated commands without removing hardcoded commands yet.
 
@@ -310,15 +310,26 @@ Items:
 4. Add deterministic collision policy.
 5. Keep current hardcoded commands.
 6. Generated commands use recipe-backed prompt builder.
+7. Require generated recipe commands to stay in the `prompt:` namespace for Phase 8.
+8. Keep hardcoded preset commands winning over recipe commands during parallel migration.
 
 Acceptance criteria:
 
-- Existing commands still exist.
-- Non-conflicting recipe commands register.
-- Collisions produce understandable diagnostics.
-- Generated command can run end-to-end with a test recipe.
+- Existing commands still exist. ✅
+- Non-conflicting recipe commands register. ✅
+- Collisions produce understandable diagnostics. ✅
+- Generated command can run end-to-end with a test recipe. ✅
+
+Implemented artifacts:
+
+- `packages/prompt-workbench/recipe-commands.ts`
+- `packages/prompt-workbench/index.ts`
+- `packages/prompt-workbench/test/recipe-commands.test.ts`
+- `packages/prompt-workbench/test/extension-registration.test.ts`
 
 ## Phase 9 — Migrate built-ins to external recipe pack
+
+Status: next phase; not started.
 
 Goal: preserve current domain command behavior without runtime built-ins long term.
 

@@ -30,10 +30,14 @@ Completed:
   - source metadata with path/URI/scope/SHA-256,
   - precedence overrides,
   - diagnostics for parse/validation/default-option issues.
+- Generated recipe command registration in parallel with hardcoded commands:
+  - deterministic command map,
+  - reserved/occupied/duplicate command diagnostics,
+  - hardcoded commands win during parallel migration,
+  - generated commands use recipe-backed prompt generation.
 
 Not started yet:
 
-- Generated recipe command registration.
 - Recipe-backed execution for current preset commands.
 - External recipe pack migration for current built-ins.
 - Legacy command map/template removal.
@@ -126,11 +130,11 @@ Implemented in Prompt Workbench:
 - merge by ID according to precedence,
 - return loaded recipes plus diagnostics.
 
-Generated commands remain intentionally unwired until Phase 8.
+Phase 8 now wires non-conflicting generated recipe commands while keeping hardcoded commands in place.
 
 ## Command migration
 
-Stage 1:
+Stage 1: implemented.
 
 - keep hardcoded commands;
 - load recipes;

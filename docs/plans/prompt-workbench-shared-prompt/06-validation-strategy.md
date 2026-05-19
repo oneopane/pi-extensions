@@ -117,7 +117,9 @@ Validate:
 - recipe loader returns diagnostics instead of crashing on invalid files;
 - recipe loader handles missing dirs, JSON/YAML files, validation errors, schema-alias warnings, source hashes, and precedence overrides;
 - recipe loader warns about defaults Prompt Workbench will ignore;
-- command collisions are deterministic and visible in Phase 8;
+- generated recipe command map skips reserved, occupied, and non-`prompt:` names with diagnostics;
+- generated recipe command map lets higher-precedence recipes win duplicate generated command names;
+- extension startup registers non-conflicting generated recipe commands while keeping hardcoded preset commands;
 - `/prompt:workbench` works with no recipes installed;
 - `/prompt:improve` works with no external recipes installed;
 - default accept inserts only `parsedOutput.improvedPrompt` after apply cleanup.
@@ -135,7 +137,7 @@ bun run test:prompt-workbench
 Result at the time of this doc update:
 
 ```text
-34 pass
+40 pass
 0 fail
 ```
 
