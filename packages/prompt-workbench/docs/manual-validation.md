@@ -80,7 +80,20 @@ Requires the current preset recipe pack from above.
 1. Generate any prompt with `/prompt:improve`.
 2. Run `/prompt:refine actually make it a read-only investigation with no file edits`.
 3. Confirm the correction note overrides the earlier draft.
-4. Restart/reload and run `/prompt:refine ...` without prior state; confirm it gracefully uses active editor text or asks for fallback input.
+4. Generate another artifact, then run `/prompt:refine --patch add one acceptance criterion about no file edits`.
+5. Confirm patch mode either updates structured artifact fields and re-renders the prompt, or shows a validation warning and falls back to whole regeneration.
+6. Restart/reload and run `/prompt:refine ...` without prior state; confirm it gracefully uses active editor text or asks for fallback input.
+
+## Recipes, export, feedback, and persistence
+
+1. Run `/prompt:recipes doctor` and confirm search directories, provenance categories, diagnostics, command map, and target profiles are readable.
+2. Run `/prompt:recipes import ./path/to/example.recipe.yaml` with a harmless recipe file and confirm it is copied into `.pi/prompt-workbench/recipes/` without executing downstream work.
+3. Generate an artifact and run `/prompt:export --format artifact-json --output /tmp/prompt-workbench-export/`.
+4. Confirm the file name contains the artifact ID/hash, validates as JSON, and excludes raw capture/context excerpts by default.
+5. Run `/prompt:export --format artifact-json --include-raw-capture --include-context-excerpts --output /tmp/prompt-workbench-export/` only with non-sensitive test data and confirm explicit privacy fields are included.
+6. Run `/prompt:export --format handoff-envelope-json --output /tmp/prompt-workbench-export/handoff.json` and confirm `preparationBoundary.executionAllowed` is `false` and no execution adapter/command exists.
+7. Run `/prompt:feedback accepted` and confirm only compact metadata is recorded/displayed by default.
+8. Switch session branches with `/tree` after preparing artifacts and confirm Prompt Workbench restores the latest compact artifact manifest metadata for the active branch when possible.
 
 ## Shortcuts
 

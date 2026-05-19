@@ -1,4 +1,5 @@
 import type { PiLiveTargetSnapshot, PromptArtifact, PromptArtifactDraft, PromptRecipe, PromptRecipeRenderResult, PromptTargetProfileId } from "@oneopane/shared/prompt";
+import type { CompactPromptArtifactManifestEntry } from "./persistence";
 
 export type CaptureSource = "command-args" | "selected-text" | "active-editor" | "modal-editor";
 
@@ -166,6 +167,7 @@ export type WorkbenchState = {
   piLiveTargetSnapshot?: PiLiveTargetSnapshot;
   contextBundle?: ContextBundle;
   generationManifest?: WorkbenchGenerationManifest;
+  persistedArtifactManifest?: CompactPromptArtifactManifestEntry;
   correctionNotes: CorrectionNote[];
   createdAt: number;
   updatedAt: number;

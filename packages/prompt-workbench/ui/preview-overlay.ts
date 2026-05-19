@@ -22,8 +22,11 @@ function list(items: string[]): string {
 function artifactReviewText(state: WorkbenchState): string {
   const artifact = state.promptArtifact;
   if (!artifact) return "";
+  const activeContext = state.contextBundle?.sources.filter(source => !source.omitted) ?? [];
+  const omittedContext = state.contextBundle?.omittedSources ?? state.contextBundle?.sources.filter(source => source.omitted) ?? [];
   return [
     `# Prompt artifact review`,
+    `**Artifact:** ${artifact.id}\n\n**Target profile:** ${artifact.targetCompatibility.targetProfileId}\n\n**Lint:** ${artifact.lint.status}\n\n**Target compatibility:** ${artifact.targetCompatibility.status}`,
     `## Objective\n\n${artifact.intent.objective || "_missing_"}`,
     artifact.deliverable ? `## Deliverable\n\n${list([artifact.deliverable.description, artifact.deliverable.kind ? `Kind: ${artifact.deliverable.kind}` : undefined, artifact.deliverable.format ? `Format: ${artifact.deliverable.format}` : undefined, ...(artifact.deliverable.requiredSections ?? []).map(section => `Required section: ${section}`), ...(artifact.deliverable.outputExpectations ?? []).map(item => `Expectation: ${item}`)].filter((item): item is string => Boolean(item)))}` : `## Deliverable\n\n_missing_`,
     `## Assumptions\n\n${list(artifact.assumptions.map(item => `${item.text}${item.confidence ? ` (confidence: ${item.confidence})` : ""}`))}`,
@@ -31,8 +34,10 @@ function artifactReviewText(state: WorkbenchState): string {
     `## Open questions\n\n${list(artifact.openQuestions.map(item => `${item.blocking ? "[blocking] " : ""}${item.question}`))}`,
     `## Acceptance criteria\n\n${list(artifact.acceptanceCriteria.map(item => `${item.required === false ? "[optional] " : ""}${item.text}`))}`,
     `## Verification\n\n${list(artifact.verification.map(item => `${item.required === false ? "[optional] " : ""}${item.text}`))}`,
+    `## Context evidence\n\n${list(activeContext.map(item => `${item.id} — ${item.title}; trust=${item.trust}; privacy=${item.privacyClass}; sha256=${item.sha256.slice(0, 12)}${item.truncated ? "; truncated" : ""}`))}`,
+    `## Omitted context\n\n${list(omittedContext.map(item => `${item.id} — ${item.title}; reason=${item.omitReason ?? "omitted"}; trust=${item.trust}; privacy=${item.privacyClass}`))}`,
     `## Context claims\n\n${list(artifact.contextUsageClaims.map(item => `${item.sourceId}: ${item.usedFor.join(", ")}${item.note ? ` — ${item.note}` : ""}`))}`,
-    `## Lint (${artifact.lint.status})\n\n${list(artifact.lint.diagnostics.map(item => `${item.severity} ${item.code}: ${item.message}`))}`,
+    `## Lint report (${artifact.lint.status})\n\n${list(artifact.lint.diagnostics.map(item => `${item.severity} ${item.code}: ${item.message}`))}`,
     `## Target compatibility (${artifact.targetCompatibility.status})\n\nTarget: ${artifact.targetCompatibility.targetProfileId}\n\n${list(artifact.targetCompatibility.diagnostics.map(item => `${item.severity} ${item.code}: ${item.message}`))}`,
     `## Provenance\n\n${list(Object.entries(artifact.provenance).map(([key, value]) => `${key}: ${String(value)}`))}`,
     `## Final prompt\n\n${artifact.renderedPrompt.text}`,

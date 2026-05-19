@@ -1,7 +1,7 @@
-import { mkdir, writeFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { mkdir, stat, writeFile } from "node:fs/promises";
+import { basename, dirname, extname, join, resolve } from "node:path";
 import { promptArtifactHashInput, type LintSummary, type PromptArtifact, type PromptArtifactApprovalState, type PromptTargetProfileId } from "@oneopane/shared/prompt";
-import type { WorkbenchState } from "./types";
+import type { ContextBundle, WorkbenchState } from "./types";
 
 export type PromptWorkbenchPrivacyMode = "hashes-only" | "include-user-capture" | "include-context-excerpts";
 export type PromptWorkbenchExportFormat = "artifact-json" | "handoff-envelope-json";
@@ -38,6 +38,7 @@ export interface PreparedPromptHandoffEnvelope {
 export interface CompactPromptArtifactManifestEntry {
   customType: "prompt-workbench:artifact-manifest";
   schemaVersion: "promptWorkbench.artifactManifest.v1";
+  persistenceNote: "custom-entry-not-in-llm-context";
   stateId: string;
   artifactId: string;
   artifactSha256: string;
@@ -96,6 +97,7 @@ export function createCompactPromptArtifactManifest(state: WorkbenchState, priva
     artifactId: artifact.id,
     artifactSha256: promptArtifactHashInput(artifact),
     finalPromptSha256: artifact.finalPromptSha256,
+    persistenceNote: "custom-entry-not-in-llm-context",
     targetProfileId: artifact.provenance.targetProfileId,
     approvalState: artifact.approvalState,
     lintStatus: artifact.lint.status,
@@ -117,6 +119,7 @@ export async function persistCompactPromptArtifactEntry(pi: unknown, state: Work
   if (!entry) return;
   const anyPi = pi as any;
   if (typeof anyPi.appendEntry === "function") {
+    // Pi session-format docs: `custom` entries are extension state and do not participate in LLM context.
     await anyPi.appendEntry({ type: "custom", customType: entry.customType, data: entry });
   }
   if (typeof anyPi.events?.emit === "function") {
@@ -132,19 +135,110 @@ export async function persistCompactPromptArtifactEntry(pi: unknown, state: Work
   }
 }
 
-export function exportPromptArtifactJson(artifact: PromptArtifact, options: { includeRawCapture?: boolean; includeContextExcerpts?: boolean } = {}): string {
-  return JSON.stringify({
+export interface PromptWorkbenchExportOptions {
+  includeRawCapture?: boolean;
+  includeContextExcerpts?: boolean;
+  rawCapture?: string;
+  contextBundle?: ContextBundle;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+export function isCompactPromptArtifactManifestEntry(value: unknown): value is CompactPromptArtifactManifestEntry {
+  return isRecord(value)
+    && value.customType === "prompt-workbench:artifact-manifest"
+    && value.schemaVersion === "promptWorkbench.artifactManifest.v1"
+    && typeof value.stateId === "string"
+    && typeof value.artifactId === "string"
+    && typeof value.artifactSha256 === "string"
+    && typeof value.finalPromptSha256 === "string";
+}
+
+function customEntryData(entry: unknown): unknown {
+  if (!isRecord(entry)) return undefined;
+  if (entry.type === "custom" && entry.customType === "prompt-workbench:artifact-manifest") return entry.data;
+  if (entry.type === "custom" && isRecord(entry.data) && entry.data.customType === "prompt-workbench:artifact-manifest") return entry.data;
+  if (entry.customType === "prompt-workbench:artifact-manifest") return entry;
+  return undefined;
+}
+
+export function findLatestCompactPromptArtifactManifestEntry(entries: readonly unknown[]): CompactPromptArtifactManifestEntry | undefined {
+  let latest: CompactPromptArtifactManifestEntry | undefined;
+  let latestTime = -1;
+  entries.forEach((entry, index) => {
+    const data = customEntryData(entry);
+    if (!isCompactPromptArtifactManifestEntry(data)) return;
+    const entryTime = Date.parse((isRecord(entry) && typeof entry.timestamp === "string" ? entry.timestamp : data.storedAt) ?? "") || index;
+    if (!latest || entryTime >= latestTime) {
+      latest = data;
+      latestTime = entryTime;
+    }
+  });
+  return latest;
+}
+
+async function readActiveBranchEntries(pi: unknown): Promise<unknown[]> {
+  const anyPi = pi as any;
+  if (typeof anyPi.getActiveBranchEntries === "function") return await anyPi.getActiveBranchEntries();
+  if (typeof anyPi.session?.getBranch === "function") return await anyPi.session.getBranch();
+  if (typeof anyPi.sessionManager?.getBranch === "function") return await anyPi.sessionManager.getBranch();
+  if (typeof anyPi.getEntries === "function") return await anyPi.getEntries();
+  if (typeof anyPi.session?.getEntries === "function") return await anyPi.session.getEntries();
+  return [];
+}
+
+export async function rehydratePromptWorkbenchFromActiveBranch(pi: unknown, state?: WorkbenchState): Promise<CompactPromptArtifactManifestEntry | undefined> {
+  const entries = await readActiveBranchEntries(pi);
+  const manifest = findLatestCompactPromptArtifactManifestEntry(entries);
+  if (manifest && state) {
+    state.persistedArtifactManifest = manifest;
+    state.targetProfileId ??= manifest.targetProfileId;
+    state.recipeId ??= manifest.recipeId;
+  }
+  return manifest;
+}
+
+export function exportPromptArtifactJson(artifact: PromptArtifact, options: PromptWorkbenchExportOptions = {}): string {
+  const payload: Record<string, unknown> = {
     ...artifact,
     exportPrivacy: {
       rawCaptureIncluded: Boolean(options.includeRawCapture),
       contextExcerptsIncluded: Boolean(options.includeContextExcerpts),
       defaultPersistence: "hashes-and-refs",
     },
-  }, null, 2);
+  };
+  if (options.includeRawCapture) payload.exportedRawCapture = options.rawCapture ?? null;
+  if (options.includeContextExcerpts) {
+    payload.exportedContextExcerpts = (options.contextBundle?.sources ?? [])
+      .filter(source => !source.omitted)
+      .map(source => ({ id: source.id, title: source.title, trust: source.trust, privacyClass: source.privacyClass, sha256: source.sha256, text: source.text, truncated: source.truncated }));
+  }
+  return JSON.stringify(payload, null, 2);
 }
 
-export async function writePromptWorkbenchExport(path: string, content: string): Promise<string> {
-  const out = resolve(path);
+export function defaultPromptWorkbenchExportFilename(artifact: PromptArtifact, format: PromptWorkbenchExportFormat): string {
+  const safeId = artifact.id.replace(/[^a-zA-Z0-9._-]+/g, "-").replace(/^-+|-+$/g, "") || "prompt-artifact";
+  const hash = promptArtifactHashInput(artifact).slice(0, 12);
+  const suffix = format === "handoff-envelope-json" ? "handoff-envelope" : "artifact";
+  return `${safeId}-${hash}-${suffix}.json`;
+}
+
+async function destinationIsDirectory(path: string): Promise<boolean> {
+  if (path.endsWith("/") || path.endsWith("\\")) return true;
+  try {
+    return (await stat(path)).isDirectory();
+  } catch {
+    return extname(basename(path)) === "";
+  }
+}
+
+export async function writePromptWorkbenchExport(path: string, content: string, options: { artifact?: PromptArtifact; format?: PromptWorkbenchExportFormat } = {}): Promise<string> {
+  const resolved = resolve(path);
+  const out = options.artifact && options.format && await destinationIsDirectory(resolved)
+    ? join(resolved, defaultPromptWorkbenchExportFilename(options.artifact, options.format))
+    : resolved;
   await mkdir(dirname(out), { recursive: true });
   await writeFile(out, content, "utf8");
   return out;

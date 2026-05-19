@@ -10,6 +10,8 @@ describe("prompt target profiles", () => {
     expect(profiles.map(profile => profile.id)).toContain("chatgpt.prompt.v1");
     expect(profiles.map(profile => profile.id)).toContain("pam.placeholder.v1");
     expect(profiles.every(profile => profile.inert)).toBe(true);
+    expect(profiles.every(profile => (profile.renderHints?.sectionOrder?.length ?? 0) > 0)).toBe(true);
+    expect(profiles.every(profile => validatePromptTargetProfile(profile).ok)).toBe(true);
     expect(profiles.find(profile => profile.id === "pam.placeholder.v1")?.description).toContain("not an adapter");
   });
 

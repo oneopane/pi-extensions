@@ -12,9 +12,9 @@ import { checkImproveOutputCompliance, validateCompilerPromptPreflight } from ".
 import { createRecipeWorkbenchState, getLatestWorkbenchState, addCorrectionNote, updateDraft } from "./state";
 import { generateImprovedPrompt } from "./model";
 import { createPromptWorkbenchFeedback, persistPromptWorkbenchFeedback, type PromptWorkbenchOutcome } from "./feedback";
-import { createPreparedPromptHandoffEnvelope, exportPromptArtifactJson, persistCompactPromptArtifactEntry } from "./persistence";
+import { createPreparedPromptHandoffEnvelope, exportPromptArtifactJson, persistCompactPromptArtifactEntry, rehydratePromptWorkbenchFromActiveBranch, writePromptWorkbenchExport, type PromptWorkbenchExportFormat } from "./persistence";
 import { applyRefinementPatch, buildRefinementPatchPrompt, extractRefinementPatchFromText } from "./refinement-patch";
-import { showRecipesDoctor } from "./recipes-command";
+import { getPromptWorkbenchArgumentCompletions, showRecipesDoctor } from "./recipes-command";
 import { capturePiLiveTargetSnapshot } from "./target-snapshot";
 import { configureWorkbench } from "./ui/workbench-overlay";
 import { generateAndShowPreviewInOverlay, showPreview } from "./ui/preview-overlay";
@@ -113,6 +113,7 @@ async function generateIntoState(pi: ExtensionAPI, ctx: ExtensionCommandContext,
 }
 
 async function generateAndPreview(pi: ExtensionAPI, ctx: ExtensionCommandContext, state: ReturnType<typeof createRecipeWorkbenchState>): Promise<void> {
+  await rehydratePromptWorkbenchFromActiveBranch(pi, state);
   for (let attempts = 0; attempts < 20; attempts++) {
     if (!ctx.hasUI) {
       await generateIntoState(pi, ctx, state);
@@ -217,17 +218,50 @@ async function runRefine(pi: ExtensionAPI, args: string, ctx: ExtensionCommandCo
   await generateAndPreview(pi, ctx, state);
 }
 
+function splitCommandArgs(args: string): string[] {
+  return args.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g)?.map(part => part.replace(/^(["'])(.*)\1$/, "$2")) ?? [];
+}
+
+function readFlagValue(parts: string[], names: string[]): string | undefined {
+  for (let index = 0; index < parts.length; index++) {
+    const part = parts[index]!;
+    for (const name of names) {
+      if (part === name) return parts[index + 1];
+      if (part.startsWith(`${name}=`)) return part.slice(name.length + 1);
+    }
+  }
+  return undefined;
+}
+
+function parseExportArgs(args: string): { format: PromptWorkbenchExportFormat; outputPath?: string; includeRawCapture: boolean; includeContextExcerpts: boolean } {
+  const parts = splitCommandArgs(args);
+  const formatValue = readFlagValue(parts, ["--format", "-f"]);
+  const format: PromptWorkbenchExportFormat = formatValue === "handoff-envelope-json" || parts.includes("handoff-envelope-json") || parts.includes("handoff")
+    ? "handoff-envelope-json"
+    : "artifact-json";
+  return {
+    format,
+    outputPath: readFlagValue(parts, ["--output", "--out", "--file", "-o"]) ?? readFlagValue(parts, ["--output-dir", "--dir"]),
+    includeRawCapture: parts.includes("--include-raw-capture"),
+    includeContextExcerpts: parts.includes("--include-context-excerpts"),
+  };
+}
+
 async function runExport(pi: ExtensionAPI, args: string, ctx: ExtensionCommandContext): Promise<void> {
   const state = getLatestWorkbenchState();
   if (!state?.promptArtifact) {
     if (ctx.hasUI) ctx.ui.notify("No prompt artifact is available to export.", "warning");
     return;
   }
-  const format = /handoff/.test(args) ? "handoff-envelope-json" : "artifact-json";
-  const payload = format === "handoff-envelope-json"
+  const parsed = parseExportArgs(args);
+  const payload = parsed.format === "handoff-envelope-json"
     ? JSON.stringify(createPreparedPromptHandoffEnvelope(state.promptArtifact), null, 2)
-    : exportPromptArtifactJson(state.promptArtifact, { includeRawCapture: /--include-raw-capture/.test(args), includeContextExcerpts: /--include-context-excerpts/.test(args) });
-  await pi.sendMessage({ customType: "prompt-workbench:export", content: payload, display: true, details: { format, artifactId: state.promptArtifact.id, executionAllowed: false } }, { triggerTurn: false });
+    : exportPromptArtifactJson(state.promptArtifact, { includeRawCapture: parsed.includeRawCapture, includeContextExcerpts: parsed.includeContextExcerpts, rawCapture: state.rawCapture, contextBundle: state.contextBundle });
+  let writtenPath: string | undefined;
+  if (parsed.outputPath) {
+    writtenPath = await writePromptWorkbenchExport(parsed.outputPath, payload, { artifact: state.promptArtifact, format: parsed.format });
+  }
+  await pi.sendMessage({ customType: "prompt-workbench:export", content: writtenPath ? `Exported ${parsed.format} to ${writtenPath}` : payload, display: true, details: { format: parsed.format, artifactId: state.promptArtifact.id, executionAllowed: false, outputPath: writtenPath, includeRawCapture: parsed.includeRawCapture, includeContextExcerpts: parsed.includeContextExcerpts } }, { triggerTurn: false });
 }
 
 async function runRecipes(pi: ExtensionAPI, args: string, ctx: ExtensionCommandContext, recipes: Awaited<ReturnType<typeof loadPromptRecipes>>): Promise<void> {
@@ -287,6 +321,7 @@ export default async function promptWorkbenchExtension(pi: ExtensionAPI) {
 
   pi.registerCommand("prompt:refine", {
     description: "Add a latest-wins correction note and regenerate the current prompt workbench draft; use --patch for artifact patch refinement",
+    getArgumentCompletions: (prefix: string) => getPromptWorkbenchArgumentCompletions(prefix, recipes),
     handler: async (args, ctx) => {
       try {
         await runRefine(pi, args, ctx);
@@ -298,6 +333,7 @@ export default async function promptWorkbenchExtension(pi: ExtensionAPI) {
 
   pi.registerCommand("prompt:recipes", {
     description: "Show Prompt Workbench recipe search dirs, loaded recipes, diagnostics, provenance, command collisions, and target profiles",
+    getArgumentCompletions: (prefix: string) => getPromptWorkbenchArgumentCompletions(prefix, recipes),
     handler: async (args, ctx) => {
       try {
         await runRecipes(pi, args, ctx, recipes);
@@ -309,6 +345,7 @@ export default async function promptWorkbenchExtension(pi: ExtensionAPI) {
 
   pi.registerCommand("prompt:export", {
     description: "Export the latest prompt artifact JSON or inert handoff envelope",
+    getArgumentCompletions: (prefix: string) => getPromptWorkbenchArgumentCompletions(prefix, recipes),
     handler: async (args, ctx) => {
       try {
         await runExport(pi, args, ctx);
@@ -320,6 +357,7 @@ export default async function promptWorkbenchExtension(pi: ExtensionAPI) {
 
   pi.registerCommand("prompt:feedback", {
     description: "Record optional Prompt Workbench outcome feedback as compact metadata",
+    getArgumentCompletions: (prefix: string) => getPromptWorkbenchArgumentCompletions(prefix, recipes),
     handler: async (args, ctx) => {
       try {
         await runFeedback(pi, args, ctx);

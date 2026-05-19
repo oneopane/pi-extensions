@@ -18,6 +18,11 @@ export interface PromptTargetProfile {
   disallowedSections?: string[];
   handoffRequirements?: string[];
   compatibilityChecks?: string[];
+  renderHints?: {
+    sectionOrder?: string[];
+    tone?: string;
+    reminder?: string;
+  };
   /** Profiles are render/compatibility metadata only. They must never execute downstream work. */
   inert: true;
 }
@@ -64,6 +69,7 @@ export const BUILTIN_TARGET_PROFILES: readonly PromptTargetProfile[] = [
     maxPromptBytes: 32_000,
     requiredSections: ["objective"],
     compatibilityChecks: ["byte-budget", "required-sections"],
+    renderHints: { sectionOrder: ["objective", "context", "constraints", "deliverable", "acceptanceCriteria", "verification"], tone: "portable" },
     inert: true,
   },
   {
@@ -78,6 +84,7 @@ export const BUILTIN_TARGET_PROFILES: readonly PromptTargetProfile[] = [
     maxPromptBytes: 60_000,
     requiredSections: ["objective"],
     compatibilityChecks: ["byte-budget", "required-sections", "pi-live-snapshot"],
+    renderHints: { sectionOrder: ["objective", "context", "constraints", "deliverable", "acceptanceCriteria", "verification"], reminder: "Prepared for a future explicit Pi turn; do not submit automatically." },
     inert: true,
   },
   {
@@ -92,6 +99,7 @@ export const BUILTIN_TARGET_PROFILES: readonly PromptTargetProfile[] = [
     maxPromptBytes: 48_000,
     requiredSections: ["objective", "deliverable", "acceptanceCriteria", "verification"],
     compatibilityChecks: ["byte-budget", "required-sections"],
+    renderHints: { sectionOrder: ["objective", "constraints", "deliverable", "acceptanceCriteria", "verification"], tone: "implementation-ready" },
     inert: true,
   },
   {
@@ -106,6 +114,7 @@ export const BUILTIN_TARGET_PROFILES: readonly PromptTargetProfile[] = [
     maxPromptBytes: 24_000,
     requiredSections: ["objective"],
     compatibilityChecks: ["byte-budget", "required-sections"],
+    renderHints: { sectionOrder: ["objective", "context", "deliverable"], tone: "chat-friendly" },
     inert: true,
   },
   {
@@ -121,6 +130,7 @@ export const BUILTIN_TARGET_PROFILES: readonly PromptTargetProfile[] = [
     requiredSections: ["objective", "deliverable", "acceptanceCriteria", "verification"],
     handoffRequirements: ["explicit user export", "no automatic invocation"],
     compatibilityChecks: ["byte-budget", "required-sections", "inert-profile"],
+    renderHints: { sectionOrder: ["objective", "deliverable", "acceptanceCriteria", "verification"], reminder: "Export only; no runtime invocation is implied." },
     inert: true,
   },
 ] as const;
@@ -136,7 +146,7 @@ export function getPromptTargetProfile(profileId: PromptTargetProfileId | undefi
 }
 
 export function listPromptTargetProfiles(): PromptTargetProfile[] {
-  return BUILTIN_TARGET_PROFILES.map(profile => ({ ...profile, requiredSections: profile.requiredSections ? [...profile.requiredSections] : undefined, disallowedSections: profile.disallowedSections ? [...profile.disallowedSections] : undefined, handoffRequirements: profile.handoffRequirements ? [...profile.handoffRequirements] : undefined, compatibilityChecks: profile.compatibilityChecks ? [...profile.compatibilityChecks] : undefined }));
+  return BUILTIN_TARGET_PROFILES.map(profile => ({ ...profile, requiredSections: profile.requiredSections ? [...profile.requiredSections] : undefined, disallowedSections: profile.disallowedSections ? [...profile.disallowedSections] : undefined, handoffRequirements: profile.handoffRequirements ? [...profile.handoffRequirements] : undefined, compatibilityChecks: profile.compatibilityChecks ? [...profile.compatibilityChecks] : undefined, renderHints: profile.renderHints ? { ...profile.renderHints, sectionOrder: profile.renderHints.sectionOrder ? [...profile.renderHints.sectionOrder] : undefined } : undefined }));
 }
 
 export function isKnownPromptTargetProfileId(profileId: PromptTargetProfileId | undefined): boolean {
@@ -158,10 +168,19 @@ export function validatePromptTargetProfile(profile: unknown): TargetProfileVali
   if (typeof record.supportsXml !== "boolean") diagnostics.push(diag("error", "invalid-target-profile-field", "Target profile supportsXml must be boolean", "$.supportsXml"));
   if (record.maxPromptBytes !== undefined && (typeof record.maxPromptBytes !== "number" || !Number.isFinite(record.maxPromptBytes) || record.maxPromptBytes <= 0)) diagnostics.push(diag("error", "invalid-target-profile-field", "Target profile maxPromptBytes must be a positive number", "$.maxPromptBytes"));
 
-  const serialized = JSON.stringify(record).toLowerCase();
-  for (const forbidden of ["adapter", "command", "invoke", "execute", "toolpolicy", "agentid", "pamagent"]) {
-    if (serialized.includes(forbidden)) diagnostics.push(diag("error", "target-profile-execution-surface", `Target profile appears to contain execution surface '${forbidden}'`, "$"));
-  }
+  const forbiddenKeys = new Set(["adapter", "executionAdapter", "command", "commands", "tool", "tools", "toolPolicy", "agentId", "runtimeAgentId", "invoke", "execute", "handler", "autoRun"]);
+  const visit = (nested: unknown, path: string): void => {
+    if (!nested || typeof nested !== "object") return;
+    if (Array.isArray(nested)) {
+      nested.forEach((item, index) => visit(item, `${path}[${index}]`));
+      return;
+    }
+    for (const [key, child] of Object.entries(nested as Record<string, unknown>)) {
+      if (forbiddenKeys.has(key)) diagnostics.push(diag("error", "target-profile-execution-surface", `Target profile must not contain execution surface field '${key}'`, `${path}.${key}`));
+      visit(child, `${path}.${key}`);
+    }
+  };
+  visit(record, "$");
   return { ok: diagnostics.every(item => item.severity !== "error" && item.severity !== "blocking"), diagnostics };
 }
 

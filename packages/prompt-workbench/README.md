@@ -8,11 +8,31 @@ These commands are always registered:
 
 - `/prompt:improve` — generic prompt improvement
 - `/prompt:workbench` — configure options and context before generation
-- `/prompt:refine` — add a latest-wins correction note and regenerate
+- `/prompt:refine` — add a latest-wins correction note and regenerate; add `--patch` to ask for a data-only artifact patch first and fall back to whole regeneration if invalid
+- `/prompt:recipes doctor|reload|import <file>` — inspect recipe search paths, provenance, diagnostics, generated commands, target profiles, or import a data-only recipe file into `<cwd>/.pi/prompt-workbench/recipes/`
+- `/prompt:export [--format artifact-json|handoff-envelope-json] [--output <file-or-dir>] [--include-raw-capture] [--include-context-excerpts]` — export the latest artifact or inert handoff envelope
+- `/prompt:feedback <accepted|rejected|manual-edited|downstream-success|downstream-failure> [--include-notes]` — record optional compact outcome metadata
 
 Domain commands such as `/prompt:prd`, `/prompt:dictation`, and `/prompt:investigate` are generated from external recipes. Install the current preset recipe pack if you want the historical preset commands.
 
 Input priority is command args, future selected-text hook, active editor contents, then a modal editor fallback.
+
+## Strict preparation boundary
+
+Prompt Workbench prepares prompts and artifacts only. It may render, preview, copy, insert after explicit user action, export JSON, persist compact metadata, and emit inert metadata events. It must not submit generated prompts, call `sendUserMessage` with generated prompts, invoke downstream tools, invoke PAM, or add execution adapters to target profiles.
+
+Session persistence uses Pi `custom` entries for compact artifact manifests. Pi's session format treats `custom` entries as extension state that does not participate in LLM context; `custom_message` is the context-including mechanism and Prompt Workbench avoids it for artifact persistence.
+
+## Artifact, target profiles, and export semantics
+
+Each successful generation normalizes a `PromptArtifact`, runs lint and target compatibility checks, then deterministically renders the final prompt text from the artifact. Target profiles such as `generic.prompt.v1`, `pi.prompt.v1`, `coding-agent.generic.v1`, `chatgpt.prompt.v1`, and `pam.placeholder.v1` are inert render/compatibility metadata. Profile IDs are shown in preview and export; profiles may include render hints but no commands, tools, adapters, or automatic handoff behavior.
+
+`/prompt:export` supports:
+
+- `artifact-json` — full artifact JSON plus export privacy metadata.
+- `handoff-envelope-json` — an inert prepared-prompt envelope with `executionAllowed: false` and no execution adapter.
+
+Raw capture and context excerpts are excluded by default. Add `--include-raw-capture` or `--include-context-excerpts` only when you explicitly want those fields in the exported artifact JSON.
 
 ## Current preset recipe pack
 
