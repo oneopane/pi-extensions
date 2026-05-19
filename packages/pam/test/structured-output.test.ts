@@ -31,7 +31,7 @@ async function setupTypedAgent(store: MeshStore, id = "typed-agent") {
 }
 async function withFakeStructured<T>(payload: unknown | undefined, fn: () => Promise<T>, extras: Record<string, string | undefined> = {}): Promise<T> {
   const previous: Record<string, string | undefined> = {};
-  for (const key of ["PAM_FAKE_SDK_DISPATCH", "PAM_FAKE_STRUCTURED_OUTPUT_JSON", "PAM_FAKE_STRUCTURED_OUTPUT_REPAIR_JSON", "PAM_FAKE_STRUCTURED_OUTPUT_MODE"]) previous[key] = process.env[key];
+  for (const key of ["PAM_FAKE_SDK_DISPATCH", "PAM_FAKE_STRUCTURED_OUTPUT_JSON", "PAM_FAKE_STRUCTURED_OUTPUT_REPAIR_JSON", "PAM_FAKE_STRUCTURED_OUTPUT_MODE", "PAM_FAKE_STRUCTURED_OUTPUT_ASSISTANT_TEXT"]) previous[key] = process.env[key];
   process.env.PAM_FAKE_SDK_DISPATCH = "1";
   if (payload === undefined) delete process.env.PAM_FAKE_STRUCTURED_OUTPUT_JSON; else process.env.PAM_FAKE_STRUCTURED_OUTPUT_JSON = JSON.stringify(payload);
   for (const [key, value] of Object.entries(extras)) if (value === undefined) delete process.env[key]; else process.env[key] = value;
@@ -89,6 +89,25 @@ describe("structured output runtime", () => {
     expect(result.status).toBe("failed");
     expect(result.structuredOutput?.status).toBe("output_invalid");
     expect(result.structuredOutput?.failureKind).toBe("model_never_called_final_tool");
+  });
+
+  test("missing final tool can be repaired with a final-output follow-up", async () => {
+    const store = await tempStore();
+    await setupTypedAgent(store);
+    const result = await withFakeStructured(undefined, () => callAgentService(serviceContext(store), { agent: "typed-agent", task: "Forget then repair output", target: "new" }), { PAM_FAKE_STRUCTURED_OUTPUT_MODE: "missing", PAM_FAKE_STRUCTURED_OUTPUT_REPAIR_JSON: JSON.stringify({ summary: "repaired", files: ["fixed.ts"] }) });
+    expect(result.status).toBe("succeeded");
+    expect(result.structuredOutput).toMatchObject({ status: "succeeded", output: { summary: "repaired", files: ["fixed.ts"] }, repairAttempts: 1 });
+  });
+
+  test("missing final tool accepts schema-valid assistant JSON fallback", async () => {
+    const store = await tempStore();
+    await setupTypedAgent(store);
+    const assistantText = JSON.stringify({ summary: "fallback", files: ["summary.md"] });
+    const result = await withFakeStructured(undefined, () => callAgentService(serviceContext(store), { agent: "typed-agent", task: "Return JSON but no final tool", target: "new" }), { PAM_FAKE_STRUCTURED_OUTPUT_MODE: "missing", PAM_FAKE_STRUCTURED_OUTPUT_ASSISTANT_TEXT: assistantText });
+    expect(result.status).toBe("succeeded");
+    expect(result.finalResponse).toBe(assistantText);
+    expect(result.structuredOutput).toMatchObject({ status: "succeeded", output: { summary: "fallback", files: ["summary.md"] }, captureMethod: "assistant_text_fallback" });
+    expect(result.structuredOutput?.warnings?.join("\n")).toContain("did not call pam_final_output");
   });
 
   test("schema-invalid payload can be repaired once", async () => {

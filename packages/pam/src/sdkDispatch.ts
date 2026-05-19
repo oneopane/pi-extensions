@@ -90,6 +90,14 @@ function customToolNames(policy: EffectivePolicy | undefined, finalOutputConfig:
   if (finalOutputConfig) names.push(PAM_FINAL_OUTPUT_TOOL);
   return [...new Set(names)].sort();
 }
+function missingFinalOutputRepairPrompt(assistantText: string): string {
+  const previous = assistantText.trim().slice(-4000);
+  return [
+    `You did not call ${PAM_FINAL_OUTPUT_TOOL}. Your next response must call ${PAM_FINAL_OUTPUT_TOOL} with the final structured result that matches its schema.`,
+    "Do not answer in prose. Do not explain the correction. Only call the final-output tool.",
+    previous ? `Previous assistant text to convert:\n${previous}` : undefined
+  ].filter(Boolean).join("\n\n");
+}
 function emitDispatchProgress(request: SdkDispatchRequest, raw: unknown, normalized: Json | undefined, eventCount: number, textLength: number): void {
   if (!request.onEvent) return;
   try {
@@ -181,7 +189,10 @@ function fakeSdkDispatch(request: SdkDispatchRequest): SdkDispatchResult {
   const fakePayload = process.env.PAM_FAKE_STRUCTURED_OUTPUT_JSON ? JSON.parse(process.env.PAM_FAKE_STRUCTURED_OUTPUT_JSON) : undefined;
   const fakeRepair = process.env.PAM_FAKE_STRUCTURED_OUTPUT_REPAIR_JSON ? JSON.parse(process.env.PAM_FAKE_STRUCTURED_OUTPUT_REPAIR_JSON) : undefined;
   const fakeMode = process.env.PAM_FAKE_STRUCTURED_OUTPUT_MODE;
-  const structuredOutput = request.structuredOutput ? { payloads: fakeMode === "missing" ? [] : fakeMode === "multiple" ? [fakePayload ?? {}, fakePayload ?? {}] : fakePayload !== undefined ? [fakePayload] : [], repairPayload: fakeRepair, textAfterFinalOutput: fakeMode === "text_after" } : undefined;
+  const fakeAssistantText = process.env.PAM_FAKE_STRUCTURED_OUTPUT_ASSISTANT_TEXT;
+  const fakeRepairedMissingTool = fakeMode === "missing" && fakeRepair !== undefined && (request.structuredOutput?.maxRepairAttempts ?? 1) > 0;
+  const fakePayloads = fakeRepairedMissingTool ? [fakeRepair] : fakeMode === "missing" ? [] : fakeMode === "multiple" ? [fakePayload ?? {}, fakePayload ?? {}] : fakePayload !== undefined ? [fakePayload] : [];
+  const structuredOutput = request.structuredOutput ? { payloads: fakePayloads, repairPayload: fakeMode === "missing" ? undefined : fakeRepair, textAfterFinalOutput: fakeMode === "text_after", assistantText: fakeAssistantText, repairAttempts: fakeRepairedMissingTool ? 1 : 0 } : undefined;
   const summary = {
     type: "pam.fake_sdk_dispatch",
     taskId: request.task.taskId,
@@ -196,9 +207,11 @@ function fakeSdkDispatch(request: SdkDispatchRequest): SdkDispatchResult {
   };
   const sdkTools = createSdkTools(undefined, request.agent.cwd, request.effectivePolicy, request.structuredOutput);
   const customNames = customToolNames(request.effectivePolicy, request.structuredOutput);
+  const finalResponse = fakeAssistantText ?? JSON.stringify(summary);
+  if (structuredOutput && structuredOutput.assistantText === undefined) structuredOutput.assistantText = finalResponse;
   const fakeEvent = { type: "pam.fake_sdk_dispatch", status: "running", taskId: request.task.taskId, agentId: request.agent.agentId };
   emitDispatchProgress(request, fakeEvent, fakeEvent as Json, 1, 0);
-  return { stdout: `${JSON.stringify(summary)}\n`, stderr: "", exitCode: 0, sessionId: request.agent.session.sessionId, sessionPath: request.agent.session.sessionPath, sessionRoot: request.agent.session.sessionRoot, bindingStatus: request.agent.session.bindingStatus === "missing" ? "sdk-created" : request.agent.session.bindingStatus, finalResponse: JSON.stringify(summary), activities: [{ type: "fake_sdk_dispatch", taskId: request.task.taskId, agentId: request.agent.agentId, toolNames: summary.toolNames, policyId: summary.policyId, finalOutputTool: request.structuredOutput ? PAM_FINAL_OUTPUT_TOOL : undefined, structuredOutput }, structuredOutputDiagnostic({ enabled: Boolean(request.structuredOutput), sdkTools, customToolNames: customNames, finalPayloadCount: structuredOutput?.payloads.length ?? 0, eventCount: 1 })], structuredOutput, eventCount: 1, backend: "sdk" };
+  return { stdout: `${finalResponse}\n`, stderr: "", exitCode: 0, sessionId: request.agent.session.sessionId, sessionPath: request.agent.session.sessionPath, sessionRoot: request.agent.session.sessionRoot, bindingStatus: request.agent.session.bindingStatus === "missing" ? "sdk-created" : request.agent.session.bindingStatus, finalResponse, activities: [{ type: "fake_sdk_dispatch", taskId: request.task.taskId, agentId: request.agent.agentId, toolNames: summary.toolNames, policyId: summary.policyId, finalOutputTool: request.structuredOutput ? PAM_FINAL_OUTPUT_TOOL : undefined, structuredOutput }, structuredOutputDiagnostic({ enabled: Boolean(request.structuredOutput), sdkTools, customToolNames: customNames, finalPayloadCount: structuredOutput?.payloads.length ?? 0, eventCount: 1 })], structuredOutput, eventCount: 1, backend: "sdk" };
 }
 
 export async function dispatchTaskWithSdk(request: SdkDispatchRequest): Promise<SdkDispatchResult> {
@@ -209,6 +222,7 @@ export async function dispatchTaskWithSdk(request: SdkDispatchRequest): Promise<
   let timedOut = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let session: any;
+  let repairAttempts = 0;
   const finalPayloads: unknown[] = [];
   try {
     const sdk = await importPiSdk();
@@ -227,21 +241,33 @@ export async function dispatchTaskWithSdk(request: SdkDispatchRequest): Promise<
       if (event?.type === "message_update" && event?.assistantMessageEvent?.type === "text_delta") text += String(event.assistantMessageEvent.delta ?? "");
       emitDispatchProgress(request, event, normalizeSdkEvent(event), events.length, text.length);
     }) : undefined;
+    const promptWithTimeout = async (prompt: string, source: string) => {
+      try {
+        await Promise.race([
+          session.prompt(prompt, { source } as any),
+          new Promise((_, reject) => { timer = setTimeout(() => { timedOut = true; reject(new Error("SDK dispatch timeout")); }, request.timeoutMs ?? 600000); })
+        ]);
+      } finally {
+        if (timer) clearTimeout(timer);
+        timer = undefined;
+      }
+    };
     try {
-      await Promise.race([
-        session.prompt(request.structuredOutput ? `${request.prompt}\n\n${structuredOutputInstructions()}` : request.prompt, { source: "pam-sdk-dispatch" } as any),
-        new Promise((_, reject) => { timer = setTimeout(() => { timedOut = true; reject(new Error("SDK dispatch timeout")); }, request.timeoutMs ?? 600000); })
-      ]);
+      await promptWithTimeout(request.structuredOutput ? `${request.prompt}\n\n${structuredOutputInstructions()}` : request.prompt, "pam-sdk-dispatch");
+      if (request.structuredOutput && !timedOut && finalPayloads.length === 0 && (request.structuredOutput.maxRepairAttempts ?? 1) > 0) {
+        repairAttempts = 1;
+        await promptWithTimeout(missingFinalOutputRepairPrompt(text), "pam-sdk-dispatch-repair");
+      }
     } finally {
       if (timer) clearTimeout(timer);
       if (typeof unsubscribe === "function") unsubscribe();
     }
-    return { stdout: text || events.map(e => JSON.stringify(e)).join("\n"), stderr, exitCode: 0, timedOut, sessionId: session.sessionId ?? request.agent.session.sessionId, sessionPath: session.sessionFile ?? request.agent.session.sessionPath, sessionRoot: request.agent.cwd, bindingStatus: request.agent.session.sessionPath ? "sdk-bound" : "sdk-created", finalResponse: text, usage: extractUsage(events), activities: [...events.map(normalizeSdkEvent).filter(Boolean), structuredOutputDiagnostic({ enabled: Boolean(request.structuredOutput), sdkTools: tools, customToolNames: customNames, finalPayloadCount: finalPayloads.length, eventCount: events.length, timedOut })] as Json[], structuredOutput: request.structuredOutput ? { payloads: finalPayloads, timedOut } : undefined, eventCount: events.length, backend: "sdk" };
+    return { stdout: text || events.map(e => JSON.stringify(e)).join("\n"), stderr, exitCode: 0, timedOut, sessionId: session.sessionId ?? request.agent.session.sessionId, sessionPath: session.sessionFile ?? request.agent.session.sessionPath, sessionRoot: request.agent.cwd, bindingStatus: request.agent.session.sessionPath ? "sdk-bound" : "sdk-created", finalResponse: text, usage: extractUsage(events), activities: [...events.map(normalizeSdkEvent).filter(Boolean), structuredOutputDiagnostic({ enabled: Boolean(request.structuredOutput), sdkTools: tools, customToolNames: customNames, finalPayloadCount: finalPayloads.length, eventCount: events.length, timedOut })] as Json[], structuredOutput: request.structuredOutput ? { payloads: finalPayloads, timedOut, assistantText: text, repairAttempts } : undefined, eventCount: events.length, backend: "sdk" };
   } catch (error) {
     stderr = error instanceof Error ? error.message : String(error);
     const tools = createSdkTools(undefined, request.agent.cwd, request.effectivePolicy, request.structuredOutput);
     const customNames = customToolNames(request.effectivePolicy, request.structuredOutput);
-    return { stdout: text, stderr, exitCode: timedOut ? null : 1, timedOut, sessionId: session?.sessionId ?? request.agent.session.sessionId, sessionPath: session?.sessionFile ?? request.agent.session.sessionPath, sessionRoot: request.agent.cwd, bindingStatus: "failed", finalResponse: text, usage: extractUsage(events), activities: [...events.map(normalizeSdkEvent).filter(Boolean), structuredOutputDiagnostic({ enabled: Boolean(request.structuredOutput), sdkTools: tools, customToolNames: customNames, finalPayloadCount: finalPayloads.length, eventCount: events.length, timedOut, error: stderr })] as Json[], structuredOutput: request.structuredOutput ? { payloads: finalPayloads, timedOut } : undefined, eventCount: events.length, backend: "sdk" };
+    return { stdout: text, stderr, exitCode: timedOut ? null : 1, timedOut, sessionId: session?.sessionId ?? request.agent.session.sessionId, sessionPath: session?.sessionFile ?? request.agent.session.sessionPath, sessionRoot: request.agent.cwd, bindingStatus: "failed", finalResponse: text, usage: extractUsage(events), activities: [...events.map(normalizeSdkEvent).filter(Boolean), structuredOutputDiagnostic({ enabled: Boolean(request.structuredOutput), sdkTools: tools, customToolNames: customNames, finalPayloadCount: finalPayloads.length, eventCount: events.length, timedOut, error: stderr })] as Json[], structuredOutput: request.structuredOutput ? { payloads: finalPayloads, timedOut, assistantText: text, repairAttempts } : undefined, eventCount: events.length, backend: "sdk" };
   } finally {
     try { session?.dispose?.(); } catch {}
   }

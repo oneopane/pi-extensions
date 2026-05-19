@@ -2,7 +2,7 @@
 
 Scope: compare PAM's `pam_call_agent`/agent-dispatch tool UX with the two reference Pi subagent extensions cloned at `/tmp/pi-minimal-subagent` and `/tmp/pi-subagents`.
 
-Implementation follow-up: the first-pass foreground live-update plan described here has been implemented in this branch for `pam_call_agent`. Historical statements below that say PAM "currently" did not use `onUpdate` describe the pre-change baseline captured during research.
+Implementation follow-up: the first-pass foreground live-update plan described here has been implemented in this branch for `pam_call_agent`. Historical baseline sections are retained for context and explicitly marked as pre-change behavior.
 
 ## Executive summary
 
@@ -10,13 +10,22 @@ Pi already supports live tool-row updates through the tool `execute(..., onUpdat
 
 The reference subagent extensions use that path heavily for foreground child-agent runs. They parse child Pi JSON events, maintain a compact progress model, and repeatedly call `onUpdate` with a normal `AgentToolResult` shape whose `details` contain the current child-agent state.
 
-PAM currently does not use `onUpdate` for core PAM tools. `pam_call_agent` blocks until `callAgentService()` completes, then returns one final result. PAM's SDK dispatch does subscribe to child Pi session events, but those events are accumulated in memory and exposed only in final `details.activities`; they are not forwarded to the outer tool row while the call is running.
+The pre-change PAM gap was that `pam_call_agent` blocked until `callAgentService()` completed, then returned one final result. PAM's SDK dispatch subscribed to child Pi session events, but only exposed them after completion in final `details.activities`.
 
-Net UX difference:
+This branch implements the first-pass foreground fix for `pam_call_agent`:
 
-- Reference foreground subagent rows visibly evolve: queued/running, current tool, recent tool/result activity, final output, error/paused/detached states.
-- PAM foreground `pam_call_agent` rows show the call shell while executing and only become semantically useful at tool end.
-- PAM background tools (`pam_spawn_agent` + `pam_agent_status`/`pam_await_agent`) expose durable handles and polling/status follow-up, but no persistent live widget comparable to `pi-subagents` async widgets.
+- `pam_call_agent.execute(...)` now accepts Pi's `onUpdate` callback.
+- Progress callbacks are threaded through `callAgentService()`, `InvocationRunner`, `SdkSessionWorkerBackend`, `runModelExecutor()`, and `dispatchTaskWithSdk()`.
+- `InvocationRunner.runBlocking()` emits an initial `prepared` update after durable refs and the invocation manifest exist.
+- `dispatchTaskWithSdk()` emits normalized child SDK session events as progress updates while the child call runs.
+- `registerCoreTools.ts` converts those progress events into partial tool results containing `agent`, `status`, `target`, `queuePolicy`, `runId`, `taskId`, `invocationId`, `manifestRef`, `session`, compact `progress`, and bounded recent `activities`.
+- `packages/pam/src/ui/renderers.ts` now renders partial PAM agent-call summaries with live refs/progress instead of the generic `tool running…` fallback.
+
+Net UX after this pass:
+
+- Foreground `pam_call_agent` rows now visibly evolve from prepared/running refs to latest SDK/tool progress and then final output.
+- Final `pam_call_agent` result shape remains unchanged for callers.
+- PAM background tools (`pam_spawn_agent` + `pam_agent_status`/`pam_await_agent`) still expose durable handles and polling/status follow-up, but no persistent live widget comparable to `pi-subagents` async widgets yet.
 
 ## Pi core tool-row lifecycle
 
@@ -198,7 +207,7 @@ The extension then uses three UI channels outside the original tool row:
 
 This is significantly richer than a single tool row. It is useful for long-running detached PAM invocations, but is a larger feature than foreground `pam_call_agent` progress.
 
-## PAM current behavior
+## PAM baseline and implemented behavior
 
 Relevant PAM files:
 
@@ -214,7 +223,7 @@ Relevant PAM files:
 - `packages/shared/src/toolbox/renderer.ts`
 - `packages/shared/src/toolbox/status.ts`
 
-### `pam_call_agent`
+### Pre-change `pam_call_agent` baseline
 
 `registerCoreTools.ts` registers `pam_call_agent` with:
 
@@ -225,7 +234,7 @@ async execute(_toolCallId, params) {
 }
 ```
 
-The execute function currently ignores `signal`, `onUpdate`, and `ctx`.
+The execute function previously ignored `signal`, `onUpdate`, and `ctx`.
 
 `callAgentService()` runs `new InvocationRunner(ctx.store).run(...)`. For immediate calls this is blocking:
 
@@ -237,9 +246,9 @@ The execute function currently ignores `signal`, `onUpdate`, and `ctx`.
 
 During this blocking period, the outer Pi tool row has only core lifecycle state (`tool_execution_start`) and the call renderer. It receives no `partialResult`.
 
-### PAM SDK event capture
+### Pre-change PAM SDK event capture
 
-`dispatchTaskWithSdk()` does subscribe to Pi SDK session events:
+`dispatchTaskWithSdk()` already subscribed to Pi SDK session events:
 
 ```ts
 const unsubscribe = session.subscribe((event: any) => {
@@ -250,7 +259,7 @@ const unsubscribe = session.subscribe((event: any) => {
 });
 ```
 
-But this is an internal accumulation only. At the end, it returns:
+Before the first-pass implementation, this was an internal accumulation only. At the end, it returned:
 
 - `stdout`
 - `finalResponse`
@@ -258,7 +267,7 @@ But this is an internal accumulation only. At the end, it returns:
 - `activities: events.map(normalizeSdkEvent).filter(Boolean)`
 - `structuredOutput`
 
-`runModelExecutor()` then records semantic events after completion. Therefore PAM has enough raw event information to build progress, but no callback path carries it to the parent tool row live.
+`runModelExecutor()` then records semantic events after completion. Therefore PAM had enough raw event information to build progress, but no callback path carried it to the parent tool row live.
 
 ### PAM renderers
 
@@ -272,7 +281,7 @@ The shared renderer already understands `options.isPartial`:
 - `normalizeToolBoxStatus(..., isPartial)` returns `running`.
 - Result rows render with pending background while partial.
 
-However, current PAM profile summary has this early return:
+Before the first-pass implementation, the PAM profile summary had this early return:
 
 ```ts
 if (isPartial) return "tool running…";
@@ -286,7 +295,83 @@ if (mode !== "compact" && !options.isPartial && (options.expanded || forceExpand
 }
 ```
 
-So even if PAM starts sending partial results, the first visible result would initially be generic (`… PAM running · tool running…`) unless the PAM summary and/or shared partial-section rules are adjusted.
+That summary gap is now fixed for `pam_call_agent` partials by specializing the partial summary path in `compactProfileSummary()`. Shared expanded sections are still suppressed while partial, so this pass intentionally keeps live detail compact rather than changing `packages/shared/src/toolbox/renderer.ts`.
+
+### First-pass `pam_call_agent` implementation
+
+Implemented files:
+
+- `packages/pam/src/core/types/runtime.ts`
+  - Added `PamInvocationProgressEvent` as the internal progress event shape.
+- `packages/pam/src/sdkDispatch.ts`
+  - Added `SdkDispatchProgressEvent` and optional `onEvent` callback.
+  - Emits progress from real SDK `session.subscribe(...)` events after normalization.
+  - Emits a fake progress event in `PAM_FAKE_SDK_DISPATCH=1` mode so tests exercise the same path.
+- `packages/pam/src/core/runtime/modelExecutor.ts`
+  - Added `onDispatchEvent` dispatch option and forwards it into SDK dispatch.
+- `packages/pam/src/core/runtime/sdkSessionWorkerBackend.ts`
+  - Accepts `onDispatchEvent` and passes it to `runModelExecutor()`.
+- `packages/pam/src/core/runtime/invocationRunner.ts`
+  - Adds `onProgress` to invocation requests.
+  - Emits a `prepared` progress event after task/run/invocation/manifest refs exist.
+  - Converts SDK dispatch progress into invocation progress events with durable refs attached.
+- `packages/pam/src/services/dispatch.ts`
+  - Adds `CallAgentServiceOptions.onProgress`.
+  - For immediate calls, forwards progress into `InvocationRunner`.
+  - For `queuePolicy=enqueue`, emits a queued progress event after spawn before awaiting completion.
+- `packages/pam/src/registerCoreTools.ts`
+  - Updates `pam_call_agent.execute` to accept `onUpdate`.
+  - Builds bounded partial tool results with compact content text, durable refs, latest progress, and up to 40 recent normalized activities.
+  - Forces updates for prepared/queued/significant events and throttles noisy stream deltas to roughly every 500ms.
+- `packages/pam/src/ui/renderers.ts`
+  - Renders partial PAM agent-call summaries with `agent`, `status`, `run`, `invocation`, and latest progress.
+
+Implemented partial result shape is intentionally conservative:
+
+```ts
+{
+  content: [{ type: "text", text: "PAM agent <agent> running · run=<runId> · invocation=<invocationId> · <latest>" }],
+  details: {
+    agent,
+    status: "running" | "queued" | string,
+    target,
+    queuePolicy,
+    runId,
+    taskId,
+    invocationId,
+    manifestRef,
+    session,
+    startedAt,
+    updatedAt,
+    progress: {
+      phase: "prepared" | "queued" | "sdk-event",
+      eventCount,
+      textLength,
+      latestEvent,
+      lastActivityAt
+    },
+    activities: [/* bounded normalized SDK events */]
+  }
+}
+```
+
+Validation added:
+
+- `packages/pam/test/agent-progress.test.ts`
+  - Verifies `callAgentService()` emits `prepared` refs and SDK progress callbacks.
+  - Verifies registered `pam_call_agent` emits Pi `onUpdate` partial tool results in fake SDK mode.
+- `packages/pam/test/renderers.test.ts`
+  - Verifies partial `pam_call_agent` rows show live refs/progress instead of `tool running…`.
+
+Validated commands:
+
+```sh
+bun run typecheck:pam
+bun run typecheck:test:pam
+bun run test:pam
+```
+
+Last full PAM test run passed: `264 pass`, `0 fail`.
 
 ### `pam_spawn_agent` and background tools
 
@@ -302,43 +387,44 @@ This is functionally solid but visually follow-up driven. There is no PAM equiva
 
 ## Lifecycle comparison table
 
-| Phase | Pi core capability | Minimal subagent | Full pi-subagents | PAM current |
-| --- | --- | --- | --- | --- |
-| Tool row created | `tool_execution_start` creates/marks component running | Yes | Yes | Yes |
-| Live foreground update | Tool calls `onUpdate(partialResult)` | Yes, on parsed child events | Yes, rich progress snapshots | No |
-| Current child tool visible | Renderer reads partial `details` | Yes | Yes, with current path/duration | Only after final in `activities`, not live |
-| Recent output visible | Partial `content`/`details` | Yes | Yes | No |
-| Chain/parallel aggregation | Tool-defined detail schema | Not built-in | Yes | PAM orchestration returns final aggregate only |
-| Running animation | Renderer timer via `invalidate()` possible | Mostly update-driven | Yes | No running-result animation |
-| Background start | Tool can return handle immediately | N/A | Yes async mode | Yes `pam_spawn_agent` |
-| Background live display | Extension widget/custom messages | N/A | Yes widget + notifications | No widget; status/await tools only |
-| Final output | `tool_execution_end` final result | Yes | Yes | Yes |
-| Durable refs | Tool details | Artifacts only | session/artifacts/async dirs | Strong run/task/invocation/manifest refs |
+| Phase | Pi core capability | Minimal subagent | Full pi-subagents | PAM before first pass | PAM after first pass |
+| --- | --- | --- | --- | --- | --- |
+| Tool row created | `tool_execution_start` creates/marks component running | Yes | Yes | Yes | Yes |
+| Live foreground update | Tool calls `onUpdate(partialResult)` | Yes, on parsed child events | Yes, rich progress snapshots | No | Yes for `pam_call_agent` |
+| Current child tool visible | Renderer reads partial `details` | Yes | Yes, with current path/duration | Only after final in `activities`, not live | Latest normalized SDK/tool event live |
+| Recent output visible | Partial `content`/`details` | Yes | Yes | No | Conservative metadata only; no raw text deltas streamed |
+| Chain/parallel aggregation | Tool-defined detail schema | Not built-in | Yes | PAM orchestration returns final aggregate only | Still final aggregate only |
+| Running animation | Renderer timer via `invalidate()` possible | Mostly update-driven | Yes | No running-result animation | Update-driven; no renderer timer yet |
+| Background start | Tool can return handle immediately | N/A | Yes async mode | Yes `pam_spawn_agent` | Unchanged |
+| Background live display | Extension widget/custom messages | N/A | Yes widget + notifications | No widget; status/await tools only | Unchanged |
+| Final output | `tool_execution_end` final result | Yes | Yes | Yes | Yes; final shape unchanged |
+| Durable refs | Tool details | Artifacts only | session/artifacts/async dirs | Strong run/task/invocation/manifest refs at final | Strong refs visible during running and final |
 
 ## Design options for PAM
 
 ### Option A — Foreground `pam_call_agent` live updates only
 
-This is the smallest useful improvement.
+Status: implemented in this branch.
 
-Implementation shape:
+Implemented shape:
 
-1. Extend `pam_call_agent` execute to accept `onUpdate`.
-2. Add an optional progress callback through:
+1. `pam_call_agent` execute accepts `onUpdate`.
+2. Optional progress callbacks are threaded through:
    - `callAgentService()`
    - `InvocationRunner.runBlocking()` / `executePreparedInvocation()`
+   - `SdkSessionWorkerBackend.execute()`
    - `runModelExecutor()`
    - `dispatchTaskWithSdk()`
-3. Emit a partial result after `prepareInvocation()` so the row can show run/task/invocation/manifest refs immediately.
-4. Emit throttled partial results from SDK session events.
-5. Keep final result unchanged.
+3. A partial result is emitted after `prepareInvocation()` so the row shows run/task/invocation/manifest refs immediately.
+4. Partial results are emitted from SDK session events.
+5. Final result shape remains unchanged.
 
-Suggested partial details shape:
+Actual partial details shape:
 
 ```ts
 {
   agent,
-  status: "running",
+  status,
   target,
   queuePolicy,
   runId,
@@ -349,33 +435,27 @@ Suggested partial details shape:
   startedAt,
   updatedAt,
   progress: {
+    phase,
     eventCount,
-    turnCount,
-    toolCount,
-    currentTool,
-    currentToolStartedAt,
-    lastActivityAt,
-    recentTools,
-    recentEvents
+    textLength,
+    latestEvent,
+    lastActivityAt
   },
   activities: recentNormalizedEvents
 }
 ```
 
-Recommended throttling: at most once every 250-500ms, plus immediate updates for:
+Throttling/security behavior:
 
-- prepared/refs available
-- tool start
-- tool end/error
-- final assistant stop/error
+- Prepared/queued/significant events force an immediate partial update.
+- Noisy stream deltas are throttled to roughly every 500ms.
+- Raw text deltas are not streamed into partial details; partials prefer counts, event types, tool names, statuses, refs, and bounded normalized activity metadata.
 
-Security/privacy note: avoid streaming raw text deltas into partial details. Prefer counts, event types, tool names, and short sanitized previews. Final response is already returned by the tool at completion.
+Renderer changes made:
 
-Renderer changes needed:
-
-- Remove or specialize the `if (isPartial) return "tool running…"` early return in `compactProfileSummary()` so partial PAM agent calls can show `agent`, `run`, `invocation`, and latest progress.
-- Consider allowing sections for partial expanded mode, or add a specific partial summary that is rich enough collapsed.
-- Add optional animation if we want spinner movement between updates; not required for first pass.
+- `compactProfileSummary()` now specializes partial summaries for PAM agent calls so rows can show `agent`, `status`, `run`, `invocation`, and latest progress.
+- Shared toolbox rendering remains unchanged; expanded sections are still suppressed while partial.
+- No spinner timer was added; animation remains update-driven for this pass.
 
 ### Option B — PAM background widget for `pam_spawn_agent`
 
@@ -395,7 +475,7 @@ Implementation shape:
   - suggested commands (`pam_agent_status`, `pam_await_agent`, `pam_interrupt_agent`)
 - Send custom notification messages when background invocations complete.
 
-This should be considered after Option A because it introduces persistent UI state, polling, cleanup, and multi-session/stale-context concerns.
+Now that Option A is implemented, this is the next larger UX candidate if background invocations need live visual feedback. It introduces persistent UI state, polling, cleanup, and multi-session/stale-context concerns.
 
 ### Option C — Full child-event progress model
 
@@ -416,22 +496,29 @@ This offers the best UX but requires more schema/API design.
 
 ## Recommended path
 
-Start with Option A.
+Original recommendation was to start with Option A; that recommendation has now been completed for `pam_call_agent`.
 
-Reasoning:
+Why this was the right first pass:
 
-- It uses Pi's existing `onUpdate` lifecycle.
-- PAM already captures SDK events; it needs a callback path, not a new subprocess parser.
-- It improves the most painful foreground UX gap without designing a background widget system.
-- It keeps final result shape stable for existing callers/tests.
+- It used Pi's existing `onUpdate` lifecycle.
+- PAM already captured SDK events; it needed a callback path, not a new subprocess parser.
+- It improved the most painful foreground UX gap without designing a background widget system.
+- It kept the final result shape stable for existing callers/tests.
 
-Suggested first milestone:
+Completed first milestone:
 
-1. Add progress callbacks and emit partials at `prepareInvocation()` and from SDK event subscription.
-2. Keep partial content conservative: `PAM agent <agent> running: run=<runId> invocation=<invocationId> latest=<event/tool>`.
-3. Update PAM renderer summary for partial details.
-4. Add tests that `pamToolResultRenderer(..., { isPartial: true })` shows `running`, agent, run/invocation, and latest progress instead of only `tool running…`.
-5. Do not add widgets yet.
+1. Added progress callbacks and emitted partials at `prepareInvocation()` and from SDK event subscription.
+2. Kept partial content conservative: `PAM agent <agent> <status> · run=<runId> · invocation=<invocationId> · <latest event>`.
+3. Updated PAM renderer summary for partial details.
+4. Added tests that partial rendering shows `running`, agent, run/invocation, and latest progress instead of only `tool running…`.
+5. Deferred widgets/shared-toolbox partial sections as planned.
+
+Recommended next milestones:
+
+1. Exercise `pam_call_agent` live updates manually in an interactive Pi session against a real (non-fake) SDK-backed child agent.
+2. If users want richer expanded live detail, add an opt-in shared toolbox/profile hook for partial sections instead of changing all partial tool rendering globally.
+3. Consider a `pam_spawn_agent` background widget/notification pass separately.
+4. Consider a first-class `AgentProgress` model if PAM needs current-tool/recent-tool aggregation comparable to `pi-subagents`.
 
 ## Concrete implementation notes
 
@@ -443,53 +530,64 @@ Suggested first milestone:
 async execute(_toolCallId, params, signal, onUpdate, ctx) { ... }
 ```
 
-No Pi registration change should be needed for the tool to receive `onUpdate`.
+No Pi registration change was needed for the tool to receive `onUpdate`; `registerPamTool()` already forwarded the arguments.
 
 ### Callback propagation
 
-Potential type:
+Actual type added in `packages/pam/src/core/types/runtime.ts`:
 
 ```ts
 export interface PamInvocationProgressEvent {
-  phase: "prepared" | "started" | "sdk-event" | "completed" | "failed";
-  runId?: string;
-  taskId?: string;
-  invocationId?: string;
-  agent?: string;
+  phase: "prepared" | "queued" | "started" | "sdk-event";
   status?: string;
-  manifestRef?: unknown;
-  session?: unknown;
-  event?: unknown;
-  activities?: unknown[];
+  agent?: string;
+  agentId?: Id;
+  target?: "reuse" | "new" | "fork";
+  queuePolicy?: "immediate" | "enqueue";
+  runId?: Id;
+  taskId?: Id;
+  invocationId?: Id;
+  manifestRef?: InvocationManifestRef;
+  session?: AgentSessionRef;
+  event?: Json;
+  eventCount?: number;
+  textLength?: number;
   updatedAt: string;
 }
 ```
 
-Then service/tool code can convert that to an `AgentToolResult` partial.
+The service/runtime layers emit this internal event shape. `registerCoreTools.ts` remains responsible for converting it into Pi `onUpdate` partial `AgentToolResult` objects.
 
 ### SDK dispatch hook
 
-`dispatchTaskWithSdk()` is the best source for live SDK events. Add an optional callback such as:
+`dispatchTaskWithSdk()` is the live SDK event source. Implemented hook:
 
 ```ts
-onEvent?: (event: { raw: unknown; normalized?: Json; textLength: number; eventCount: number }) => void
+export interface SdkDispatchProgressEvent {
+  raw: unknown;
+  normalized?: Json;
+  eventCount: number;
+  textLength: number;
+  timestamp: string;
+}
+
+onEvent?: (event: SdkDispatchProgressEvent) => void;
 ```
 
-Call it from `session.subscribe()` after normalizing the event. Do not call `onUpdate` directly from low-level SDK code; keep Pi tool-result shaping near the service/tool layer.
+The real SDK path calls it from `session.subscribe()` after normalizing the event. Fake SDK mode emits a representative `pam.fake_sdk_dispatch` event for deterministic tests. Low-level SDK code does not call Pi `onUpdate` directly; Pi tool-result shaping stays at the registration/tool layer.
 
 ### Renderer impact
 
-Current shared renderer suppresses expanded sections while partial. For a minimal first pass, make `compactProfileSummary()` useful for partial agent calls. For a richer pass, add a shared/profile flag such as `renderPartialSections` or `partialSections`.
+Shared renderer behavior is unchanged: expanded sections are still suppressed while partial. The first pass only made `compactProfileSummary()` useful for partial agent calls. If we later need richer partial expanded views, add a shared/profile flag such as `renderPartialSections` or `partialSections`.
 
 ### Tests
 
-Useful unit tests:
+Implemented unit tests:
 
 - Partial PAM agent result renders `running` and includes agent/ref/progress summary.
-- Final PAM agent result still renders response/refs/activity as before.
-- Activity filtering still hides stream deltas by default.
-- `pam_call_agent` execute calls `onUpdate` at least once in fake SDK mode.
-- Throttling prevents excessive updates for many text deltas.
+- Final PAM agent result still renders response/refs/activity as before via existing renderer coverage.
+- `callAgentService()` emits prepared refs and SDK progress callbacks in fake SDK mode.
+- Registered `pam_call_agent` execute calls `onUpdate` and includes live refs/progress in partial details.
 
 ## UX copy recommendations
 
