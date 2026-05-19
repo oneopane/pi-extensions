@@ -1,0 +1,27 @@
+{
+  "name": "@oneopane/hunkdiff",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Pi package for steering live Hunk review sessions with hunk_session_* tools.",
+  "keywords": ["pi-package", "hunk", "diff", "code-review"],
+  "files": ["pi-extension", "skills", "docs", "README.md", "CHANGELOG.md"],
+  "scripts": {
+    "test": "bun test test"
+  },
+  "dependencies": {
+    "@earendil-works/pi-ai": "0.74.1",
+    "@earendil-works/pi-coding-agent": "0.74.1",
+    "hunkdiff": "^0.13.0",
+    "typebox": "^1.1.24"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*",
+    "typebox": "*"
+  },
+  "pi": {
+    "skills": ["./skills"],
+    "extensions": ["./pi-extension/index.ts"]
+  }
+}
