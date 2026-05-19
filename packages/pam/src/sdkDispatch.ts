@@ -4,6 +4,8 @@ import { searchSessions, sessionExcerpt } from "@oneopane/shared/improvement";
 import { queryStructuredArtifact, readStructuredReferences, validateStructuredArtifact } from "./structuredRefs";
 import type { AgentRecord, ArtifactLink, EffectivePolicy, Json, MeshTask, StructuredOutputCapture, StructuredOutputConfig } from "./types";
 
+export interface SdkDispatchProgressEvent { raw: unknown; normalized?: Json; eventCount: number; textLength: number; timestamp: string }
+
 export interface SdkDispatchRequest {
   task: MeshTask;
   agent: AgentRecord;
@@ -13,6 +15,7 @@ export interface SdkDispatchRequest {
   timeoutMs?: number;
   attempt: number;
   structuredOutput?: StructuredOutputConfig;
+  onEvent?: (event: SdkDispatchProgressEvent) => void;
 }
 
 export interface SdkDispatchResult {
@@ -87,6 +90,15 @@ function customToolNames(policy: EffectivePolicy | undefined, finalOutputConfig:
   if (finalOutputConfig) names.push(PAM_FINAL_OUTPUT_TOOL);
   return [...new Set(names)].sort();
 }
+function emitDispatchProgress(request: SdkDispatchRequest, raw: unknown, normalized: Json | undefined, eventCount: number, textLength: number): void {
+  if (!request.onEvent) return;
+  try {
+    request.onEvent({ raw, normalized, eventCount, textLength, timestamp: typeof (raw as any)?.timestamp === "string" ? (raw as any).timestamp : new Date().toISOString() });
+  } catch {
+    // UI/progress callbacks must not affect agent execution.
+  }
+}
+
 function structuredOutputDiagnostic(args: { enabled: boolean; sdkTools?: string[]; customToolNames?: string[]; finalPayloadCount: number; eventCount: number; timedOut?: boolean; error?: string }): Json {
   return {
     type: "pam.structured_output.diagnostic",
@@ -184,6 +196,8 @@ function fakeSdkDispatch(request: SdkDispatchRequest): SdkDispatchResult {
   };
   const sdkTools = createSdkTools(undefined, request.agent.cwd, request.effectivePolicy, request.structuredOutput);
   const customNames = customToolNames(request.effectivePolicy, request.structuredOutput);
+  const fakeEvent = { type: "pam.fake_sdk_dispatch", status: "running", taskId: request.task.taskId, agentId: request.agent.agentId };
+  emitDispatchProgress(request, fakeEvent, fakeEvent as Json, 1, 0);
   return { stdout: `${JSON.stringify(summary)}\n`, stderr: "", exitCode: 0, sessionId: request.agent.session.sessionId, sessionPath: request.agent.session.sessionPath, sessionRoot: request.agent.session.sessionRoot, bindingStatus: request.agent.session.bindingStatus === "missing" ? "sdk-created" : request.agent.session.bindingStatus, finalResponse: JSON.stringify(summary), activities: [{ type: "fake_sdk_dispatch", taskId: request.task.taskId, agentId: request.agent.agentId, toolNames: summary.toolNames, policyId: summary.policyId, finalOutputTool: request.structuredOutput ? PAM_FINAL_OUTPUT_TOOL : undefined, structuredOutput }, structuredOutputDiagnostic({ enabled: Boolean(request.structuredOutput), sdkTools, customToolNames: customNames, finalPayloadCount: structuredOutput?.payloads.length ?? 0, eventCount: 1 })], structuredOutput, eventCount: 1, backend: "sdk" };
 }
 
@@ -211,6 +225,7 @@ export async function dispatchTaskWithSdk(request: SdkDispatchRequest): Promise<
     const unsubscribe = typeof session.subscribe === "function" ? session.subscribe((event: any) => {
       events.push(event);
       if (event?.type === "message_update" && event?.assistantMessageEvent?.type === "text_delta") text += String(event.assistantMessageEvent.delta ?? "");
+      emitDispatchProgress(request, event, normalizeSdkEvent(event), events.length, text.length);
     }) : undefined;
     try {
       await Promise.race([

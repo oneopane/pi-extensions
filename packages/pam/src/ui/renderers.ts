@@ -355,7 +355,12 @@ function latestAgentProgress(details: Record<string, any>): string | undefined {
   if (!activities?.length) return undefined;
   const nonStream = [...activities].reverse().find((item: any) => activityCategory(item) !== "stream");
   if (!nonStream) return `${activities.length} event(s)`;
-  return [activityType(nonStream), nonStream.toolName && `tool=${nonStream.toolName}`, nonStream.status && `status=${nonStream.status}`].filter(Boolean).join(" · ");
+  const progress = nonStream as Record<string, unknown>;
+  return [
+    activityType(progress),
+    progress.toolName && `tool=${String(progress.toolName)}`,
+    progress.status && `status=${String(progress.status)}`
+  ].filter(Boolean).join(" · ");
 }
 
 function activityType(activity: any): string {
@@ -466,8 +471,20 @@ export function setPamActivityFilter(filter: PamActivityFilter): PamActivityFilt
 }
 
 function compactProfileSummary(result: any, details: Record<string, any>, profile: PamToolProfile, isPartial?: boolean): string {
-  if (isPartial) return "tool running…";
   const nested = collectPamFields(details);
+  if (isPartial) {
+    const progress = findObject(details, ["progress"]);
+    const agent = findScalar(details, ["agent", "agentId", "targetAgentId"]);
+    const latest = findScalar(progress ?? details, ["latestEvent", "phase"]) ?? latestAgentProgress(details);
+    const parts = [
+      agent ? `agent=${agent}` : undefined,
+      findScalar(details, ["status"]) ? `status=${findScalar(details, ["status"])}` : "running",
+      details.runId ?? nested.runId ? `run=${details.runId ?? nested.runId}` : undefined,
+      details.invocationId ?? nested.invocationId ? `invocation=${details.invocationId ?? nested.invocationId}` : undefined,
+      latest ? `progress=${compactValue(latest, 120)}` : undefined
+    ].filter((part): part is string => Boolean(part));
+    return parts.length ? parts.join(" · ") : "tool running…";
+  }
   const primaryId = details.backgroundId ?? nested.backgroundId ?? details.runId ?? nested.runId ?? details.invocationId ?? nested.invocationId;
   const timing = compactTiming(details);
   const responseSize = valueSize(firstContentText(result));

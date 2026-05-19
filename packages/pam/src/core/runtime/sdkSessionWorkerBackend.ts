@@ -1,6 +1,7 @@
 import type { AgentRecord, EffectivePolicy, InvocationExecutionResult, MeshTask } from "../../types";
 import type { MeshStore } from "../../store";
 import { runModelExecutor } from "./modelExecutor";
+import type { SdkDispatchProgressEvent } from "../../sdkDispatch";
 
 export interface SdkSessionWorkerRequest {
   task: MeshTask;
@@ -10,6 +11,7 @@ export interface SdkSessionWorkerRequest {
   timeout?: number;
   timeoutMs?: number;
   resolvedPolicy: EffectivePolicy;
+  onDispatchEvent?: (event: SdkDispatchProgressEvent) => void;
 }
 
 export interface SdkSessionWorkerResult {
@@ -27,7 +29,8 @@ export class SdkSessionWorkerBackend {
       dryRun: request.mode === "dry-run",
       timeoutMs: request.timeoutMs ?? request.timeout ?? request.resolvedPolicy.limits.timeoutMs ?? request.resolvedPolicy.executionPolicy.timeoutMs,
       effectivePolicy: request.resolvedPolicy,
-      structuredOutput
+      structuredOutput,
+      onDispatchEvent: request.onDispatchEvent
     });
     return {
       stdoutExcerpt: dispatch.stdoutExcerpt,

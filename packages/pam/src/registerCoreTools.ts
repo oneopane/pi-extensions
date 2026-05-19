@@ -5,6 +5,7 @@ import { ackMessageService, agentStatusService, approveAgentRevisionService, awa
 import { AgentStatusParams, ApproveRevisionParams, AwaitAgentParams, CallAgentParams, ChainParams, CreateAgentParams, EditAgentParams, InterruptAgentParams, ParallelParams, RegistryActionParams, ResumeAgentParams, RunAgentParams, SendMessageParams, SpawnAgentParams, TypedRunParams, store, withPamToolServiceContext } from "./registerSupport";
 import { pamToolRenderers } from "./ui/renderers";
 import { refreshPamCompletionCache } from "./ui/completions";
+import type { PamInvocationProgressEvent } from "./types";
 
 const COMPLETION_REFRESH_TOOLS = new Set([
   "pam_reload_registry",
@@ -44,6 +45,71 @@ function conciseAgentResponse(result: { summary?: string; finalResponse?: string
     }
   } catch {}
   return raw.length > 4000 ? `${raw.slice(0, 4000)}…` : raw;
+}
+
+function progressEventLabel(event: unknown): string | undefined {
+  if (!event || typeof event !== "object" || Array.isArray(event)) return undefined;
+  const record = event as Record<string, any>;
+  const type = record.messageType ? `${record.type ?? "event"}.${record.messageType}` : String(record.type ?? record.eventType ?? "event");
+  return [type, record.toolName && `tool=${record.toolName}`, record.status && `status=${record.status}`].filter(Boolean).join(" · ");
+}
+
+function isSignificantProgressEvent(event: unknown): boolean {
+  const label = progressEventLabel(event);
+  if (!label) return true;
+  if (/message_update\.(?:text_delta|thinking_delta)$/i.test(label)) return false;
+  return /tool|message_end|turn|agent|dispatch|error|fail|timeout|structured|done|stop/i.test(label);
+}
+
+function conciseAgentProgress(details: Record<string, any>): string {
+  const refs = [details.runId && `run=${details.runId}`, details.invocationId && `invocation=${details.invocationId}`].filter(Boolean).join(" · ");
+  const latest = details.progress?.latestEvent ? ` · ${details.progress.latestEvent}` : "";
+  const status = details.status ?? "running";
+  return `PAM agent ${details.agent ?? "agent"} ${status}${refs ? ` · ${refs}` : ""}${latest}`;
+}
+
+function createAgentCallProgressUpdater(params: any, onUpdate?: (result: any) => void): ((event: PamInvocationProgressEvent) => void) | undefined {
+  if (!onUpdate) return undefined;
+  const startedAt = new Date().toISOString();
+  const activities: any[] = [];
+  let lastEmitAt = 0;
+  let snapshot: Record<string, any> = { agent: params.agent, status: "running", target: params.target ?? "new", queuePolicy: params.queuePolicy ?? "immediate", startedAt, updatedAt: startedAt };
+  const emit = () => {
+    lastEmitAt = Date.now();
+    const details = { ...snapshot, activities: [...activities] };
+    try { onUpdate({ content: [{ type: "text", text: conciseAgentProgress(details) }], details }); } catch {}
+  };
+  return progress => {
+    if (progress.phase !== "prepared" && progress.phase !== "queued" && progress.phase !== "started" && progress.phase !== "sdk-event") return;
+    const latestEvent = progressEventLabel(progress.event);
+    if (progress.event) {
+      activities.push(progress.event);
+      while (activities.length > 40) activities.shift();
+    }
+    snapshot = {
+      ...snapshot,
+      agent: progress.agent ?? snapshot.agent,
+      status: progress.status ?? "running",
+      target: progress.target ?? snapshot.target,
+      queuePolicy: progress.queuePolicy ?? snapshot.queuePolicy,
+      runId: progress.runId ?? snapshot.runId,
+      taskId: progress.taskId ?? snapshot.taskId,
+      invocationId: progress.invocationId ?? snapshot.invocationId,
+      manifestRef: progress.manifestRef ?? snapshot.manifestRef,
+      session: progress.session ?? snapshot.session,
+      updatedAt: progress.updatedAt,
+      progress: {
+        phase: progress.phase,
+        eventCount: progress.eventCount,
+        textLength: progress.textLength,
+        latestEvent: latestEvent ?? snapshot.progress?.latestEvent,
+        lastActivityAt: progress.updatedAt
+      }
+    };
+    const nowMs = Date.now();
+    const force = progress.phase === "prepared" || progress.phase === "queued" || isSignificantProgressEvent(progress.event);
+    if (force || nowMs - lastEmitAt >= 500) emit();
+  };
 }
 
 export function registerCoreTools(pi: ExtensionAPI) {
@@ -96,8 +162,8 @@ export function registerCoreTools(pi: ExtensionAPI) {
     description: "Call a durable PAM agent through SDK-backed normal Pi sessions. Records invocation/session/call-graph metadata and returns the final agent response directly.",
     parameters: CallAgentParams,
     prepareArguments(args: any) { return args?.timeout && !args.timeoutMs ? { ...args, timeoutMs: args.timeout } : args; },
-    async execute(_toolCallId, params) {
-      const result = await callAgentService(serviceContext(store()), params as any);
+    async execute(_toolCallId, params, _signal, onUpdate) {
+      const result = await callAgentService(serviceContext(store()), params as any, { onProgress: createAgentCallProgressUpdater(params, onUpdate) });
       return { content: [{ type: "text", text: conciseAgentResponse(result) }], details: result };
     },
     promptSnippet: "Use pam_call_agent to call durable PAM agents and receive the final response directly with invocation/session metadata.",

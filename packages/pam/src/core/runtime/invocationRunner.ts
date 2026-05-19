@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { AgentInvocation, AgentRecord, EffectivePolicy, InvocationExecutionResult, Json, MeshTask, PamCallAgentRequest, PamCallAgentResult } from "../../types";
+import type { AgentInvocation, AgentRecord, EffectivePolicy, InvocationExecutionResult, Json, MeshTask, PamCallAgentRequest, PamCallAgentResult, PamInvocationProgressEvent } from "../../types";
 import type { AgentDefinition } from "../../sdk/types";
 import { MeshStore, id } from "../../store";
 import { enforcePromptLimit, resolveInvocationPolicy } from "../../executionPolicy";
@@ -17,6 +17,7 @@ export interface InvocationRunnerRequest extends PamCallAgentRequest {
   compositeInput?: unknown;
   createCompositeFlow?: (invocationId: string) => unknown;
   flowId?: string;
+  onProgress?: (event: PamInvocationProgressEvent) => void;
 }
 
 export interface PreparedInvocationRequest extends InvocationRunnerRequest {
@@ -39,6 +40,17 @@ export interface PreparedInvocation {
 export interface PreparedInvocationExecution {
   execution: InvocationExecutionResult;
   stdoutExcerpt?: string;
+}
+
+function isoNow(): string { return new Date().toISOString(); }
+
+function emitInvocationProgress(request: PreparedInvocationRequest | InvocationRunnerRequest, event: PamInvocationProgressEvent): void {
+  if (!request.onProgress) return;
+  try {
+    request.onProgress(event);
+  } catch {
+    // Progress updates are best-effort UI hints and must not affect durable execution.
+  }
 }
 
 export class InvocationRunner {
@@ -126,7 +138,32 @@ export class InvocationRunner {
         execution = { ...execution, error: execution.error, output: execution.output, structuredOutput: execution.structuredOutput, activities: [{ childInvocationIds, flowGraphRefs } as Json, ...(execution.activities ?? [])] };
       }
     } else {
-      const result = await new SdkSessionWorkerBackend(this.store).execute({ task, agent, agentLookupId: request.agent, mode: request.mode, timeout: request.timeout, timeoutMs: request.timeoutMs, resolvedPolicy });
+      const result = await new SdkSessionWorkerBackend(this.store).execute({
+        task,
+        agent,
+        agentLookupId: request.agent,
+        mode: request.mode,
+        timeout: request.timeout,
+        timeoutMs: request.timeoutMs,
+        resolvedPolicy,
+        onDispatchEvent: event => emitInvocationProgress(request, {
+          phase: "sdk-event",
+          status: "running",
+          agent: request.agent,
+          agentId: agent.agentId,
+          target: request.target,
+          queuePolicy: request.queuePolicy,
+          runId: task.runId,
+          taskId: task.taskId,
+          invocationId,
+          manifestRef: manifest.manifestRef,
+          session: agent.session,
+          event: event.normalized,
+          eventCount: event.eventCount,
+          textLength: event.textLength,
+          updatedAt: event.timestamp
+        })
+      });
       stdoutExcerpt = result.stdoutExcerpt;
       execution = result.execution;
     }
@@ -149,6 +186,20 @@ export class InvocationRunner {
 
   async runBlocking(request: InvocationRunnerRequest): Promise<PamCallAgentResult> {
     const prepared = await this.prepareInvocation(request);
+    emitInvocationProgress(prepared.request, {
+      phase: "prepared",
+      status: "running",
+      agent: prepared.request.agent,
+      agentId: prepared.agent.agentId,
+      target: prepared.request.target,
+      queuePolicy: prepared.request.queuePolicy,
+      runId: prepared.task.runId,
+      taskId: prepared.task.taskId,
+      invocationId: prepared.invocationId,
+      manifestRef: prepared.manifest.manifestRef,
+      session: prepared.agent.session,
+      updatedAt: isoNow()
+    });
     const outcome = await this.executePreparedInvocation(prepared);
     return this.finalizePreparedInvocation(prepared, outcome);
   }

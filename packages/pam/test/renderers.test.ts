@@ -112,6 +112,18 @@ describe("PAM renderers", () => {
     expect(expanded).toContain("pam_agent_status invocationId=inv-1");
   });
 
+  test("pam_call_agent partial profile surfaces live refs and latest progress", () => {
+    const renderers = pamToolRenderers({ name: "pam_call_agent", label: "PAM Call Agent" });
+    const partial = renderers.renderResult({ details: { status: "running", agent: "scout", runId: "run-1", invocationId: "inv-1", progress: { latestEvent: "tool_execution_start · tool=read" }, activities: [{ type: "tool_execution_start", toolName: "read" }] } }, { isPartial: true }, theme).render(200).join("\n");
+    expect(partial).toContain("… PAM [agent] running");
+    expect(partial).toContain("agent=scout");
+    expect(partial).toContain("status=running");
+    expect(partial).toContain("run=run-1");
+    expect(partial).toContain("invocation=inv-1");
+    expect(partial).toContain("progress=tool_execution_start · tool=read");
+    expect(partial).not.toContain("tool running…");
+  });
+
   test("background profiles suggest lifecycle control commands", () => {
     const spawnRenderers = pamToolRenderers({ name: "pam_spawn_agent", label: "PAM Spawn Agent" });
     const spawnExpanded = spawnRenderers.renderResult({ details: { status: "running", backgroundId: "bg-1", invocationId: "inv-1", runId: "run-1", taskId: "task-1" } }, { expanded: true }, theme).render(160).join("\n");

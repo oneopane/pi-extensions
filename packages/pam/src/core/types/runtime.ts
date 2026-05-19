@@ -36,6 +36,7 @@ export interface MeshTask { taskId: Id; runId: Id; agentId: Id; prompt: string; 
 export interface MeshRun { runId: Id; status: "open" | "running" | "succeeded" | "failed" | "blocked" | "cancelled"; rootTaskIds: Id[]; createdAt: string; updatedAt: string; executionPolicy?: ExecutionPolicy }
 export interface PamRunAgentRequest { agent: string; task: string; cwd?: string; context?: string; mode?: "normal" | "dry-run" | "shadow"; timeout?: number; timeoutMs?: number; artifacts?: string[]; model?: string; policy?: string }
 export interface PamCallAgentRequest extends PamRunAgentRequest { target?: "reuse" | "new" | "fork"; callerAgentId?: Id; parentInvocationId?: Id; queuePolicy?: "immediate" | "enqueue" }
+export interface PamInvocationProgressEvent { phase: "prepared" | "queued" | "started" | "sdk-event"; status?: string; agent?: string; agentId?: Id; target?: "reuse" | "new" | "fork"; queuePolicy?: "immediate" | "enqueue"; runId?: Id; taskId?: Id; invocationId?: Id; manifestRef?: InvocationManifestRef; session?: AgentSessionRef; event?: Json; eventCount?: number; textLength?: number; updatedAt: string }
 export interface PamSpawnAgentRequest extends PamRunAgentRequest { target?: "reuse" | "new" | "fork"; callerAgentId?: Id; parentInvocationId?: Id }
 export interface PamAgentStatusRequest { backgroundId?: Id; invocationId?: Id; runId?: Id; includeResult?: boolean; maxResultBytes?: number }
 export interface PamAwaitAgentRequest extends PamAgentStatusRequest { timeoutMs?: number; pollIntervalMs?: number }

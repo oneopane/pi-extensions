@@ -1,6 +1,6 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { BoundedContextPacketResult, ContextPacket, DispatchBackend, MeshTask, PamAgentStatusRequest, PamAgentStatusResult, PamAwaitAgentRequest, PamAwaitAgentResult, PamCallAgentRequest, PamCallAgentResult, PamChainAgentsRequest, PamChainAgentsResult, PamInterruptAgentRequest, PamInterruptAgentResult, PamResumeAgentRequest, PamResumeAgentResult, PamRunAgentRequest, PamRunAgentResult, PamRunParallelRequest, PamRunParallelResult, PamSpawnAgentRequest, PamSpawnAgentResult } from "../types";
+import type { BoundedContextPacketResult, ContextPacket, DispatchBackend, MeshTask, PamAgentStatusRequest, PamAgentStatusResult, PamAwaitAgentRequest, PamAwaitAgentResult, PamCallAgentRequest, PamCallAgentResult, PamChainAgentsRequest, PamChainAgentsResult, PamInterruptAgentRequest, PamInterruptAgentResult, PamInvocationProgressEvent, PamResumeAgentRequest, PamResumeAgentResult, PamRunAgentRequest, PamRunAgentResult, PamRunParallelRequest, PamRunParallelResult, PamSpawnAgentRequest, PamSpawnAgentResult } from "../types";
 import { id, now } from "../store";
 import { RuntimeRepo } from "../core/storage/runtimeRepo";
 import { reconcileBackgroundInvocation } from "../core/runtime/backgroundReconciler";
@@ -33,18 +33,26 @@ async function writeRunAgentReport(ctx: ServiceContext, request: PamRunAgentRequ
   return reportPath;
 }
 
-export async function callAgentService(ctx: ServiceContext, request: PamCallAgentRequest): Promise<PamCallAgentResult> {
+export interface CallAgentServiceOptions { onProgress?: (event: PamInvocationProgressEvent) => void }
+
+function emitCallAgentProgress(options: CallAgentServiceOptions | undefined, event: PamInvocationProgressEvent): void {
+  if (!options?.onProgress) return;
+  try { options.onProgress(event); } catch { /* progress callbacks are best-effort */ }
+}
+
+export async function callAgentService(ctx: ServiceContext, request: PamCallAgentRequest, options: CallAgentServiceOptions = {}): Promise<PamCallAgentResult> {
   const target = request.target ?? "new";
   const queuePolicy = request.queuePolicy ?? "immediate";
   let result: PamCallAgentResult;
   if (queuePolicy === "enqueue") {
     const spawned = await spawnAgentService(ctx, { ...request, target });
+    emitCallAgentProgress(options, { phase: "queued", status: spawned.status, agent: request.agent, target, queuePolicy, runId: spawned.runId, taskId: spawned.taskId, invocationId: spawned.invocationId, manifestRef: spawned.manifestRef, session: spawned.session, updatedAt: now() });
     const awaited = await awaitAgentService(ctx, { backgroundId: spawned.backgroundId, timeoutMs: request.timeoutMs ?? request.timeout, includeResult: true });
     if (awaited.timedOut) throw new Error(`pam_call_agent queuePolicy=enqueue timed out waiting for ${spawned.backgroundId}`);
     if (!awaited.result) throw new Error(`pam_call_agent queuePolicy=enqueue completed without a result for ${spawned.backgroundId}`);
     result = awaited.result;
   } else {
-    result = await new InvocationRunner(ctx.store).run({ ...request, target, queuePolicy });
+    result = await new InvocationRunner(ctx.store).run({ ...request, target, queuePolicy, onProgress: options.onProgress });
   }
   const reportPath = await writeRunAgentReport(ctx, request, result);
   await ctx.store.record("pam.call_agent.completed", [{ invocationId: result.invocationId, runId: result.runId, taskId: result.taskId, backgroundId: queuePolicy === "enqueue" ? (await new RuntimeRepo(ctx.store).findBackgroundInvocation({ invocationId: result.invocationId }))?.backgroundId : undefined, target, queuePolicy, session: result.session, status: result.status, manifestRef: result.manifestRef }], { runId: result.runId, inputs: [{ agent: request.agent, target, queuePolicy, callerAgentId: request.callerAgentId, parentInvocationId: request.parentInvocationId }], causality: { runId: result.runId, taskId: result.taskId } });

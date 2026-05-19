@@ -4,10 +4,10 @@ import { MeshStore } from "../../store";
 import { RuntimeRepo } from "../storage/runtimeRepo";
 import { finalizeStructuredOutput } from "../../structuredOutput";
 import { recordSemanticPiEvents } from "../../piJsonEvents";
-import { dispatchTaskWithSdk } from "../../sdkDispatch";
+import { dispatchTaskWithSdk, type SdkDispatchProgressEvent } from "../../sdkDispatch";
 import { availableToolsForEffectivePolicy } from "../policy/compiler";
 
-export interface PiDispatchOptions { timeoutMs?: number; retryCount?: number; dryRun?: boolean; executionPolicy?: ExecutionPolicy; effectivePolicy?: EffectivePolicy; structuredOutput?: StructuredOutputConfig }
+export interface PiDispatchOptions { timeoutMs?: number; retryCount?: number; dryRun?: boolean; executionPolicy?: ExecutionPolicy; effectivePolicy?: EffectivePolicy; structuredOutput?: StructuredOutputConfig; onDispatchEvent?: (event: SdkDispatchProgressEvent) => void }
 export interface PiDispatchResult { taskId: string; agentId: string; sessionPath?: string; command: string[]; stdout: string; stderr: string; exitCode: number | null; dryRun: boolean; attempt: number; backend: "sdk"; timedOut?: boolean; outputRef?: string; stdoutSha256?: string; stderrSha256?: string; stdoutExcerpt?: string; stderrExcerpt?: string; finalResponse?: string; usage?: any; activities?: any[]; structuredOutput?: StructuredOutputResult }
 
 function hash(value: string): string { return createHash("sha256").update(value).digest("hex"); }
@@ -37,7 +37,7 @@ export async function runModelExecutor(store: MeshStore, task: MeshTask, agent: 
   const prompt = `${task.prompt}${attachmentPrompt}`;
   if (options.dryRun) result = { taskId: task.taskId, agentId: agent.agentId, sessionPath: agent.session.sessionPath, command: ["sdk", "AgentSession.prompt"], stdout: "", stderr: "", exitCode: 0, dryRun: true, attempt: 1, backend, outputRef: `dry-run:${backend}:${task.taskId}` };
   else {
-    const sdk = await dispatchTaskWithSdk({ task, agent, prompt, attachmentLinks, effectivePolicy, timeoutMs: options.timeoutMs, attempt: 1, structuredOutput: options.structuredOutput });
+    const sdk = await dispatchTaskWithSdk({ task, agent, prompt, attachmentLinks, effectivePolicy, timeoutMs: options.timeoutMs, attempt: 1, structuredOutput: options.structuredOutput, onEvent: options.onDispatchEvent });
     const structuredOutput = finalizeStructuredOutput(options.structuredOutput, sdk.structuredOutput);
     const exitCode = structuredOutput?.status === "output_invalid" ? 1 : sdk.exitCode;
     const stderr = structuredOutput?.status === "output_invalid"
