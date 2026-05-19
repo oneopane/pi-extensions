@@ -1,14 +1,20 @@
-# Updated design: recipe-driven `prompt-workbench`
+# Updated design: recipe-driven `prompt-workbench` on a shared prompt substrate
 
 ## 0. Design thesis
 
-`prompt-workbench` should become a **recipe-driven prompt-preparation engine**.
+`prompt-workbench` should become a **recipe-driven prompt-preparation surface** built on a shared **prompt-asset substrate**.
 
-It should not be a library of built-in domain workflows. Instead:
+It should not be a library of built-in domain workflows, and the reusable prompt composition core should not live only inside `prompt-workbench`. Instead:
 
 ```text
-prompt-workbench core
-  = capture + recipe loading + primitive composition + prompt assembly + preview/apply
+packages/shared/src/prompt/
+  = prompt assets + primitive catalog + recipe schemas + deterministic materialization + render manifests + transformer contracts
+
+packages/prompt-workbench/
+  = capture + recipe/workbench UI + model-backed prompt transformation + preview/apply
+
+packages/pam/
+  = typed agent/program runtime + trusted TypeScript definitions + policy/approval + durable execution manifests
 
 external recipes
   = domain/task-specific prompt-improvement behavior
@@ -21,7 +27,44 @@ raw capture
   → improved prompt the user may later submit
 ```
 
-It must not execute the downstream task itself.
+It must not execute the downstream task itself. PAM may execute agents/programs, but only through its own typed runtime, policy, approval, session, and durable manifest boundaries.
+
+## 0.1 Relationship to PAM
+
+`prompt-workbench` and `pam` should not directly depend on each other. They should both depend, where useful, on the shared prompt substrate:
+
+```text
+Prompt Workbench prepares prompts/artifacts.
+PAM executes approved agents/programs.
+Shared prompt substrate composes prompt assets and records render provenance.
+```
+
+The shared substrate is not an agent runtime and not a UI. It is a headless library for prompt assets, snippets, primitives, refs, context budgeting, deterministic materialization, and transformation contracts.
+
+Keep two paths distinct:
+
+```text
+Materialization, no LLM:
+  assets + params + context refs → rendered prompt/artifact + render manifest
+
+Transformation, uses LLM:
+  rendered meta-prompt + output contract → new prompt/artifact
+```
+
+`prompt-workbench` primarily uses transformation to turn rough capture into a downstream prompt. PAM primarily uses materialization to render typed agent system/task prompts before execution, then records invocation manifests.
+
+A future bridge for “define a subagent on the fly” should follow this safe flow:
+
+```text
+rough intent
+  → prompt-workbench recipe: draft PAM agent
+  → AgentSpec / draft prompt artifact
+  → pam_create_agent creates an explicit draft TypeScript agent revision
+  → user approves through PAM
+  → PAM may execute it
+```
+
+Prompt Workbench may prepare an agent specification or draft prompt, but PAM owns agent creation, approval, policy, manifests, and execution.
 
 ---
 
@@ -51,10 +94,11 @@ The extension should own these responsibilities:
 - Generate slash commands from recipe manifests.
 - Support recipe selection in the workbench UI.
 - Support externalizing current functionality into user/project recipes.
+- Use shared prompt-substrate types/rendering where possible instead of inventing prompt-workbench-only asset semantics.
 
 ## Primitive infrastructure
 
-- Ship a generic primitive catalog.
+- Consume a generic primitive catalog from the shared prompt substrate.
 - Treat primitives as typed metadata initially, not executable custom code.
 - Let recipes compose primitives.
 - Let users manually compose primitives in the workbench.
@@ -78,10 +122,41 @@ The extension should **not**:
 - auto-submit improved prompts
 - execute arbitrary custom recipe code
 - let recipes redefine the core model-output parser contract initially
+- own PAM agent approval, policy enforcement, durable run state, or subagent execution
 
 ---
 
 # 2. Core object model
+
+## Shared prompt substrate objects
+
+The shared layer should provide headless, reusable concepts that both `prompt-workbench` and PAM can adapt:
+
+```ts
+type PromptAsset = unknown;
+type PromptFragment = unknown;
+type PromptPrimitiveDefinition = unknown;
+type PromptPrimitiveApplication = unknown;
+type PromptRenderContext = unknown;
+type PromptRenderResult = unknown;
+type PromptRenderManifest = unknown;
+type PromptArtifactRef = unknown;
+type PromptTransformerContract = unknown;
+```
+
+These names are placeholders for implementation, but the responsibilities are clear:
+
+- `PromptAsset`: versioned recipe/snippet/template/prompt-pack metadata.
+- `PromptFragment`: composable text/ref/section/conditional/truncation nodes.
+- `PromptPrimitiveDefinition`: stable metadata operation with typed params.
+- `PromptPrimitiveApplication`: a primitive plus concrete params in a recipe or ad hoc composition.
+- `PromptRenderContext`: input data, options, refs, context budgets, and trust metadata.
+- `PromptRenderResult`: rendered prompt/artifact text plus warnings/diagnostics.
+- `PromptRenderManifest`: source paths, hashes, refs, options, and truncation/provenance records.
+- `PromptArtifactRef`: file/session/context/artifact references without embedding large raw content.
+- `PromptTransformerContract`: model-output contract for optional LLM transformations.
+
+Recipes are one kind of prompt asset. They should not be the whole abstraction.
 
 ## Raw capture
 
@@ -147,7 +222,7 @@ A recipe is:
 
 > An external structured bundle of prompt-improvement primitives, defaults, guidance, and optional command metadata.
 
-It replaces the current “template” concept.
+Within `prompt-workbench`, it replaces the current “template” concept. In the shared substrate, a recipe is one data-only `PromptAsset` shape rather than the entire prompt system.
 
 A recipe answers:
 
@@ -275,7 +350,7 @@ Last loaded wins.
 
 Start with **typed metadata primitives**, not executable custom code.
 
-A primitive is a known prompt-improvement operation with:
+The canonical primitive definitions should live in the shared prompt substrate so `prompt-workbench` can use them for recipes/manual composition and PAM can selectively reuse compatible metadata for prompt materialization or documentation. A primitive is a known prompt-improvement operation with:
 
 - stable id
 - label
@@ -289,7 +364,7 @@ A primitive is a known prompt-improvement operation with:
 Example conceptual type:
 
 ```ts
-type PrimitiveDefinition = {
+type PromptPrimitiveDefinition = {
   id: string;
   label: string;
   category:
@@ -313,7 +388,7 @@ type PrimitiveDefinition = {
 A recipe uses primitive applications:
 
 ```ts
-type PrimitiveApplication = {
+type PromptPrimitiveApplication = {
   id: string;
   enabled?: boolean;
   params?: Record<string, unknown>;
@@ -331,6 +406,12 @@ This avoids:
 - nondeterministic behavior
 
 The model can evolve later toward custom primitive packs, but initial recipes should only compose known metadata primitives.
+
+Trust boundary:
+
+- Prompt Workbench recipes/primitives are data-only and safe to discover broadly from configured recipe paths.
+- PAM typed agents/prompts may use trusted TypeScript callbacks, but those remain behind PAM's trusted-local registry, draft approval, and execution policy model.
+- The shared substrate may represent both data-only assets and trusted-code refs, but it must not silently upgrade data recipes into executable code.
 
 ## Candidate core primitive categories
 
@@ -828,28 +909,38 @@ hardcoded preset commands
 Future architecture:
 
 ```text
-PromptRecipe
-external *.recipe.yaml/json
-recipe-loader.ts
-recipe-parser.ts
-primitive-registry.ts
-generated recipe commands
+packages/shared/src/prompt/
+  PromptAsset / PromptRecipe / PromptPrimitiveDefinition
+  materializer.ts
+  manifest.ts
+  transformer-contracts.ts
+
+packages/prompt-workbench/
+  external *.recipe.yaml/json
+  recipe-loader.ts
+  recipe-parser.ts
+  recipe-renderer.ts
+  generated recipe commands
 ```
+
+PAM should remain a separate execution runtime, but can adapt shared prompt render manifests into its invocation manifests over time.
 
 ## Compatibility strategy
 
 To keep the extension working throughout:
 
-1. Add recipe types and loader alongside current template code.
-2. Add primitive registry.
-3. Add adapter from current templates to recipes temporarily.
-4. Add external recipe loading.
-5. Generate commands from recipes while preserving hardcoded commands.
-6. Convert current built-ins to external recipes.
-7. Verify generated commands match current command list.
-8. Remove hardcoded command map.
-9. Remove built-in templates.
-10. Remove compatibility adapter.
+1. Add shared prompt substrate types and deterministic materialization boundaries.
+2. Add recipe types and loader alongside current template code.
+3. Add shared primitive registry.
+4. Add adapter from current templates to recipes temporarily.
+5. Add external recipe loading.
+6. Generate commands from recipes while preserving hardcoded commands.
+7. Convert current built-ins to external recipes.
+8. Verify generated commands match current command list.
+9. Remove hardcoded command map.
+10. Remove built-in templates.
+11. Remove compatibility adapter.
+12. Later, add PAM adapters only where they preserve PAM's approval/policy/execution boundaries.
 
 ---
 
@@ -906,6 +997,17 @@ Mitigation:
 - keep compatibility during transition
 - validate command list before deletion
 
+## Risk: shared substrate becomes accidental PAM/runtime coupling
+
+If the shared prompt layer starts importing PAM execution concepts, Prompt Workbench could inherit unnecessary trusted-code or durability assumptions.
+
+Mitigation:
+
+- shared prompt substrate stays headless and deterministic by default
+- no dependency from shared prompt code to PAM or Prompt Workbench
+- PAM-specific execution, approval, policy, sessions, and manifests remain in PAM
+- Prompt Workbench consumes only data-only recipe assets unless explicitly bridging to PAM through draft/approval tools
+
 ---
 
 # Implementation plan
@@ -914,43 +1016,94 @@ No implementation yet. This plan is intentionally incremental and keeps the exte
 
 ---
 
-## Step 1 — Add recipe and primitive type definitions
+## Step 0 — Define the shared prompt substrate boundary
 
 ### Goal
 
-Introduce new terminology and data shapes without changing runtime behavior.
+Create the headless shared layer that both `prompt-workbench` and PAM can use without depending on each other.
 
 ### Files / areas
 
 Create:
 
-- `recipe-types.ts`
-- `primitive-types.ts`
+- `packages/shared/src/prompt/index.ts`
+- `packages/shared/src/prompt/assets.ts`
+- `packages/shared/src/prompt/fragments.ts`
+- `packages/shared/src/prompt/materializer.ts`
+- `packages/shared/src/prompt/manifest.ts`
+- `packages/shared/src/prompt/transformers.ts`
 
-Possibly edit:
+Edit:
 
-- `types.ts`
+- `packages/shared/package.json` exports
+- `packages/shared/src/index.ts`
 
 ### Implementation guidance
 
-Add types for:
+Start with types and no behavior-heavy migration:
+
+- prompt asset identity/source/hash metadata
+- fragment node shapes for text/ref/section/compose/conditional/truncate
+- render context/result/diagnostic/manifest shapes
+- artifact/context ref shapes
+- transformer contract shapes for optional LLM-backed transformations
+
+Do not move PAM execution logic or Prompt Workbench UI into shared. The shared package should be headless and deterministic by default.
+
+### Acceptance criteria
+
+- Shared prompt substrate exports compile.
+- No behavior changes in `prompt-workbench` or PAM.
+- Types distinguish materialization from transformation.
+- Shared layer has no dependency on `packages/pam` or `packages/prompt-workbench`.
+
+### Validation
+
+```bash
+bun test packages/shared/test 2>/dev/null || true
+bun run --filter @oneopane/shared tsc --noEmit 2>/dev/null || true
+```
+
+---
+
+## Step 1 — Add recipe and primitive type definitions
+
+### Goal
+
+Introduce recipe/primitive terminology and data shapes on top of the shared prompt substrate without changing runtime behavior.
+
+### Files / areas
+
+Create:
+
+- `packages/shared/src/prompt/recipe-types.ts`
+- `packages/shared/src/prompt/primitive-types.ts`
+
+Possibly edit:
+
+- `packages/prompt-workbench/types.ts` to re-export or adapt shared types temporarily
+
+### Implementation guidance
+
+Add shared types for:
 
 - `PromptRecipe`
 - `RecipeCommandSpec`
 - `RecipeOptionsUi`
-- `PrimitiveDefinition`
-- `PrimitiveApplication`
-- `PrimitiveCategory`
+- `PromptPrimitiveDefinition`
+- `PromptPrimitiveApplication`
+- `PromptPrimitiveCategory`
 - `RecipeLoadResult`
 - `RecipeValidationIssue`
 
-Keep existing `PromptTemplate` and `WorkbenchState.template` untouched for now.
+Keep existing `PromptTemplate` and `WorkbenchState.template` untouched for now. Prompt Workbench may use aliases/wrappers while migration is underway.
 
 ### Acceptance criteria
 
-- New types compile.
+- New shared types compile.
 - No behavior changes.
 - Existing commands still register as before.
+- No new dependency from shared prompt code to PAM or Prompt Workbench.
 
 ### Validation
 
@@ -968,17 +1121,18 @@ npx esbuild index.ts --bundle --platform=node --format=cjs --target=node20 \
 
 ### Goal
 
-Create the core catalog of typed metadata primitives.
+Create the shared core catalog of typed metadata primitives.
 
 ### Files / areas
 
 Create:
 
-- `primitive-registry.ts`
+- `packages/shared/src/prompt/primitive-registry.ts`
 
 Edit:
 
-- `primitive-types.ts`
+- `packages/shared/src/prompt/primitive-types.ts`
+- `packages/prompt-workbench/*` only as needed to consume the registry later
 
 ### Implementation guidance
 
@@ -1015,6 +1169,7 @@ No executable custom primitive loading.
 - Registry can list primitives.
 - Registry can validate whether a primitive id exists.
 - No behavior changes.
+- Registry remains data-only and does not import PAM trusted TypeScript definitions.
 
 ### Validation
 
@@ -1136,13 +1291,18 @@ Bundle check with esbuild.
 
 ### Goal
 
-Render recipe and primitive metadata into the internal improvement prompt.
+Render recipe and primitive metadata into deterministic prompt material that can be embedded into the internal improvement prompt.
 
 ### Files / areas
 
-Create:
+Create shared deterministic helpers where generic:
 
-- `recipe-renderer.ts`
+- `packages/shared/src/prompt/recipe-renderer.ts`
+- `packages/shared/src/prompt/materializer.ts`
+
+Create prompt-workbench-specific assembly where UI/model-contract-specific:
+
+- `packages/prompt-workbench/recipe-renderer.ts`
 
 Edit later, but not yet:
 
@@ -1163,6 +1323,7 @@ For now this can be unused.
 
 - Rendering is deterministic.
 - Unknown/disabled primitives are omitted or reported.
+- Render results can include diagnostics and source/provenance metadata.
 - Existing behavior unchanged.
 
 ### Validation
@@ -1191,7 +1352,7 @@ Add optional recipe fields:
 ```ts
 recipeId?: string;
 recipe?: PromptRecipe;
-primitiveApplications?: PrimitiveApplication[];
+primitiveApplications?: PromptPrimitiveApplication[];
 ```
 
 Keep existing:
@@ -1252,14 +1413,22 @@ It should include:
 - correction-note rules
 - context rules
 - output contract rules
-- rendered primitive guidance
+- rendered primitive guidance from the shared materializer
 - recipe `improvementGuidance`
 - recipe `downstreamResponseGuidance`
+- render diagnostics/provenance where useful for debugging, not for default prompt insertion
 - options
 - raw capture
 - correction notes
 - current draft
 - context
+
+Keep the paths explicit:
+
+```text
+shared materialization: recipe/primitives/options/context → deterministic guidance + manifest
+prompt-workbench transformation: deterministic guidance + raw capture → improved prompt via model
+```
 
 Do not remove `buildImprovementPrompt()` yet.
 
@@ -1271,6 +1440,7 @@ Do not remove `buildImprovementPrompt()` yet.
   - improvement guidance
   - downstream response guidance
   - output contract
+  - materialization diagnostics/provenance versus model-visible user prompt content
 
 ### Validation
 
@@ -1765,6 +1935,10 @@ Document:
 - how command generation works
 - no built-in domain recipes
 - how to install/create recipe packs
+- the shared prompt substrate and why Prompt Workbench and PAM do not depend on each other
+- the materialization vs transformation distinction
+- trust boundaries between data-only recipes and PAM trusted TypeScript definitions
+- the safe bridge flow for drafting PAM agents/subagents without executing them directly
 - difference between improvement guidance and downstream response guidance
 - primitive catalog
 - manual primitive composition
@@ -1839,20 +2013,28 @@ Check:
 # Final recommended target architecture
 
 ```text
-prompt-workbench/
+packages/shared/src/prompt/
+  index.ts
+  assets.ts
+  fragments.ts
+  primitive-types.ts
+  primitive-registry.ts
+  recipe-types.ts
+  recipe-parser.ts
+  recipe-renderer.ts
+  materializer.ts
+  manifest.ts
+  transformers.ts
+
+packages/prompt-workbench/
   index.ts
   capture.ts
   context.ts
   model.ts
   parser.ts
   prompt-builder.ts
-  recipe-types.ts
-  recipe-parser.ts
   recipe-loader.ts
-  recipe-renderer.ts
   recipe-commands.ts
-  primitive-types.ts
-  primitive-registry.ts
   options.ts
   state.ts
   ui/
@@ -1861,6 +2043,11 @@ prompt-workbench/
     options-panel.ts
     workbench-overlay.ts
     preview-overlay.ts
+
+packages/pam/
+  keeps owning typed agents, trusted TypeScript prompt fragments,
+  policies, approval, invocation manifests, sessions, and execution.
+  It may later adapt shared PromptRenderManifest data into PAM manifests.
 ```
 
 External data:
@@ -1875,4 +2062,4 @@ External data:
 
 Core invariant:
 
-> `prompt-workbench` prepares prompts. Recipes shape prompt preparation. The extension never executes the downstream task.
+> `prompt-workbench` prepares prompts/artifacts. Recipes shape prompt preparation. The shared prompt substrate materializes prompt assets. PAM executes approved agents/programs. Prompt Workbench never executes the downstream task.
