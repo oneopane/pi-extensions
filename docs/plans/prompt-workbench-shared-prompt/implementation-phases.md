@@ -295,6 +295,8 @@ Implemented artifacts:
 
 ## Phase 8 — Generated commands in parallel
 
+Status: next phase; not started.
+
 Goal: add recipe-generated commands without removing hardcoded commands yet.
 
 Items:

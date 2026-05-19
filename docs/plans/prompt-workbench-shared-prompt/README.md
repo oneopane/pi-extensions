@@ -1,6 +1,6 @@
 # Prompt Workbench shared prompt substrate plan
 
-Status: draft plan set, reorganized from `docs/plans/prompt-workbench-proposal.md` plus recovered design context in `tempresp.md`.
+Status: active implementation plan and progress tracker, reorganized from `docs/plans/prompt-workbench-proposal.md` plus recovered shared prompt design context.
 
 ## Implementation status
 
@@ -13,6 +13,8 @@ Status: draft plan set, reorganized from `docs/plans/prompt-workbench-proposal.m
 - 2026-05-18: Phase 6 output contract/apply cleanup completed with `<workbench_notes>` parsing, prompt-only draft storage/apply behavior, preview notes display helpers, and tests.
 - 2026-05-18: Phase 7 external recipe loading completed with Prompt Workbench recipe path resolution, JSON/YAML file parsing, shared validation integration, source metadata, precedence overrides, diagnostics, and tests.
 
+Current next step: Phase 8, generated recipe command registration in parallel with existing hardcoded commands.
+
 ## Core invariant
 
 ```text
@@ -21,7 +23,7 @@ shared/src/prompt materializes prompt assets and records render provenance.
 PAM executes approved agents/programs.
 ```
 
-The purpose of this directory is to split the original monolithic proposal into architecture, package-boundary, migration, validation, and phased implementation documents.
+The purpose of this directory is to split the original monolithic proposal into architecture, package-boundary, migration, validation, and phased implementation documents, while tracking implementation progress through the migration.
 
 ## Source material
 

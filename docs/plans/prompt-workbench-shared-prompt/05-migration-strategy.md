@@ -10,6 +10,35 @@ Add new architecture beside old architecture, prove parity, then remove old arch
 
 Do not remove hardcoded commands or built-in templates until external recipe-backed equivalents are installed and validated.
 
+## Current implementation status
+
+Completed:
+
+- Shared prompt substrate foundation, materializer hardening, primitive/recipe validation, and recipe rendering.
+- Prompt Workbench compatibility path:
+  - template-to-recipe adapter,
+  - recipe-backed workbench state,
+  - recipe-backed prompt builder.
+- Output contract/apply cleanup:
+  - `<workbench_notes>` parsing,
+  - prompt-only default draft/apply behavior,
+  - separate preview notes.
+- External recipe loading:
+  - recipe path resolution,
+  - `.recipe.json`, `.recipe.yaml`, and `.recipe.yml` parsing in Prompt Workbench,
+  - shared recipe validation,
+  - source metadata with path/URI/scope/SHA-256,
+  - precedence overrides,
+  - diagnostics for parse/validation/default-option issues.
+
+Not started yet:
+
+- Generated recipe command registration.
+- Recipe-backed execution for current preset commands.
+- External recipe pack migration for current built-ins.
+- Legacy command map/template removal.
+- PAM adapter work.
+
 ## Compatibility baseline
 
 Current behavior to preserve during migration:
@@ -43,7 +72,7 @@ packages/prompt-workbench/templates/builtin/read-only-investigation.md
 
 ## Template-to-recipe adapter
 
-Add an adapter before changing runtime behavior:
+Implemented before changing runtime behavior:
 
 ```ts
 function templateToRecipe(template: PromptTemplate): PromptRecipe
@@ -61,11 +90,11 @@ body -> improvementGuidance
 sourcePath -> source metadata
 ```
 
-This allows recipe-backed prompt building while still loading current templates.
+This allows recipe-backed prompt building while still loading current templates. Existing template-backed commands continue to work.
 
 ## Recipe-backed prompt builder path
 
-Add a new builder path without removing the old one:
+Implemented as a new builder path without removing the old one:
 
 ```ts
 buildRecipeImprovementPrompt(state, contextXml)
@@ -83,11 +112,11 @@ It should consume:
 - current draft,
 - context XML.
 
-Keep `buildImprovementPrompt()` working until recipe path is proven.
+`buildImprovementPrompt()` remains available for legacy template-backed flows.
 
 ## External recipe loading
 
-Add recipe loader in Prompt Workbench:
+Implemented in Prompt Workbench:
 
 - resolve recipe paths,
 - read YAML/JSON,
@@ -97,7 +126,7 @@ Add recipe loader in Prompt Workbench:
 - merge by ID according to precedence,
 - return loaded recipes plus diagnostics.
 
-Do not wire generated commands immediately; first add loader smoke checks.
+Generated commands remain intentionally unwired until Phase 8.
 
 ## Command migration
 
@@ -129,9 +158,9 @@ Only remove built-in templates after:
 
 ## Output parser/apply cleanup
 
-This should happen as its own migration slice because it affects user-visible behavior independent of recipes.
+Implemented as its own migration slice because it affects user-visible behavior independent of recipes.
 
-Target:
+Current target behavior:
 
 ```text
 accept/copy default -> improved prompt only
