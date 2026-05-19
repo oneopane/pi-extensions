@@ -1,17 +1,28 @@
 import type { FormIssue, FormValidationResult } from "./types";
+import { isZodLikeSchema, validateZodSchemaValue } from "./zodCompat";
 
 function isRecord(value: unknown): value is Record<string, unknown> { return Boolean(value) && typeof value === "object" && !Array.isArray(value); }
 
 export function validateSchemaValue(schema: unknown, value: unknown): FormValidationResult {
+  if (isZodLikeSchema(schema)) return validateZodSchemaValue(schema, value);
   const issues: FormIssue[] = [];
   validate(schema, value, "$", issues);
   return { ok: issues.length === 0, issues };
 }
 
+export function parseSchemaValue(schema: unknown, value: unknown): { ok: true; value: unknown } | { ok: false; issues: FormIssue[] } {
+  if (isZodLikeSchema(schema)) {
+    const result = schema.safeParse(value);
+    return result.success ? { ok: true, value: result.data } : { ok: false, issues: validateZodSchemaValue(schema, value).issues };
+  }
+  const validation = validateSchemaValue(schema, value);
+  return validation.ok ? { ok: true, value } : { ok: false, issues: validation.issues };
+}
+
 function validate(schema: unknown, value: unknown, path: string, issues: FormIssue[]): void {
   if (!isRecord(schema)) return;
-  if ("const" in schema && value !== schema.const) issues.push({ path, message: `Expected const ${JSON.stringify(schema.const)}` });
-  if (Array.isArray(schema.enum) && !schema.enum.some(item => item === value)) issues.push({ path, message: `Expected one of ${schema.enum.map(item => JSON.stringify(item)).join(", ")}` });
+  if ("const" in schema && value !== schema.const) issues.push({ path, message: `Expected const ${JSON.stringify(schema.const)}`, source: "json-schema-compat" });
+  if (Array.isArray(schema.enum) && !schema.enum.some(item => item === value)) issues.push({ path, message: `Expected one of ${schema.enum.map(item => JSON.stringify(item)).join(", ")}`, source: "json-schema-compat" });
 
   if (Array.isArray(schema.anyOf)) {
     if (!schema.anyOf.some(child => validateNoIssues(child, value))) issues.push({ path, message: "Value does not match anyOf schemas" });

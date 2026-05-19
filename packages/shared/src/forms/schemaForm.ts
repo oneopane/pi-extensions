@@ -1,7 +1,10 @@
+import { isZodLikeSchema, zodSkeletonFromSchema } from "./zodCompat";
+
 function isRecord(value: unknown): value is Record<string, unknown> { return Boolean(value) && typeof value === "object" && !Array.isArray(value); }
 function firstSchema(schema: Record<string, unknown>, key: "anyOf" | "oneOf" | "allOf"): Record<string, unknown> | undefined { const values = schema[key]; return Array.isArray(values) ? values.find(isRecord) : undefined; }
 
 export function jsonSkeletonFromSchema(schema: unknown): unknown {
+  if (isZodLikeSchema(schema)) return zodSkeletonFromSchema(schema);
   if (!isRecord(schema)) return {};
   if ("default" in schema) return schema.default;
   if ("const" in schema) return schema.const;
@@ -32,7 +35,7 @@ function isSimpleSchema(schema: unknown): boolean {
   return [undefined, "string", "number", "integer", "boolean", "array", "object"].includes(type as any) || Array.isArray(schema.enum) || "const" in schema;
 }
 
-export function schemaFormUsesFallback(schema: unknown): boolean { return !isSimpleSchema(schema); }
+export function schemaFormUsesFallback(schema: unknown): boolean { return isZodLikeSchema(schema) ? false : !isSimpleSchema(schema); }
 
 export function parseJsonInput(text: string): unknown {
   try { return JSON.parse(text); }
