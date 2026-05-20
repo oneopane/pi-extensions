@@ -1,9 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { tempDurableStore } from "./helpers";
 import { DurableBudgetExceededError, DurableBudgetService, InMemoryPamExecutionLog, MeshStoreExecutionLog, budgetUsageDeltaFromUsage, buildDurableExecutionIndex, deriveBudgetAttentionCandidates } from "../src/kernel";
-import { MeshStore } from "../src/store";
 import { serviceContext } from "../src/services/context";
 import { deriveAttentionItems } from "../src/services/projections";
 
@@ -45,8 +42,7 @@ describe("durable budget ledger", () => {
   });
 
   test("durable budget exhaustion generates legacy attention projections", async () => {
-    const root = await mkdtemp(join(tmpdir(), "pam-budget-attention-test-"));
-    const store = new MeshStore(join(root, "store"), root);
+    const { store } = await tempDurableStore("pam-budget-attention-test-");
     const budgets = new DurableBudgetService(new MeshStoreExecutionLog(store));
     await budgets.allocate("pr-attn", { calls: 1 }, { timestamp: "2026-01-01T00:00:00.000Z" });
     await budgets.consume("pr-attn", { calls: 1 }, { timestamp: "2026-01-01T00:00:01.000Z" });

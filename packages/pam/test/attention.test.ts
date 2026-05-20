@@ -1,21 +1,18 @@
 import { describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { formatPamObjectRef } from "../src/core/objects";
 import { getPamStore, refreshPamUi } from "../src/registerSupport";
 import { deriveActionsForObject, executePamObjectAction } from "../src/services/actions";
 import { serviceContext } from "../src/services/context";
 import { attentionProjectionService, deriveAttentionItems, inspectPamObject } from "../src/services/projections";
-import { MeshStore, sha256Text } from "../src/store";
+import type { MeshStore } from "../src/store";
+import { sha256Text } from "../src/store";
 import type { InvocationManifest } from "../src/types";
-import { withEnv } from "./helpers";
+import { tempDurableStore, withEnv } from "./helpers";
 
 async function tempStore(prefix = "pam-attention-test-") {
-  const root = await mkdtemp(join(tmpdir(), prefix));
-  const store = new MeshStore(join(root, "store"), root);
-  await store.init();
-  return { root, store };
+  return tempDurableStore(prefix);
 }
 
 async function seedAttentionState(store: MeshStore) {
@@ -162,7 +159,7 @@ describe("PAM attention projection", () => {
   test("attention projections and refreshPamUi are attention-first", async () => {
     const { root } = await tempStore("pam-attention-ui-test-");
     const storeRoot = join(root, "runtime-store");
-    await withEnv({ PAM_STORE_DIR: storeRoot }, async () => {
+    await withEnv({ PAM_STORE_BACKEND: "json", PAM_STORE_DIR: storeRoot }, async () => {
       const store = getPamStore(storeRoot, process.cwd());
       await store.init();
       await seedAttentionState(store);
@@ -185,7 +182,7 @@ describe("PAM attention projection", () => {
   test("refreshPamUi suppresses dashboard noise when attention is clear", async () => {
     const { root } = await tempStore("pam-attention-clear-ui-test-");
     const storeRoot = join(root, "runtime-store");
-    await withEnv({ PAM_STORE_DIR: storeRoot }, async () => {
+    await withEnv({ PAM_STORE_BACKEND: "json", PAM_STORE_DIR: storeRoot }, async () => {
       const store = getPamStore(storeRoot, process.cwd());
       await store.init();
 

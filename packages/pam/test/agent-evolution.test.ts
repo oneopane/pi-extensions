@@ -41,9 +41,7 @@ describe("agent creation and evolution services", () => {
     expect(revision.sourcePath).not.toContain(join("agents", "created-agent.ts"));
     expect((await store.load()).typedRegistry?.agents?.["created-agent"]).toBeUndefined();
 
-    const blocked = await createFlow({ store }).call("created-agent", { task: "before approval" });
-    expect(blocked.status).toBe("failed");
-    expect(blocked.error?.message).toContain("Unknown agent");
+    await expect(createFlow({ store }).call("created-agent", { task: "before approval" }).run()).rejects.toThrow("No typed agent definition");
 
     const approved = await approveAgentRevisionService(ctx, revision.revisionId);
     expect(approved.status).toBe("active");
