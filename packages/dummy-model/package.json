@@ -1,0 +1,19 @@
+{
+  "name": "@oneopane/pi-dummy-model",
+  "private": true,
+  "type": "module",
+  "version": "0.0.0",
+  "scripts": {
+    "test": "bun test test"
+  },
+  "pi": {
+    "extensions": [
+      "./index.ts"
+    ]
+  },
+  "dependencies": {
+    "@earendil-works/pi-ai": "0.74.1",
+    "@earendil-works/pi-coding-agent": "0.74.1",
+    "typebox": "^1.1.24"
+  }
+}

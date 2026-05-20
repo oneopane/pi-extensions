@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "rules": [
+    {
+      "id": "read-package",
+      "when": { "callIndex": 0, "lastUserIncludes": "read package" },
+      "respond": [
+        { "toolCall": { "name": "read", "arguments": { "path": "package.json" } } }
+      ]
+    },
+    {
+      "id": "after-read-package",
+      "when": { "callIndex": 1, "lastToolResult": { "toolName": "read", "textIncludes": "name" } },
+      "respond": [
+        { "thinking": "Observed the read result." },
+        { "text": "I read package.json deterministically." }
+      ],
+      "stopReason": "stop"
+    }
+  ]
+}

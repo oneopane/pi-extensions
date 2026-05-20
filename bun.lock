@@ -5,6 +5,15 @@
     "": {
       "name": "@oneopane/pi-extensions",
     },
+    "packages/dummy-model": {
+      "name": "@oneopane/pi-dummy-model",
+      "version": "0.0.0",
+      "dependencies": {
+        "@earendil-works/pi-ai": "0.74.1",
+        "@earendil-works/pi-coding-agent": "0.74.1",
+        "typebox": "^1.1.24",
+      },
+    },
     "packages/hunkdiff": {
       "name": "@oneopane/hunkdiff",
       "dependencies": {
@@ -218,6 +227,8 @@
     "@oneopane/improvement-kit": ["@oneopane/improvement-kit@workspace:packages/improvement-kit"],
 
     "@oneopane/persistent-agent-mesh": ["@oneopane/persistent-agent-mesh@workspace:packages/pam"],
+
+    "@oneopane/pi-dummy-model": ["@oneopane/pi-dummy-model@workspace:packages/dummy-model"],
 
     "@oneopane/prompt-workbench": ["@oneopane/prompt-workbench@workspace:packages/prompt-workbench"],
 

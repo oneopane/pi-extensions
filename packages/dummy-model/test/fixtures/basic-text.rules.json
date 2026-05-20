@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "rules": [
+    {
+      "id": "basic-text",
+      "when": { "lastUserIncludes": "hello" },
+      "respond": [{ "text": "Hello from the deterministic dummy model." }],
+      "stopReason": "stop"
+    }
+  ]
+}
