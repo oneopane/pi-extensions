@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { deriveActionsForObject, executePamObjectAction } from "../src/services/actions";
@@ -34,6 +34,7 @@ async function seedActionState(store: MeshStore) {
     inputHash: "input-hash",
     createdAt: at
   };
+  await mkdir(store.invocationManifestsDir, { recursive: true });
   const path = join(store.invocationManifestsDir, "inv-1.json");
   await writeFile(path, `${JSON.stringify(manifest, null, 2)}\n`);
   const manifestRef = { path, sha256: sha256Text(`${JSON.stringify(manifest, null, 2)}\n`) };

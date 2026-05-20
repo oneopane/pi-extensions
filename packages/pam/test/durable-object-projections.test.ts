@@ -1,18 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { tempDurableStore } from "./helpers";
 import { deriveActionsForObject, executePamObjectAction } from "../src/services/actions";
 import { serviceContext } from "../src/services/context";
 import { inspectPamObject, listPamObjects, searchPamObjects } from "../src/services/projections";
-import { MeshStore } from "../src/store";
+import type { MeshStore } from "../src/store";
 import { DurableBudgetService, DurableObservationService, DurableRuntimeControlService, DurableSessionContextService, MeshStoreExecutionLog } from "../src/kernel";
 
 async function tempStore() {
-  const root = await mkdtemp(join(tmpdir(), "pam-durable-objects-test-"));
-  const store = new MeshStore(join(root, "store"), root);
-  await store.init();
-  return { root, store };
+  return tempDurableStore("pam-durable-objects-test-");
 }
 
 async function seedDurableObjects(store: MeshStore) {

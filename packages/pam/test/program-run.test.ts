@@ -1,16 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { MeshStore } from "../src/store";
+import { tempDurableStore } from "./helpers";
 import { serviceContext } from "../src/services/context";
 import { runProgramService } from "../src/services/programs";
 import { inspectPamObject } from "../src/services/projections";
 
 async function tempStore() {
-  const root = await mkdtemp(join(tmpdir(), "pam-program-run-test-"));
-  const store = new MeshStore(join(root, "store"), root);
-  await store.init();
+  const { root, store } = await tempDurableStore("pam-program-run-test-");
   await mkdir(join(root, ".pi", "pam", "programs"), { recursive: true });
   return { root, store };
 }

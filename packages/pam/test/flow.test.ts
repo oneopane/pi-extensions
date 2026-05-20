@@ -1,16 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { createFlow, z } from "../src/sdk";
 import { reloadRegistry } from "../src/registry";
-import { MeshStore } from "../src/store";
+import { tempDurableStore } from "./helpers";
 import { DurableRuntimeControlError, MeshStoreExecutionLog, buildDurableExecutionIndex } from "../src/kernel";
 import { RuntimeRepo } from "../src/core/storage/runtimeRepo";
 
 const sdkUrl = pathToFileURL(join(import.meta.dir, "..", "src", "sdk.ts")).href;
-async function tempStore() { const root = await mkdtemp(join(tmpdir(), "pam-flow-test-")); return { root, store: new MeshStore(join(root, "store"), root) }; }
+async function tempStore() { return tempDurableStore("pam-flow-test-"); }
 async function writeModule(path: string, source: string) { await mkdir(join(path, ".."), { recursive: true }); await writeFile(path, source); }
 function agentSource(id = "flow-agent") {
   return `import { defineAgent, prompt, z } from ${JSON.stringify(sdkUrl)};

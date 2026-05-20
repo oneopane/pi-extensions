@@ -1,7 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { tempDurableStore } from "./helpers";
 import { RuntimeRepo } from "../src/core/storage/runtimeRepo";
 import { serviceContext } from "../src/services/context";
 import { lineageProjectionService } from "../src/services/projections";
@@ -9,10 +7,7 @@ import { lineageLines } from "../src/ui/lineageView";
 import { MeshStore, now } from "../src/store";
 
 async function tempStore() {
-  const root = await mkdtemp(join(tmpdir(), "pam-lineage-test-"));
-  const store = new MeshStore(join(root, "store"), root);
-  await store.init();
-  return store;
+  return (await tempDurableStore("pam-lineage-test-")).store;
 }
 
 async function seedLineage(store: MeshStore) {

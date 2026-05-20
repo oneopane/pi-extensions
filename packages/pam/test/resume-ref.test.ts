@@ -1,13 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { MeshStore, now } from "../src/store";
+import { tempDurableStore } from "./helpers";
+import { now } from "../src/store";
 import { serviceContext } from "../src/services/context";
 import { resolveResumableSessionForRef } from "../src/services/resume";
 import { MeshStoreExecutionLog, DurableSessionContextService } from "../src/kernel";
 
-async function tempStore() { const root = await mkdtemp(join(tmpdir(), "pam-resume-ref-test-")); const store = new MeshStore(join(root, "store"), root); await store.init(); return store; }
+async function tempStore() { return (await tempDurableStore("pam-resume-ref-test-")).store; }
 
 describe("resume ref resolution", () => {
   test("resolves terminal invocation sessions and refuses active invocation steering", async () => {

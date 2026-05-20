@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { serviceContext } from "../src/services/context";
@@ -50,6 +50,7 @@ async function seedPolicyTrace(store: MeshStore) {
     createdAt: at
   };
 
+  await mkdir(store.invocationManifestsDir, { recursive: true });
   await writeFile(join(store.invocationManifestsDir, "inv-policy.json"), `${JSON.stringify(manifest, null, 2)}\n`);
   await store.update("seed.policyTrace", state => {
     state.runs["run-policy"] = { runId: "run-policy", status: "blocked", rootTaskIds: ["task-policy"], createdAt: at, updatedAt: at, executionPolicy: { dispatchBackend: "sdk", policyId: "policy-safe" } };
