@@ -7,7 +7,8 @@ import { createInvocationManifest } from "../src/core/runtime/manifest";
 import { loadInvocationManifestService, manifestReplayEligibilityService, replayManifestService } from "../src/services/manifests";
 import { serviceContext } from "../src/services/context";
 import { MeshStore, sha256Text } from "../src/store";
-import type { AgentRecord, MeshTask, PamRunAgentRequest } from "../src/types";
+import type { MeshTask, PamRunAgentRequest } from "../src/types";
+import { ensureTypedAgentFixture } from "./helpers";
 
 async function tempStore() {
   const root = await mkdtemp(join(tmpdir(), "pam-replay-input-test-"));
@@ -18,7 +19,7 @@ async function tempStore() {
 
 async function seedManifestFixture(store: MeshStore, invocationId = "inv-source") {
   const repo = new RuntimeRepo(store);
-  const agent = await repo.ensureOrUpdateAgentRecord({ agentId: "agent-1", role: "worker", cwd: store.cwd, model: "test/model", systemPrompt: "You are a test agent.", executionPolicy: { dispatchBackend: "sdk" } }) as AgentRecord;
+  const { agent } = await ensureTypedAgentFixture(store, { agentId: "agent-1", role: "worker", model: "test/model", systemPrompt: "You are a test agent.", executionPolicy: { dispatchBackend: "sdk" }, defaults: { model: "test/model", policy: "policy-1" } });
   const task = await repo.createTaskAndRun({ agentId: agent.agentId, prompt: "Do the replayable work" }) as MeshTask;
   await writeFile(join(store.cwd, "artifact.txt"), "artifact evidence\n");
   const request: PamRunAgentRequest = { agent: agent.agentId, task: "Do the replayable work", context: "ctx", artifacts: ["artifact.txt"], model: "test/model", policy: "policy-1", timeoutMs: 1234 };
@@ -56,7 +57,7 @@ describe("PAM replay input snapshots", () => {
   test("composite replay snapshots are preserved but explicitly deferred", async () => {
     const { store } = await tempStore();
     const repo = new RuntimeRepo(store);
-    const agent = await repo.ensureOrUpdateAgentRecord({ agentId: "composite-1", role: "composite", cwd: store.cwd, systemPrompt: "Composite", executionPolicy: { dispatchBackend: "sdk" } }) as AgentRecord;
+    const { agent } = await ensureTypedAgentFixture(store, { agentId: "composite-1", role: "composite", systemPrompt: "Composite", executionPolicy: { dispatchBackend: "sdk" } });
     const task = await repo.createTaskAndRun({ agentId: agent.agentId, prompt: "Composite prompt" }) as MeshTask;
     const request = { agent: agent.agentId, task: "Composite prompt", compositeInput: { task: "compose" } } as PamRunAgentRequest & { compositeInput: unknown };
     const manifest = await createInvocationManifest(store, { invocationId: "inv-composite", request, task, agent, executionPolicy: { dispatchBackend: "sdk" }, resolvedPolicy: { policyId: "default", policyHash: "hash", executionPolicy: { dispatchBackend: "sdk" }, availableTools: [], manifestSnapshot: {}, limits: {} as any } as any });
@@ -70,7 +71,9 @@ describe("PAM replay input snapshots", () => {
 
   test("manifest replay creates a new invocation with parent provenance", async () => {
     const previousFake = process.env.PAM_FAKE_SDK_DISPATCH;
+    const previousStructured = process.env.PAM_FAKE_STRUCTURED_OUTPUT_JSON;
     process.env.PAM_FAKE_SDK_DISPATCH = "1";
+    process.env.PAM_FAKE_STRUCTURED_OUTPUT_JSON = JSON.stringify({ summary: "ok" });
     try {
       const { store } = await tempStore();
       const { manifest } = await seedManifestFixture(store);
@@ -92,6 +95,8 @@ describe("PAM replay input snapshots", () => {
     } finally {
       if (previousFake === undefined) delete process.env.PAM_FAKE_SDK_DISPATCH;
       else process.env.PAM_FAKE_SDK_DISPATCH = previousFake;
+      if (previousStructured === undefined) delete process.env.PAM_FAKE_STRUCTURED_OUTPUT_JSON;
+      else process.env.PAM_FAKE_STRUCTURED_OUTPUT_JSON = previousStructured;
     }
   });
 });

@@ -4,20 +4,21 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import persistentAgentMesh from "../index";
 import { MeshStore } from "../src/store";
-import { RuntimeRepo } from "../src/core/storage/runtimeRepo";
 import { callAgentService } from "../src/services/dispatch";
 import { serviceContext } from "../src/services/context";
+import { ensureTypedAgentFixture } from "./helpers";
 
 async function tempStore() { const root = await mkdtemp(join(tmpdir(), "pam-agent-progress-test-")); return new MeshStore(join(root, "store"), root); }
 
-const oldFake = process.env.PAM_FAKE_SDK_DISPATCH;
-beforeEach(() => { process.env.PAM_FAKE_SDK_DISPATCH = "1"; });
-afterEach(() => { if (oldFake === undefined) delete process.env.PAM_FAKE_SDK_DISPATCH; else process.env.PAM_FAKE_SDK_DISPATCH = oldFake; });
+const oldEnv: Record<string, string | undefined> = {};
+for (const key of ["PAM_FAKE_SDK_DISPATCH", "PAM_FAKE_STRUCTURED_OUTPUT_JSON"] as const) oldEnv[key] = process.env[key];
+beforeEach(() => { process.env.PAM_FAKE_SDK_DISPATCH = "1"; process.env.PAM_FAKE_STRUCTURED_OUTPUT_JSON = JSON.stringify({ summary: "ok" }); });
+afterEach(() => { for (const [key, value] of Object.entries(oldEnv)) value === undefined ? delete process.env[key] : process.env[key] = value; });
 
 describe("PAM agent-call progress", () => {
   test("callAgentService emits prepared refs and SDK progress callbacks", async () => {
     const store = await tempStore();
-    await new RuntimeRepo(store).ensureAgentRecord({ agentId: "progress-agent", role: "test", model: "anthropic/test" });
+    await ensureTypedAgentFixture(store, { agentId: "progress-agent", role: "test", model: "anthropic/test" });
     const progress: any[] = [];
 
     const result = await callAgentService(serviceContext(store), { agent: "progress-agent", task: "return progress" }, { onProgress: event => progress.push(event) });
@@ -39,7 +40,7 @@ describe("PAM agent-call progress", () => {
     process.env.PAM_STORE_DIR = join(root, "store");
     try {
       const store = new MeshStore(process.env.PAM_STORE_DIR, process.cwd());
-      await new RuntimeRepo(store).ensureAgentRecord({ agentId: "progress-tool-agent", role: "test", model: "anthropic/test" });
+      await ensureTypedAgentFixture(store, { agentId: "progress-tool-agent", role: "test", model: "anthropic/test" });
       const tools: Record<string, any> = {};
       persistentAgentMesh({ on() {}, registerTool(tool: any) { tools[tool.name] = tool; }, registerCommand() {}, registerMessageRenderer() {} } as any);
       const partials: any[] = [];

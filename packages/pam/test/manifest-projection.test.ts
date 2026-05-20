@@ -7,19 +7,20 @@ import { createInvocationManifest } from "../src/core/runtime/manifest";
 import { deriveActionsForObject } from "../src/services/actions";
 import { serviceContext } from "../src/services/context";
 import { inspectPamObject } from "../src/services/projections";
-import { MeshStore } from "../src/store";
-import type { AgentRecord, InvocationManifest, MeshTask, PamRunAgentRequest } from "../src/types";
+import { JsonMeshStoreBackend, MeshStore } from "../src/store";
+import type { InvocationManifest, MeshTask, PamRunAgentRequest } from "../src/types";
+import { ensureTypedAgentFixture } from "./helpers";
 
 async function tempStore() {
   const root = await mkdtemp(join(tmpdir(), "pam-manifest-projection-test-"));
-  const store = new MeshStore(join(root, "store"), root);
+  const store = new MeshStore(join(root, "store"), root, new JsonMeshStoreBackend(join(root, "store"), root));
   await store.init();
   return { root, store };
 }
 
 async function createReplayableManifest(store: MeshStore, invocationId = "inv-proj") {
   const repo = new RuntimeRepo(store);
-  const agent = await repo.ensureOrUpdateAgentRecord({ agentId: "agent-1", role: "worker", cwd: store.cwd, model: "test/model", systemPrompt: "System prompt", executionPolicy: { dispatchBackend: "sdk" } }) as AgentRecord;
+  const { agent } = await ensureTypedAgentFixture(store, { agentId: "agent-1", role: "worker", model: "test/model", systemPrompt: "System prompt", executionPolicy: { dispatchBackend: "sdk" }, defaults: { model: "test/model", policy: "policy-1" } });
   const task = await repo.createTaskAndRun({ agentId: agent.agentId, prompt: "Task prompt", executionPolicy: { dispatchBackend: "sdk" } }) as MeshTask;
   const request: PamRunAgentRequest = { agent: agent.agentId, task: "Task prompt", context: "ctx", model: "test/model", policy: "policy-1" };
   return createInvocationManifest(store, { invocationId, request, task, agent, executionPolicy: { dispatchBackend: "sdk", policyId: "policy-1" }, resolvedPolicy: { policyId: "policy-1", policyHash: "policy-hash", executionPolicy: { dispatchBackend: "sdk", policyId: "policy-1" }, availableTools: ["read", "write"], manifestSnapshot: { policyId: "policy-1", availableTools: ["read", "write"], runtimeGuards: ["prompt-limit"] }, limits: {} as any } as any });

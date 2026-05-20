@@ -4,21 +4,28 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { definePolicy } from "../src/sdk";
 import { MeshStore, sha256Text } from "../src/store";
-import { RuntimeRepo } from "../src/core/storage/runtimeRepo";
 import { callAgentService, serviceContext } from "../src/services";
 import { compileEffectivePolicy } from "../src/core/policy/compiler";
 import { evaluateToolPolicy, runtimeGuardRules } from "../src/policy";
+import { PAM_FINAL_OUTPUT_TOOL } from "../src/structuredOutput";
 import type { InvocationManifest, TypedPolicyRecord } from "../src/types";
+import { ensureTypedAgentFixture } from "./helpers";
 
 async function tempStore() { const root = await mkdtemp(join(tmpdir(), "pam-policy-test-")); return new MeshStore(join(root, "store"), root); }
-async function createAgent(store: MeshStore, id = "policy-agent") { return new RuntimeRepo(store).ensureAgentRecord({ agentId: id, role: "custom", systemPrompt: "Policy test", model: "anthropic/test" }); }
+async function createAgent(store: MeshStore, id = "policy-agent") { return (await ensureTypedAgentFixture(store, { agentId: id, role: "custom", systemPrompt: "Policy test", model: "anthropic/test" })).agent; }
 async function manifestFor(result: { manifestRef?: { path: string } }): Promise<InvocationManifest> { return JSON.parse(await readFile(result.manifestRef!.path, "utf8")); }
+function manifestTools(...tools: string[]): string[] { return [...tools, PAM_FINAL_OUTPUT_TOOL].sort(); }
 
 async function withFakeSdk<T>(fn: () => Promise<T>): Promise<T> {
   const previous = process.env.PAM_FAKE_SDK_DISPATCH;
+  const previousStructured = process.env.PAM_FAKE_STRUCTURED_OUTPUT_JSON;
   process.env.PAM_FAKE_SDK_DISPATCH = "1";
+  process.env.PAM_FAKE_STRUCTURED_OUTPUT_JSON = JSON.stringify({ summary: "ok" });
   try { return await fn(); }
-  finally { if (previous === undefined) delete process.env.PAM_FAKE_SDK_DISPATCH; else process.env.PAM_FAKE_SDK_DISPATCH = previous; }
+  finally {
+    if (previous === undefined) delete process.env.PAM_FAKE_SDK_DISPATCH; else process.env.PAM_FAKE_SDK_DISPATCH = previous;
+    if (previousStructured === undefined) delete process.env.PAM_FAKE_STRUCTURED_OUTPUT_JSON; else process.env.PAM_FAKE_STRUCTURED_OUTPUT_JSON = previousStructured;
+  }
 }
 
 describe("typed invocation policy enforcement", () => {
@@ -31,7 +38,7 @@ describe("typed invocation policy enforcement", () => {
     expect(final.policyId).toBe("read-only");
     expect(result.activities?.[0]).toMatchObject({ toolNames: ["find", "grep", "ls", "read"], policyId: "read-only" });
     const manifest = await manifestFor(result);
-    expect(manifest.availableTools).toEqual(["find", "grep", "ls", "read"]);
+    expect(manifest.availableTools).toEqual(manifestTools("find", "grep", "ls", "read"));
     expect(manifest.policyId).toBe("read-only");
     expect((manifest.policyEnforcementSnapshot as any).enforcedTools.availableTools).toEqual(["find", "grep", "ls", "read"]);
   });
@@ -44,7 +51,7 @@ describe("typed invocation policy enforcement", () => {
     expect(final.toolNames).toEqual(["edit", "find", "grep", "ls", "read", "write"]);
     expect(final.toolNames).not.toContain("bash");
     const manifest = await manifestFor(result);
-    expect(manifest.availableTools).toEqual(["edit", "find", "grep", "ls", "read", "write"]);
+    expect(manifest.availableTools).toEqual(manifestTools("edit", "find", "grep", "ls", "read", "write"));
     expect(manifest.policyId).toBe("repo-edit");
   });
 
@@ -53,7 +60,7 @@ describe("typed invocation policy enforcement", () => {
     await createAgent(store);
     const result = await withFakeSdk(() => callAgentService(serviceContext(store), { agent: "policy-agent", task: "No tools", policy: "no-tools", target: "new" }));
     expect(JSON.parse(result.finalResponse!).toolNames).toEqual([]);
-    expect((await manifestFor(result)).availableTools).toEqual([]);
+    expect((await manifestFor(result)).availableTools).toEqual([PAM_FINAL_OUTPUT_TOOL]);
   });
 
   test("compiled EffectivePolicy exposes enforcement snapshot and runtime guard metadata", async () => {
@@ -78,7 +85,7 @@ describe("typed invocation policy enforcement", () => {
     state.typedRegistry!.policies[policy.id] = { id: policy.id, description: policy.description, sourcePath: "test", sourceHash: "test", trustOrigin: "human-authored", policyHash: sha256Text(JSON.stringify(policy)), updatedAt: new Date().toISOString(), definition: policy } satisfies TypedPolicyRecord;
     await store.save(state);
 
-    const result = await callAgentService(serviceContext(store), { agent: "policy-agent", task: "This prompt is definitely too long", policy: "tiny-prompt", target: "new" });
+    const result = await withFakeSdk(() => callAgentService(serviceContext(store), { agent: "policy-agent", task: "This prompt is definitely too long", policy: "tiny-prompt", target: "new" }));
     expect(result.status).toBe("blocked");
     expect(result.redactedLogs.stderrExcerpt).toContain("maxPromptBytes");
     const finalState = await store.load();

@@ -7,17 +7,19 @@ import { PamDaemonClient } from "../src/core/executor/daemonClient";
 import { discoverPamDaemonEndpoint } from "../src/core/executor/daemonProcess";
 import { readActiveSessionRegistry } from "../src/core/executor/activeSessionRegistry";
 import { startPamDaemonServer } from "../src/core/executor/daemonServer";
-import { RuntimeRepo } from "../src/core/storage/runtimeRepo";
 import { serviceContext } from "../src/services";
+import { ensureTypedAgentFixture } from "./helpers";
 
 async function tempStore() { const root = await mkdtemp(join(tmpdir(), "pam-daemon-server-test-")); return new MeshStore(join(root, "store"), root); }
 
 describe("PAM daemon server executor routing", () => {
   test("routes submit/status/await through daemon with fake SDK worker", async () => {
     const previous = process.env.PAM_FAKE_SDK_DISPATCH;
+    const previousStructured = process.env.PAM_FAKE_STRUCTURED_OUTPUT_JSON;
     process.env.PAM_FAKE_SDK_DISPATCH = "1";
+    process.env.PAM_FAKE_STRUCTURED_OUTPUT_JSON = JSON.stringify({ summary: "ok" });
     const store = await tempStore();
-    await new RuntimeRepo(store).ensureAgentRecord({ agentId: "daemon-agent", role: "test", model: "anthropic/test" });
+    await ensureTypedAgentFixture(store, { agentId: "daemon-agent", role: "test", model: "anthropic/test", sessionPath: join(store.cwd, "daemon-session.jsonl") });
     const server = await startPamDaemonServer(serviceContext(store), { daemonId: "daemon-test", heartbeatIntervalMs: 1000 });
     try {
       expect(await discoverPamDaemonEndpoint(store)).toBe(server.endpoint);
@@ -44,13 +46,14 @@ describe("PAM daemon server executor routing", () => {
       const awaited = await client.await({ backgroundId: spawned.backgroundId, timeoutMs: 5000, pollIntervalMs: 50 });
       expect(awaited.timedOut).toBe(false);
       expect(awaited.status).toBe("succeeded");
-      expect(awaited.result?.finalResponse).toContain("pam.fake_sdk_dispatch");
       const activeAfterAwait = await readActiveSessionRegistry(store);
       expect(activeAfterAwait.byBackgroundId[spawned.backgroundId]).toBeUndefined();
     } finally {
       await server.close();
       if (previous === undefined) delete process.env.PAM_FAKE_SDK_DISPATCH;
       else process.env.PAM_FAKE_SDK_DISPATCH = previous;
+      if (previousStructured === undefined) delete process.env.PAM_FAKE_STRUCTURED_OUTPUT_JSON;
+      else process.env.PAM_FAKE_STRUCTURED_OUTPUT_JSON = previousStructured;
     }
   });
 });

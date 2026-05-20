@@ -3,9 +3,10 @@ import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { MeshStore, sha256Text } from "../src/store";
-import { RuntimeRepo } from "../src/core/storage/runtimeRepo";
 import { callAgentService, serviceContext } from "../src/services";
+import { PAM_FINAL_OUTPUT_TOOL } from "../src/structuredOutput";
 import type { InvocationManifest } from "../src/types";
+import { ensureTypedAgentFixture } from "./helpers";
 
 async function readJson<T>(path: string): Promise<T> { return JSON.parse(await readFile(path, "utf8")); }
 async function tempStore() { const root = await mkdtemp(join(tmpdir(), "pam-manifest-test-")); return new MeshStore(join(root, "store"), root); }
@@ -13,7 +14,7 @@ async function tempStore() { const root = await mkdtemp(join(tmpdir(), "pam-mani
 describe("invocation manifests", () => {
   test("pam_call_agent persists a complete manifest and links invocation/report records", async () => {
     const store = await tempStore();
-    await new RuntimeRepo(store).ensureAgentRecord({ agentId: "manifest-agent", role: "custom", systemPrompt: "System instructions", model: "anthropic/default", executionPolicy: { readOnly: true } });
+    await ensureTypedAgentFixture(store, { agentId: "manifest-agent", role: "custom", systemPrompt: "System instructions", model: "anthropic/default", executionPolicy: { readOnly: true } });
 
     const result = await callAgentService(serviceContext(store), { agent: "manifest-agent", task: "Summarize manifests", context: "Extra context", mode: "dry-run", model: "anthropic/claude-test" });
     expect(result.manifestRef?.path).toBeTruthy();
@@ -32,7 +33,7 @@ describe("invocation manifests", () => {
     expect(manifest.agentId).toBe("manifest-agent");
     expect(manifest.revisionId).toContain("rev-");
     expect(manifest.agentDefinitionHash).toHaveLength(64);
-    expect(manifest.availableTools).toEqual(["find", "grep", "ls", "read"]);
+    expect(manifest.availableTools).toEqual(["find", "grep", "ls", PAM_FINAL_OUTPUT_TOOL, "read"]);
     expect(manifest.policyId).toBe("read-only");
     expect(manifest.policyHash).toHaveLength(64);
     expect((manifest.policyEnforcementSnapshot as any).policyId).toBe("read-only");
