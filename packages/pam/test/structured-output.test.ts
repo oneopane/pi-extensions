@@ -110,6 +110,14 @@ describe("structured output runtime", () => {
     expect(result.structuredOutput?.warnings?.join("\n")).toContain("did not call pam_final_output");
   });
 
+  test("missing final tool with invalid assistant text fails", async () => {
+    const store = await tempStore();
+    await setupTypedAgent(store);
+    const result = await withFakeStructured(undefined, () => callAgentService(serviceContext(store), { agent: "typed-agent", task: "Return invalid JSON but no final tool", target: "new" }), { PAM_FAKE_STRUCTURED_OUTPUT_MODE: "missing", PAM_FAKE_STRUCTURED_OUTPUT_ASSISTANT_TEXT: "not valid json" });
+    expect(result.status).toBe("failed");
+    expect(result.structuredOutput?.failureKind).toBe("model_never_called_final_tool");
+  });
+
   test("schema-invalid payload can be repaired once", async () => {
     const store = await tempStore();
     await setupTypedAgent(store);

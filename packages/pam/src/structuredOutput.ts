@@ -1,3 +1,4 @@
+import { resolveStructuredOutput, type StructuredOutputDiagnostic, type StructuredOutputResolveResult } from "@oneopane/shared/structured-output";
 import type { Json, JsonSchema, StructuredOutputCapture, StructuredOutputConfig, StructuredOutputFailureKind, StructuredOutputResult } from "./types";
 import { z } from "./sdk/schema";
 
@@ -15,41 +16,7 @@ export const STRUCTURED_OUTPUT_FAILURE_KINDS: StructuredOutputFailureKind[] = [
 
 function issuesToStrings(issues: Array<{ path: string; message: string }>): string[] { return issues.map(issue => `${issue.path}: ${issue.message}`); }
 function asJson(value: unknown): Json | undefined { return value as Json | undefined; }
-function balancedJsonCandidate(text: string): string | undefined {
-  const trimmed = text.trim();
-  if (!trimmed) return undefined;
-  const fence = trimmed.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
-  if (fence?.[1]) return fence[1].trim();
-  const starts = [trimmed.indexOf("{"), trimmed.indexOf("[")].filter(index => index >= 0).sort((a, b) => a - b);
-  for (const start of starts) {
-    const open = trimmed[start];
-    const close = open === "{" ? "}" : "]";
-    let depth = 0;
-    let inString = false;
-    let escaping = false;
-    for (let i = start; i < trimmed.length; i += 1) {
-      const ch = trimmed[i];
-      if (escaping) { escaping = false; continue; }
-      if (ch === "\\") { if (inString) escaping = true; continue; }
-      if (ch === '"') { inString = !inString; continue; }
-      if (inString) continue;
-      if (ch === open) depth += 1;
-      else if (ch === close) {
-        depth -= 1;
-        if (depth === 0) return trimmed.slice(start, i + 1);
-      }
-    }
-  }
-  return trimmed;
-}
-function parseAssistantJson(text: string | undefined): unknown | undefined {
-  if (!text?.trim()) return undefined;
-  const candidates = [text.trim(), balancedJsonCandidate(text)].filter((value, index, all): value is string => Boolean(value) && all.indexOf(value) === index);
-  for (const candidate of candidates) {
-    try { return JSON.parse(candidate); } catch {}
-  }
-  return undefined;
-}
+function diagnosticsToStrings(diagnostics: StructuredOutputDiagnostic[]): string[] { return diagnostics.map(diagnostic => `${diagnostic.path ? `${diagnostic.path}: ` : ""}${diagnostic.message}`); }
 
 export function validateStructuredOutputPayload(outputSchema: JsonSchema, payload: unknown): { ok: true; output: Json } | { ok: false; validationErrors: string[] } {
   const schema = z.jsonSchema(outputSchema);
@@ -61,32 +28,61 @@ export function normalizeStructuredOutputPayload(config: StructuredOutputConfig,
   return finalizeStructuredOutput(config, { payloads: [payload] })!;
 }
 
+function pamFailureKind<T>(resolved: Extract<StructuredOutputResolveResult<T>, { ok: false }>, hadPayloads: boolean, hadRepairPayload: boolean): StructuredOutputFailureKind {
+  switch (resolved.failureKind) {
+    case "multiple_tool_calls": return "multiple_final_outputs";
+    case "tool_payload_invalid": return hadRepairPayload ? "repair_attempt_failed" : "tool_payload_schema_invalid";
+    case "assistant_text_json_invalid": return hadPayloads ? "tool_payload_schema_invalid" : "model_never_called_final_tool";
+    case "missing_required_tool_call": return "model_never_called_final_tool";
+    default: return "tool_payload_schema_invalid";
+  }
+}
+
 export function finalizeStructuredOutput(config: StructuredOutputConfig | undefined, capture: StructuredOutputCapture | undefined): StructuredOutputResult | undefined {
   if (!config) return undefined;
   const maxRepairAttempts = config.maxRepairAttempts ?? 1;
   const repairAttempts = capture?.repairAttempts ?? 0;
   if (capture?.timedOut) return { status: "output_invalid", failureKind: "timeout_before_final_output", repairAttempts };
   const payloads = capture?.payloads ?? [];
-  if (!payloads.length) {
-    const assistantPayload = parseAssistantJson(capture?.assistantText);
-    if (assistantPayload !== undefined) {
-      const fallback = validateStructuredOutputPayload(config.outputSchema, assistantPayload);
-      if (fallback.ok === true) return { status: "succeeded", output: fallback.output, repairAttempts, rawFinalToolPayload: asJson(assistantPayload), captureMethod: "assistant_text_fallback", warnings: [`Model did not call ${PAM_FINAL_OUTPUT_TOOL}; accepted final assistant JSON after schema validation.`] };
-    }
-    return { status: "output_invalid", failureKind: "model_never_called_final_tool", repairAttempts };
-  }
   if (payloads.length > 1) return { status: "output_invalid", failureKind: "multiple_final_outputs", repairAttempts, rawFinalToolPayload: asJson(payloads[payloads.length - 1]) };
-  if (capture?.textAfterFinalOutput) return { status: "output_invalid", failureKind: "text_after_final_output", repairAttempts, rawFinalToolPayload: asJson(payloads[0]) };
-  const validation = validateStructuredOutputPayload(config.outputSchema, payloads[0]);
-  if (validation.ok === true) return { status: "succeeded", output: validation.output, repairAttempts, rawFinalToolPayload: asJson(payloads[0]) };
-  const validationErrors = validation.validationErrors;
-  const repairPayload = capture?.repairPayload;
-  if (maxRepairAttempts > 0 && repairPayload !== undefined) {
-    const repaired = validateStructuredOutputPayload(config.outputSchema, repairPayload);
-    if (repaired.ok === true) return { status: "succeeded", output: repaired.output, repairAttempts: 1, rawFinalToolPayload: asJson(payloads[0]) };
-    return { status: "output_invalid", failureKind: "repair_attempt_failed", repairAttempts: 1, rawFinalToolPayload: asJson(payloads[0]), validationErrors: repaired.validationErrors };
+  if (capture?.textAfterFinalOutput && payloads.length) return { status: "output_invalid", failureKind: "text_after_final_output", repairAttempts, rawFinalToolPayload: asJson(payloads[0]) };
+
+  const repairPayload = maxRepairAttempts > 0 ? capture?.repairPayload : undefined;
+  const result = resolveStructuredOutput<Json>({
+    toolName: PAM_FINAL_OUTPUT_TOOL,
+    payloads,
+    assistantText: capture?.assistantText,
+    repairPayload,
+    repairAttempts,
+    allowAssistantTextFallback: payloads.length === 0,
+    duplicateToolCallPolicy: "error",
+    validate(value) {
+      const validation = validateStructuredOutputPayload(config.outputSchema, value);
+      if (validation.ok === true) return { ok: true, value: validation.output };
+      return { ok: false, diagnostics: validation.validationErrors.map(message => ({ severity: "error", code: "schema-validation-error", message })) };
+    },
+  });
+
+  if (result.ok) {
+    const rawPayload = result.captureMethod === "assistant_text_json_fallback" || result.captureMethod === "repair_assistant_text_json_fallback" ? result.value : (payloads[0] ?? repairPayload);
+    const captureMethod = result.captureMethod === "assistant_text_json_fallback"
+      ? "assistant_text_fallback"
+      : result.captureMethod === "provider_tool_call" || result.captureMethod === "provider_tool_call_synthesized"
+        ? undefined
+        : result.captureMethod;
+    const warnings = result.captureMethod === "assistant_text_json_fallback"
+      ? [`Model did not call ${PAM_FINAL_OUTPUT_TOOL}; accepted final assistant JSON after schema validation.`, ...result.warnings]
+      : result.warnings.length ? result.warnings : undefined;
+    return { status: "succeeded", output: result.value, repairAttempts: result.captureMethod.startsWith("repair_") ? Math.max(repairAttempts, 1) : repairAttempts, rawFinalToolPayload: asJson(rawPayload), ...(captureMethod ? { captureMethod } : {}), ...(warnings?.length ? { warnings } : {}) };
   }
-  return { status: "output_invalid", failureKind: "tool_payload_schema_invalid", repairAttempts, rawFinalToolPayload: asJson(payloads[0]), validationErrors };
+
+  return {
+    status: "output_invalid",
+    failureKind: pamFailureKind(result as Extract<StructuredOutputResolveResult<Json>, { ok: false }>, payloads.length > 0, repairPayload !== undefined),
+    repairAttempts: repairPayload !== undefined ? Math.max(repairAttempts, 1) : repairAttempts,
+    ...(payloads[0] !== undefined ? { rawFinalToolPayload: asJson(payloads[0]) } : {}),
+    ...(result.diagnostics.length ? { validationErrors: diagnosticsToStrings(result.diagnostics) } : {}),
+  };
 }
 
 export function structuredOutputInstructions(): string {

@@ -30,7 +30,7 @@ describe("invocation manifests", () => {
     expect(manifest.runId).toBe(result.runId);
     expect(manifest.taskId).toBe(result.taskId);
     expect(manifest.agentId).toBe("manifest-agent");
-    expect(manifest.revisionId).toContain("legacy:manifest-agent:");
+    expect(manifest.revisionId).toContain("rev-");
     expect(manifest.agentDefinitionHash).toHaveLength(64);
     expect(manifest.availableTools).toEqual(["find", "grep", "ls", "read"]);
     expect(manifest.policyId).toBe("read-only");

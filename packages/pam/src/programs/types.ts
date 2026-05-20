@@ -4,7 +4,7 @@ import type { ServiceContext } from "../services/context";
 
 export type ProgramKind = "standard-behavior" | "flow-ir" | "trusted-typescript";
 export type ProgramTrustOrigin = "builtin" | "project-local" | "global-local" | "agent-created" | "imported";
-export type ProgramStatus = "available" | "draft" | "blocked" | "deprecated";
+export type ProgramStatus = "available" | "draft" | "blocked";
 
 export interface PamProgramDefinition {
   id: string;
