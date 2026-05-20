@@ -1,4 +1,4 @@
-import { writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { AgentInvocation, AgentRecord, EffectivePolicy, InvocationExecutionResult, Json, MeshTask, PamCallAgentRequest, PamCallAgentResult, PamInvocationProgressEvent } from "../../types";
 import type { AgentDefinition } from "../../sdk/types";
@@ -107,6 +107,7 @@ export class InvocationRunner {
     const limitError = enforcePromptLimit(prompt, resolvedPolicy);
     const invocationId = id("invocation");
     const invocation = await repo.createInvocation({ invocationId, runId: task.runId, callerAgentId: normalized.callerAgentId, targetAgentId: agent.agentId, parentInvocationId: normalized.parentInvocationId, taskId: task.taskId, session: agent.session, cwd: agent.cwd, model: agent.model });
+    await mkdir(this.store.invocationsDir, { recursive: true });
     await writeFile(join(this.store.invocationsDir, `${invocationId}.json`), `${JSON.stringify(invocation, null, 2)}\n`);
     const manifest = await createInvocationManifest(this.store, { invocationId, request: normalized, task, agent, executionPolicy: resolvedPolicy.executionPolicy, resolvedPolicy, includeFinalOutputTool: !normalized.compositeDefinition });
     return { request: normalized, task, agent, unknown, invocationId, invocation, manifest, resolvedPolicy, limitError };
@@ -177,6 +178,7 @@ export class InvocationRunner {
     if (request.compositeDefinition && !unknown && !limitError) await repo.finalizeTask(task.taskId, durableStatus as MeshTask["status"], { structuredOutput: execution.structuredOutput, error: execution.error });
     const compositeActivity = request.compositeDefinition ? execution.activities?.[0] as any : undefined;
     const finalInvocation = await repo.finalizeInvocation(invocationId, durableStatus, { usage: execution.usage, activities: execution.activities, manifestRef: manifest.manifestRef, structuredOutput: execution.structuredOutput, error: execution.error, result: { finalResponse: execution.finalResponse, output: execution.output, manifestRef: manifest.manifestRef, structuredOutput: execution.structuredOutput, compositeAgentRevision: request.compositeDefinition ? manifest.revisionId : undefined, childInvocationIds: compositeActivity?.childInvocationIds, flowId: request.flowId, flowGraphRefs: compositeActivity?.flowGraphRefs } as any });
+    await mkdir(this.store.invocationsDir, { recursive: true });
     await writeFile(join(this.store.invocationsDir, `${invocationId}.json`), `${JSON.stringify(finalInvocation, null, 2)}\n`);
     if (request.compositeDefinition && !unknown && !limitError) await this.store.record(execution.status === "succeeded" ? "pam.composite.completed" : "pam.composite.failed", [{ invocationId, runId: task.runId, taskId: task.taskId, agentId: agent.agentId, status: execution.structuredOutput?.status === "output_invalid" ? "output_invalid" : durableStatus, childInvocationIds: compositeActivity?.childInvocationIds, flowGraphRefs: compositeActivity?.flowGraphRefs, structuredOutput: execution.structuredOutput, error: execution.error, manifestRef: manifest.manifestRef }], { runId: task.runId, inputs: [{ agentId: agent.agentId, invocationId }], causality: { runId: task.runId, taskId: task.taskId } });
     const verb = request.compositeDefinition ? "composite" : "runAgent";

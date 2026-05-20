@@ -1,6 +1,6 @@
 import type { AgentRecord, EffectivePolicy, InvocationExecutionResult, MeshTask } from "../../types";
 import type { MeshStore } from "../../store";
-import { runModelExecutor } from "./modelExecutor";
+import { runModelExecutor, toInvocationExecutionResult } from "./modelExecutor";
 import type { SdkDispatchProgressEvent } from "../../sdkDispatch";
 
 export interface SdkSessionWorkerRequest {
@@ -34,14 +34,7 @@ export class SdkSessionWorkerBackend {
     });
     return {
       stdoutExcerpt: dispatch.stdoutExcerpt,
-      execution: {
-        status: dispatch.exitCode === 0 ? "succeeded" : "failed",
-        finalResponse: dispatch.finalResponse,
-        usage: dispatch.usage,
-        activities: dispatch.activities,
-        structuredOutput: dispatch.structuredOutput,
-        error: dispatch.exitCode === 0 ? undefined : dispatch.stderrExcerpt ?? dispatch.stderr
-      }
+      execution: toInvocationExecutionResult(dispatch)
     };
   }
 }

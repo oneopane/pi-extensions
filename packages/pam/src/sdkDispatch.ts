@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { registerSessionManager, type PiSessionIndexRecord, type PiSessionLink } from "@oneopane/shared/pi/session-index";
 import { PAM_FINAL_OUTPUT_TOOL, structuredOutputInstructions } from "./structuredOutput";
 import { searchSessions, sessionExcerpt } from "./session-search";
 import { queryStructuredArtifact, readStructuredReferences, validateStructuredArtifact } from "./structuredRefs";
@@ -31,6 +32,7 @@ export interface SdkDispatchResult {
   usage?: Json;
   activities?: Json[];
   structuredOutput?: StructuredOutputCapture;
+  sessionIndex?: Json;
   eventCount: number;
   backend: "sdk";
 }
@@ -104,6 +106,62 @@ function emitDispatchProgress(request: SdkDispatchRequest, raw: unknown, normali
     request.onEvent({ raw, normalized, eventCount, textLength, timestamp: typeof (raw as any)?.timestamp === "string" ? (raw as any).timestamp : new Date().toISOString() });
   } catch {
     // UI/progress callbacks must not affect agent execution.
+  }
+}
+
+function pamSessionLinks(input: { runId?: string; taskId?: string; agentId?: string; invocationId?: string }): PiSessionLink[] {
+  const links: PiSessionLink[] = [];
+  if (input.agentId) links.push({ relation: "owned-by", target: `pam:agent:${input.agentId}` });
+  if (input.runId) links.push({ relation: "created-for", target: `pam:run:${input.runId}` });
+  if (input.taskId) links.push({ relation: "created-for", target: `pam:task:${input.taskId}` });
+  if (input.invocationId) links.push({ relation: "created-for", target: `pam:invocation:${input.invocationId}` });
+  return links;
+}
+
+function summarizeSessionIndexRecord(record: PiSessionIndexRecord | undefined): Json | undefined {
+  if (!record) return undefined;
+  return {
+    sessionFile: record.sessionFile,
+    realSessionFile: record.realSessionFile,
+    sessionId: record.sessionId,
+    cwd: record.cwd,
+    namespace: record.namespace,
+    ownerKind: record.ownerKind,
+    ownerId: record.ownerId,
+    purpose: record.purpose,
+    labels: record.labels,
+    status: record.status,
+    indexedAt: record.indexedAt,
+    warnings: record.warnings,
+  } as Json;
+}
+
+async function registerPamSdkSession(request: SdkDispatchRequest, sessionManager: any, session: any): Promise<{ record?: PiSessionIndexRecord; activity: Json }> {
+  try {
+    const record = await registerSessionManager({
+      getSessionFile: () => session?.sessionFile ?? sessionManager?.getSessionFile?.(),
+      getSessionId: () => session?.sessionId ?? sessionManager?.getSessionId?.(),
+      getSessionDir: () => sessionManager?.getSessionDir?.(),
+      getCwd: () => request.agent.cwd,
+    }, {
+      namespace: "pam",
+      ownerKind: "agent",
+      ownerId: request.agent.agentId,
+      purpose: request.agent.role || "worker",
+      labels: {
+        runId: request.task.runId,
+        taskId: request.task.taskId,
+        agentId: request.agent.agentId,
+        agentRole: request.agent.role,
+        attempt: String(request.attempt),
+        dispatchBackend: "sdk",
+        binding: request.agent.session.sessionPath ? "opened" : "created",
+      },
+      links: pamSessionLinks({ runId: request.task.runId, taskId: request.task.taskId, agentId: request.agent.agentId }),
+    });
+    return { record, activity: { type: "pam.pi_session_index.registered", record: summarizeSessionIndexRecord(record) } as Json };
+  } catch (error) {
+    return { activity: { type: "pam.pi_session_index.registration_failed", error: error instanceof Error ? error.message : String(error) } as Json };
   }
 }
 
@@ -184,8 +242,17 @@ export async function smokeTestPiSdkAdapter(): Promise<{ ok: boolean; exports: s
   }
 }
 
-function fakeSdkDispatch(request: SdkDispatchRequest): SdkDispatchResult {
-  if ((request.timeoutMs ?? 600000) <= 1) return { stdout: "", stderr: "SDK dispatch timeout", exitCode: null, timedOut: true, sessionId: request.agent.session.sessionId, sessionPath: request.agent.session.sessionPath, sessionRoot: request.agent.session.sessionRoot, bindingStatus: request.agent.session.bindingStatus === "missing" ? "failed" : request.agent.session.bindingStatus, structuredOutput: request.structuredOutput ? { payloads: [], timedOut: true } : undefined, eventCount: 0, backend: "sdk" };
+async function fakeSdkDispatch(request: SdkDispatchRequest): Promise<SdkDispatchResult> {
+  const indexed = request.agent.session.sessionPath
+    ? await registerPamSdkSession(request, {
+        getSessionFile: () => request.agent.session.sessionPath,
+        getSessionId: () => request.agent.session.sessionId,
+        getSessionDir: () => request.agent.session.sessionRoot,
+        getCwd: () => request.agent.cwd,
+      }, { sessionFile: request.agent.session.sessionPath, sessionId: request.agent.session.sessionId })
+    : undefined;
+  const sessionIndex = summarizeSessionIndexRecord(indexed?.record);
+  if ((request.timeoutMs ?? 600000) <= 1) return { stdout: "", stderr: "SDK dispatch timeout", exitCode: null, timedOut: true, sessionId: request.agent.session.sessionId, sessionPath: request.agent.session.sessionPath, sessionRoot: request.agent.session.sessionRoot, bindingStatus: request.agent.session.bindingStatus === "missing" ? "failed" : request.agent.session.bindingStatus, activities: [indexed?.activity].filter(Boolean) as Json[], sessionIndex, structuredOutput: request.structuredOutput ? { payloads: [], timedOut: true } : undefined, eventCount: 0, backend: "sdk" };
   const fakePayload = process.env.PAM_FAKE_STRUCTURED_OUTPUT_JSON ? JSON.parse(process.env.PAM_FAKE_STRUCTURED_OUTPUT_JSON) : undefined;
   const fakeRepair = process.env.PAM_FAKE_STRUCTURED_OUTPUT_REPAIR_JSON ? JSON.parse(process.env.PAM_FAKE_STRUCTURED_OUTPUT_REPAIR_JSON) : undefined;
   const fakeMode = process.env.PAM_FAKE_STRUCTURED_OUTPUT_MODE;
@@ -211,7 +278,7 @@ function fakeSdkDispatch(request: SdkDispatchRequest): SdkDispatchResult {
   if (structuredOutput && structuredOutput.assistantText === undefined) structuredOutput.assistantText = finalResponse;
   const fakeEvent = { type: "pam.fake_sdk_dispatch", status: "running", taskId: request.task.taskId, agentId: request.agent.agentId };
   emitDispatchProgress(request, fakeEvent, fakeEvent as Json, 1, 0);
-  return { stdout: `${finalResponse}\n`, stderr: "", exitCode: 0, sessionId: request.agent.session.sessionId, sessionPath: request.agent.session.sessionPath, sessionRoot: request.agent.session.sessionRoot, bindingStatus: request.agent.session.bindingStatus === "missing" ? "sdk-created" : request.agent.session.bindingStatus, finalResponse, activities: [{ type: "fake_sdk_dispatch", taskId: request.task.taskId, agentId: request.agent.agentId, toolNames: summary.toolNames, policyId: summary.policyId, finalOutputTool: request.structuredOutput ? PAM_FINAL_OUTPUT_TOOL : undefined, structuredOutput }, structuredOutputDiagnostic({ enabled: Boolean(request.structuredOutput), sdkTools, customToolNames: customNames, finalPayloadCount: structuredOutput?.payloads.length ?? 0, eventCount: 1 })], structuredOutput, eventCount: 1, backend: "sdk" };
+  return { stdout: `${finalResponse}\n`, stderr: "", exitCode: 0, sessionId: request.agent.session.sessionId, sessionPath: request.agent.session.sessionPath, sessionRoot: request.agent.session.sessionRoot, bindingStatus: request.agent.session.bindingStatus === "missing" ? "sdk-created" : request.agent.session.bindingStatus, finalResponse, activities: [indexed?.activity, { type: "fake_sdk_dispatch", taskId: request.task.taskId, agentId: request.agent.agentId, toolNames: summary.toolNames, policyId: summary.policyId, finalOutputTool: request.structuredOutput ? PAM_FINAL_OUTPUT_TOOL : undefined, structuredOutput }, structuredOutputDiagnostic({ enabled: Boolean(request.structuredOutput), sdkTools, customToolNames: customNames, finalPayloadCount: structuredOutput?.payloads.length ?? 0, eventCount: 1 })].filter(Boolean) as Json[], sessionIndex, structuredOutput, eventCount: 1, backend: "sdk" };
 }
 
 export async function dispatchTaskWithSdk(request: SdkDispatchRequest): Promise<SdkDispatchResult> {
@@ -222,6 +289,8 @@ export async function dispatchTaskWithSdk(request: SdkDispatchRequest): Promise<
   let timedOut = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let session: any;
+  let sessionIndex: Json | undefined;
+  let sessionIndexActivity: Json | undefined;
   let repairAttempts = 0;
   const finalPayloads: unknown[] = [];
   try {
@@ -236,6 +305,9 @@ export async function dispatchTaskWithSdk(request: SdkDispatchRequest): Promise<
     const modelConfig = resolveSdkModel(sdk, request.agent.model);
     const created = await createAgentSession({ cwd: request.agent.cwd, sessionManager, ...modelConfig, tools, customTools });
     session = created.session;
+    const indexed = await registerPamSdkSession(request, sessionManager, session);
+    sessionIndex = summarizeSessionIndexRecord(indexed.record);
+    sessionIndexActivity = indexed.activity;
     const unsubscribe = typeof session.subscribe === "function" ? session.subscribe((event: any) => {
       events.push(event);
       if (event?.type === "message_update" && event?.assistantMessageEvent?.type === "text_delta") text += String(event.assistantMessageEvent.delta ?? "");
@@ -262,12 +334,12 @@ export async function dispatchTaskWithSdk(request: SdkDispatchRequest): Promise<
       if (timer) clearTimeout(timer);
       if (typeof unsubscribe === "function") unsubscribe();
     }
-    return { stdout: text || events.map(e => JSON.stringify(e)).join("\n"), stderr, exitCode: 0, timedOut, sessionId: session.sessionId ?? request.agent.session.sessionId, sessionPath: session.sessionFile ?? request.agent.session.sessionPath, sessionRoot: request.agent.cwd, bindingStatus: request.agent.session.sessionPath ? "sdk-bound" : "sdk-created", finalResponse: text, usage: extractUsage(events), activities: [...events.map(normalizeSdkEvent).filter(Boolean), structuredOutputDiagnostic({ enabled: Boolean(request.structuredOutput), sdkTools: tools, customToolNames: customNames, finalPayloadCount: finalPayloads.length, eventCount: events.length, timedOut })] as Json[], structuredOutput: request.structuredOutput ? { payloads: finalPayloads, timedOut, assistantText: text, repairAttempts } : undefined, eventCount: events.length, backend: "sdk" };
+    return { stdout: text || events.map(e => JSON.stringify(e)).join("\n"), stderr, exitCode: 0, timedOut, sessionId: session.sessionId ?? request.agent.session.sessionId, sessionPath: session.sessionFile ?? request.agent.session.sessionPath, sessionRoot: request.agent.cwd, bindingStatus: request.agent.session.sessionPath ? "sdk-bound" : "sdk-created", finalResponse: text, usage: extractUsage(events), activities: [sessionIndexActivity, ...events.map(normalizeSdkEvent).filter(Boolean), structuredOutputDiagnostic({ enabled: Boolean(request.structuredOutput), sdkTools: tools, customToolNames: customNames, finalPayloadCount: finalPayloads.length, eventCount: events.length, timedOut })].filter(Boolean) as Json[], structuredOutput: request.structuredOutput ? { payloads: finalPayloads, timedOut, assistantText: text, repairAttempts } : undefined, sessionIndex, eventCount: events.length, backend: "sdk" };
   } catch (error) {
     stderr = error instanceof Error ? error.message : String(error);
     const tools = createSdkTools(undefined, request.agent.cwd, request.effectivePolicy, request.structuredOutput);
     const customNames = customToolNames(request.effectivePolicy, request.structuredOutput);
-    return { stdout: text, stderr, exitCode: timedOut ? null : 1, timedOut, sessionId: session?.sessionId ?? request.agent.session.sessionId, sessionPath: session?.sessionFile ?? request.agent.session.sessionPath, sessionRoot: request.agent.cwd, bindingStatus: "failed", finalResponse: text, usage: extractUsage(events), activities: [...events.map(normalizeSdkEvent).filter(Boolean), structuredOutputDiagnostic({ enabled: Boolean(request.structuredOutput), sdkTools: tools, customToolNames: customNames, finalPayloadCount: finalPayloads.length, eventCount: events.length, timedOut, error: stderr })] as Json[], structuredOutput: request.structuredOutput ? { payloads: finalPayloads, timedOut, assistantText: text, repairAttempts } : undefined, eventCount: events.length, backend: "sdk" };
+    return { stdout: text, stderr, exitCode: timedOut ? null : 1, timedOut, sessionId: session?.sessionId ?? request.agent.session.sessionId, sessionPath: session?.sessionFile ?? request.agent.session.sessionPath, sessionRoot: request.agent.cwd, bindingStatus: "failed", finalResponse: text, usage: extractUsage(events), activities: [sessionIndexActivity, ...events.map(normalizeSdkEvent).filter(Boolean), structuredOutputDiagnostic({ enabled: Boolean(request.structuredOutput), sdkTools: tools, customToolNames: customNames, finalPayloadCount: finalPayloads.length, eventCount: events.length, timedOut, error: stderr })].filter(Boolean) as Json[], structuredOutput: request.structuredOutput ? { payloads: finalPayloads, timedOut, assistantText: text, repairAttempts } : undefined, sessionIndex, eventCount: events.length, backend: "sdk" };
   } finally {
     try { session?.dispose?.(); } catch {}
   }

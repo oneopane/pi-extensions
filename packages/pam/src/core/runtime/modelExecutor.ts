@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { AgentRecord, ArtifactLink, EffectivePolicy, ExecutionPolicy, InvocationExecutionResult, MeshTask, StructuredOutputConfig, StructuredOutputResult } from "../../types";
+import type { AgentRecord, AgentSessionRef, ArtifactLink, EffectivePolicy, ExecutionPolicy, InvocationExecutionResult, Json, MeshTask, StructuredOutputConfig, StructuredOutputResult } from "../../types";
 import { MeshStore } from "../../store";
 import { RuntimeRepo } from "../storage/runtimeRepo";
 import { finalizeStructuredOutput } from "../../structuredOutput";
@@ -8,7 +8,7 @@ import { dispatchTaskWithSdk, type SdkDispatchProgressEvent } from "../../sdkDis
 import { availableToolsForEffectivePolicy } from "../policy/compiler";
 
 export interface PiDispatchOptions { timeoutMs?: number; retryCount?: number; dryRun?: boolean; executionPolicy?: ExecutionPolicy; effectivePolicy?: EffectivePolicy; structuredOutput?: StructuredOutputConfig; onDispatchEvent?: (event: SdkDispatchProgressEvent) => void }
-export interface PiDispatchResult { taskId: string; agentId: string; sessionPath?: string; command: string[]; stdout: string; stderr: string; exitCode: number | null; dryRun: boolean; attempt: number; backend: "sdk"; timedOut?: boolean; outputRef?: string; stdoutSha256?: string; stderrSha256?: string; stdoutExcerpt?: string; stderrExcerpt?: string; finalResponse?: string; usage?: any; activities?: any[]; structuredOutput?: StructuredOutputResult }
+export interface PiDispatchResult { taskId: string; agentId: string; sessionId?: string; sessionPath?: string; sessionRoot?: string; bindingStatus?: AgentSessionRef["bindingStatus"]; sessionIndex?: Json; command: string[]; stdout: string; stderr: string; exitCode: number | null; dryRun: boolean; attempt: number; backend: "sdk"; timedOut?: boolean; outputRef?: string; stdoutSha256?: string; stderrSha256?: string; stdoutExcerpt?: string; stderrExcerpt?: string; finalResponse?: string; usage?: any; activities?: any[]; structuredOutput?: StructuredOutputResult }
 
 function hash(value: string): string { return createHash("sha256").update(value).digest("hex"); }
 function excerpt(value: string): string { return value.slice(0, 1000); }
@@ -19,7 +19,7 @@ function redactedDispatchResult(result: PiDispatchResult): Omit<PiDispatchResult
 }
 
 export function toInvocationExecutionResult(result: PiDispatchResult): InvocationExecutionResult {
-  return { status: result.exitCode === 0 ? "succeeded" : result.timedOut ? "failed" : "failed", finalResponse: result.finalResponse, usage: result.usage, activities: result.activities, session: { sessionId: result.agentId, sessionPath: result.sessionPath, bindingStatus: result.sessionPath ? "sdk-bound" : "missing", interactable: Boolean(result.sessionPath) }, structuredOutput: result.structuredOutput, error: result.exitCode === 0 ? undefined : result.stderrExcerpt ?? result.stderr };
+  return { status: result.exitCode === 0 ? "succeeded" : result.timedOut ? "failed" : "failed", finalResponse: result.finalResponse, usage: result.usage, activities: result.activities, session: { sessionId: result.sessionId ?? result.agentId, sessionPath: result.sessionPath, sessionRoot: result.sessionRoot, bindingStatus: result.bindingStatus ?? (result.sessionPath ? "sdk-bound" : "missing"), interactable: Boolean(result.sessionPath || result.sessionId), index: result.sessionIndex }, structuredOutput: result.structuredOutput, error: result.exitCode === 0 ? undefined : result.stderrExcerpt ?? result.stderr };
 }
 
 export async function runModelExecutor(store: MeshStore, task: MeshTask, agent: AgentRecord, options: PiDispatchOptions = {}): Promise<PiDispatchResult> {
@@ -35,7 +35,7 @@ export async function runModelExecutor(store: MeshStore, task: MeshTask, agent: 
   let result: PiDispatchResult | undefined;
   await store.record("pi.dispatch.attempt.started", [{ taskId: task.taskId, agentId: agent.agentId, attempt: 1, maxAttempts: 1, command: ["sdk", "AgentSession.prompt"], dryRun: !!options.dryRun }], { runId: task.runId, inputs: [{ taskId: task.taskId, attempt: 1 }], causality: { runId: task.runId, taskId: task.taskId } });
   const prompt = `${task.prompt}${attachmentPrompt}`;
-  if (options.dryRun) result = { taskId: task.taskId, agentId: agent.agentId, sessionPath: agent.session.sessionPath, command: ["sdk", "AgentSession.prompt"], stdout: "", stderr: "", exitCode: 0, dryRun: true, attempt: 1, backend, outputRef: `dry-run:${backend}:${task.taskId}` };
+  if (options.dryRun) result = { taskId: task.taskId, agentId: agent.agentId, sessionId: agent.session.sessionId, sessionPath: agent.session.sessionPath, sessionRoot: agent.session.sessionRoot, bindingStatus: agent.session.bindingStatus, sessionIndex: agent.session.index, command: ["sdk", "AgentSession.prompt"], stdout: "", stderr: "", exitCode: 0, dryRun: true, attempt: 1, backend, outputRef: `dry-run:${backend}:${task.taskId}` };
   else {
     const sdk = await dispatchTaskWithSdk({ task, agent, prompt, attachmentLinks, effectivePolicy, timeoutMs: options.timeoutMs, attempt: 1, structuredOutput: options.structuredOutput, onEvent: options.onDispatchEvent });
     const structuredOutput = finalizeStructuredOutput(options.structuredOutput, sdk.structuredOutput);
@@ -43,8 +43,8 @@ export async function runModelExecutor(store: MeshStore, task: MeshTask, agent: 
     const stderr = structuredOutput?.status === "output_invalid"
       ? [`Structured output invalid: ${structuredOutput.failureKind}`, sdk.stderr?.trim() ? `SDK stderr: ${sdk.stderr.trim()}` : undefined].filter(Boolean).join("\n")
       : sdk.stderr;
-    result = { taskId: task.taskId, agentId: agent.agentId, sessionPath: sdk.sessionPath ?? agent.session.sessionPath, command: ["sdk", "AgentSession.prompt"], stdout: sdk.stdout, stderr, exitCode, dryRun: false, attempt: 1, backend, timedOut: sdk.timedOut, outputRef: `sha256:${hash(sdk.stdout)}:${hash(stderr)}`, stdoutSha256: hash(sdk.stdout), stderrSha256: hash(stderr), stdoutExcerpt: excerpt(sdk.stdout), stderrExcerpt: excerpt(stderr), finalResponse: sdk.finalResponse, usage: sdk.usage, activities: sdk.activities, structuredOutput };
-    if (sdk.sessionId || sdk.sessionPath || sdk.bindingStatus) await repo.updateAgentSessionBinding(agent.agentId, { sessionId: sdk.sessionId, sessionPath: sdk.sessionPath, sessionRoot: sdk.sessionRoot, bindingStatus: sdk.bindingStatus, interactable: Boolean(sdk.sessionId || sdk.sessionPath || agent.session.interactable) });
+    result = { taskId: task.taskId, agentId: agent.agentId, sessionId: sdk.sessionId ?? agent.session.sessionId, sessionPath: sdk.sessionPath ?? agent.session.sessionPath, sessionRoot: sdk.sessionRoot ?? agent.session.sessionRoot, bindingStatus: sdk.bindingStatus, sessionIndex: sdk.sessionIndex, command: ["sdk", "AgentSession.prompt"], stdout: sdk.stdout, stderr, exitCode, dryRun: false, attempt: 1, backend, timedOut: sdk.timedOut, outputRef: `sha256:${hash(sdk.stdout)}:${hash(stderr)}`, stdoutSha256: hash(sdk.stdout), stderrSha256: hash(stderr), stdoutExcerpt: excerpt(sdk.stdout), stderrExcerpt: excerpt(stderr), finalResponse: sdk.finalResponse, usage: sdk.usage, activities: sdk.activities, structuredOutput };
+    if (sdk.sessionId || sdk.sessionPath || sdk.bindingStatus || sdk.sessionIndex) await repo.updateAgentSessionBinding(agent.agentId, { sessionId: sdk.sessionId, sessionPath: sdk.sessionPath, sessionRoot: sdk.sessionRoot, bindingStatus: sdk.bindingStatus, interactable: Boolean(sdk.sessionId || sdk.sessionPath || agent.session.interactable), index: sdk.sessionIndex });
   }
   await store.record(result.timedOut ? "pi.dispatch.timeout" : result.exitCode === 0 ? "pi.dispatch.attempt.succeeded" : "pi.dispatch.attempt.failed", [redactedDispatchResult(result)], { runId: task.runId, inputs: [{ taskId: task.taskId, attempt: 1 }], causality: { runId: task.runId, taskId: task.taskId } });
   await repo.finalizeTask(task.taskId, result.exitCode === 0 ? "succeeded" : "failed", { outputRef: result.outputRef, structuredOutput: result.structuredOutput as any });
