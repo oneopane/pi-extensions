@@ -10,6 +10,17 @@ Each step below is intentionally small and depends only on previous steps.
 
 Create internal documentation for the compact tool surface and workflow compiler design.
 
+### pi-subagents references to inspect
+
+- `/tmp/pi-subagents/README.md:172-200` — product-level orchestration scaffolding and reusable prompt shortcut inventory.
+- `/tmp/pi-subagents/README.md:240-320` — direct command UX, per-step task syntax, inline config, background/fork flags.
+- `/tmp/pi-subagents/README.md:704-744` — compressed `subagent(...)` parameter/action table and status/control examples.
+- `/tmp/pi-subagents/README.md:885-952` — async artifact layout, live progress, recursion guard, event model.
+- `/tmp/pi-subagents/README.md:981-991` — upstream self-map of important implementation files.
+- `/tmp/pi-subagents/skills/pi-subagents/SKILL.md:29-80` — agent-facing distinction between tool calls, slash commands, and reusable recipes.
+- `/tmp/pi-subagents/skills/pi-subagents/SKILL.md:248-344` — output/file-only, chain, async, resume, doctor, and control guidance.
+- `/tmp/pi-subagents/skills/pi-subagents/SKILL.md:550-666` — natural-language workflow recipe mapping and parent-orchestration constraints.
+
 ### Execution items
 
 1. Read:
@@ -41,6 +52,14 @@ Create internal documentation for the compact tool surface and workflow compiler
 ### Description
 
 Define TypeBox schemas and TypeScript types for compact tools.
+
+### pi-subagents references to inspect
+
+- `/tmp/pi-subagents/src/extension/schemas.ts:38-85` — task, parallel-task, and chain item TypeBox schema shapes.
+- `/tmp/pi-subagents/src/extension/schemas.ts:86-168` — control overrides and the compressed `SubagentParams` schema.
+- `/tmp/pi-subagents/src/shared/types.ts:134-228` — progress/result/details structures for compact tool output.
+- `/tmp/pi-subagents/src/shared/types.ts:381-605` — extension state, action constants, and shared run/config constants.
+- `/tmp/pi-subagents/README.md:704-731` — user-facing parameter table to compare against PAM compact schemas.
 
 ### Execution items
 
@@ -75,6 +94,16 @@ Define TypeBox schemas and TypeScript types for compact tools.
 ### Description
 
 Add the simplest compact facade first: background job management.
+
+### pi-subagents references to inspect
+
+- `/tmp/pi-subagents/src/runs/background/run-status.ts:60-140` — status result selection and revive hints for active/completed async runs.
+- `/tmp/pi-subagents/src/runs/background/async-resume.ts:260-332` — revive/resume validation around persisted child session files.
+- `/tmp/pi-subagents/src/runs/background/async-execution.ts:218-360` — async chain launch/status structure.
+- `/tmp/pi-subagents/src/runs/background/async-execution.ts:480-590` — async single-run launch/status/result behavior.
+- `/tmp/pi-subagents/src/runs/shared/subagent-control.ts:37-120` — control config resolution and event construction.
+- `/tmp/pi-subagents/src/runs/shared/subagent-control.ts:164-226` — human-readable status/interrupt/nudge guidance for attention events.
+- `/tmp/pi-subagents/README.md:733-744` — compact status/interrupt/resume action examples and semantics.
 
 ### Execution items
 
@@ -118,6 +147,16 @@ Add the simplest compact facade first: background job management.
 
 Expose `pam_jobs` through Pi tool registration.
 
+### pi-subagents references to inspect
+
+- `/tmp/pi-subagents/src/extension/index.ts:222-286` — extension initialization, config loading, async tracker/watcher creation, and executor construction.
+- `/tmp/pi-subagents/src/extension/index.ts:287-386` — tool execution bridge, slash bridge, and prompt-template bridge setup.
+- `/tmp/pi-subagents/src/extension/index.ts:387-475` — `subagent` tool definition and registration.
+- `/tmp/pi-subagents/src/extension/index.ts:476-516` — slash command, notify, control event, async completion, and widget registration.
+- `/tmp/pi-subagents/src/runs/background/async-job-tracker.ts:28-70` — async job tracker hooks into UI widget updates.
+- `/tmp/pi-subagents/src/runs/background/result-watcher.ts:48-160` — result watcher emitting async completion events.
+- `/tmp/pi-subagents/src/runs/background/notify.ts:43-108` — parent notification handling for async completions.
+
 ### Execution items
 
 1. Read:
@@ -146,6 +185,15 @@ Expose `pam_jobs` through Pi tool registration.
 ### Description
 
 Add unified single-target execution.
+
+### pi-subagents references to inspect
+
+- `/tmp/pi-subagents/src/runs/foreground/subagent-executor.ts:593-760` — mode inference, default context selection, repeated parallel counts, and execution error normalization.
+- `/tmp/pi-subagents/src/runs/foreground/subagent-executor.ts:819-980` — fork-wrapping and async dispatch for single/parallel/chain modes.
+- `/tmp/pi-subagents/src/runs/foreground/subagent-executor.ts:1959-2030` — top-level executor factory and action routing entry point.
+- `/tmp/pi-subagents/src/runs/foreground/execution.ts:130-220` — single-run setup, progress/result initialization, control-event plumbing.
+- `/tmp/pi-subagents/src/runs/foreground/execution.ts:680-870` — output-mode validation, artifact writing, model fallback, and final result assembly.
+- `/tmp/pi-subagents/src/runs/shared/pi-args.ts:51-148` — how child runtime options are normalized into launch/session/tool/system-prompt flags; useful as a contrast, not an implementation target.
 
 ### Execution items
 
@@ -188,6 +236,11 @@ Add unified single-target execution.
 
 Expose unified run tool.
 
+### pi-subagents references to inspect
+
+- `/tmp/pi-subagents/src/extension/index.ts:387-475` — compact tool registration, renderer attachment, argument preparation, and execution/update callback shape.
+- `/tmp/pi-subagents/src/tui/render.ts:948-1068` — compact result renderer shape for single/parallel/chain outcomes.
+
 ### Execution items
 
 1. Edit:
@@ -213,6 +266,12 @@ Expose unified run tool.
 ### Description
 
 Either enhance existing `pam_registry` or route compact registry calls through a facade.
+
+### pi-subagents references to inspect
+
+- `/tmp/pi-subagents/src/agents/agent-selection.ts:3-23` — precedence/merge rules for user/project/builtin agents; use as UX inspiration for route/list summaries, not as PAM registry design.
+- `/tmp/pi-subagents/src/agents/agents.ts:725-780` — discovery API shape and aggregate discovery result.
+- `/tmp/pi-subagents/src/agents/agent-management.ts:634-643` — management action dispatcher shape for list/get/create/update/delete; useful when deciding how much to compress registry actions.
 
 ### Execution items
 
@@ -320,6 +379,13 @@ Validate generated TS before execution.
 
 Create preview metadata from validated TS.
 
+### pi-subagents references to inspect
+
+- `/tmp/pi-subagents/src/agents/chain-serializer.ts:64-124` — simple chain parsing/serialization conventions and output/outputMode handling.
+- `/tmp/pi-subagents/src/runs/foreground/chain-execution.ts:352-460` — chain execution state assembly and task templating setup.
+- `/tmp/pi-subagents/src/runs/foreground/chain-execution.ts:500-620` — parallel step execution inside chains.
+- `/tmp/pi-subagents/src/runs/foreground/chain-execution.ts:700-830` — sequential step execution, output validation, and progress propagation.
+
 ### Execution items
 
 1. Read:
@@ -391,6 +457,15 @@ Execute validated ad hoc TS workflows using PAM flow runtime.
 
 Create the prompt and service that asks an LLM to convert natural language to TypeScript.
 
+### pi-subagents references to inspect
+
+- `/tmp/pi-subagents/skills/pi-subagents/SKILL.md:29-80` — natural-language recipes converted into tool calls.
+- `/tmp/pi-subagents/skills/pi-subagents/SKILL.md:550-666` — common workflow recipes and parent-orchestrator constraints to translate into TypeScript compiler prompt rules.
+- `/tmp/pi-subagents/prompts/parallel-review.md:5-54` — example of a reusable natural-language workflow recipe that should become generated TS, not a manifest.
+- `/tmp/pi-subagents/prompts/review-loop.md:5-39` — parent-controlled loop recipe and stop conditions.
+- `/tmp/pi-subagents/prompts/parallel-context-build.md:5-48` — chain-with-parallel-step recipe and output artifact expectations.
+- `/tmp/pi-subagents/prompts/gather-context-and-clarify.md:5-9` — context-gathering then clarification workflow shape.
+
 ### Execution items
 
 1. Read:
@@ -432,6 +507,13 @@ Create the prompt and service that asks an LLM to convert natural language to Ty
 
 Unify natural/TS preview/run/draft behavior.
 
+### pi-subagents references to inspect
+
+- `/tmp/pi-subagents/src/runs/foreground/subagent-executor.ts:593-760` — how one facade routes management/single/parallel/chain modes.
+- `/tmp/pi-subagents/src/runs/foreground/subagent-executor.ts:819-980` — async-vs-foreground dispatch decisions.
+- `/tmp/pi-subagents/src/runs/foreground/chain-execution.ts:500-620` — parallel groups inside chains.
+- `/tmp/pi-subagents/src/runs/background/async-execution.ts:218-360` — background chain shape; useful for result normalization and progress summaries.
+
 ### Execution items
 
 1. Read:
@@ -468,6 +550,12 @@ Unify natural/TS preview/run/draft behavior.
 ### Description
 
 Expose workflow compiler/executor to LLMs.
+
+### pi-subagents references to inspect
+
+- `/tmp/pi-subagents/src/extension/index.ts:287-386` — bridge patterns for slash/prompt-template initiated executions.
+- `/tmp/pi-subagents/src/slash/prompt-template-bridge.ts:1-80` — event protocol shape for prompt-template delegation.
+- `/tmp/pi-subagents/src/slash/prompt-template-bridge.ts:271-360` — prompt-template request execution and cancellation handling.
 
 ### Execution items
 
@@ -530,6 +618,12 @@ Implement `pam_flow action=draft`.
 
 Create shared diagnostic types and framework.
 
+### pi-subagents references to inspect
+
+- `/tmp/pi-subagents/src/extension/doctor.ts:1-80` — diagnostic input/dependency shape.
+- `/tmp/pi-subagents/src/extension/doctor.ts:120-190` — report assembly, discovered-agent/chain counts, async support, context, and intercom checks.
+- `/tmp/pi-subagents/README.md:228-236` — user-facing doctor fallback guidance when messages/attention do not appear.
+
 ### Execution items
 
 1. Read:
@@ -560,6 +654,12 @@ Create shared diagnostic types and framework.
 ### Description
 
 Add first useful doctor diagnostics.
+
+### pi-subagents references to inspect
+
+- `/tmp/pi-subagents/src/extension/doctor.ts:120-190` — registry/discovery-style doctor report structure.
+- `/tmp/pi-subagents/src/agents/agents.ts:725-780` — discovery summaries used by doctor-style checks.
+- `/tmp/pi-subagents/src/agents/agent-management.ts:634-643` — error handling and management action patterns for missing/invalid definitions.
 
 ### Execution items
 
@@ -598,6 +698,12 @@ Add first useful doctor diagnostics.
 
 Check PAM store and runtime readiness.
 
+### pi-subagents references to inspect
+
+- `/tmp/pi-subagents/src/extension/index.ts:222-286` — runtime directory creation, cleanup, config load, and watcher/tracker initialization.
+- `/tmp/pi-subagents/src/extension/doctor.ts:1-80` — doctor dependency injection for runtime/session/config checks.
+- `/tmp/pi-subagents/README.md:885-899` — async session/artifact directory layout and files to analogize against PAM store/manifests/events.
+
 ### Execution items
 
 1. Read:
@@ -632,6 +738,12 @@ Check PAM store and runtime readiness.
 
 Expose diagnostics.
 
+### pi-subagents references to inspect
+
+- `/tmp/pi-subagents/src/slash/slash-commands.ts:521-525` — slash command mapping for doctor.
+- `/tmp/pi-subagents/src/extension/index.ts:387-475` — tool registration pattern for management/doctor actions.
+- `/tmp/pi-subagents/src/extension/doctor.ts:170-199` — formatted doctor report output.
+
 ### Execution items
 
 1. Edit:
@@ -659,6 +771,14 @@ Expose diagnostics.
 ### Description
 
 Compress refs/audit/session/schema operations.
+
+### pi-subagents references to inspect
+
+- `/tmp/pi-subagents/src/shared/artifacts.ts:15-43` — artifact path derivation and write helpers.
+- `/tmp/pi-subagents/src/runs/shared/single-output.ts:59-154` — `file-only` validation, saved-output references, and compact output text.
+- `/tmp/pi-subagents/src/runs/foreground/execution.ts:784-870` — artifact writing during foreground execution.
+- `/tmp/pi-subagents/src/tui/render.ts:1010-1054` — artifact references in rendered results.
+- `/tmp/pi-subagents/README.md:729-731` — user-facing `file-only` semantics and chain propagation.
 
 ### Execution items
 
@@ -696,6 +816,13 @@ Compress refs/audit/session/schema operations.
 ### Description
 
 Allow compact/full/both registration strategy.
+
+### pi-subagents references to inspect
+
+- `/tmp/pi-subagents/src/extension/index.ts:222-230` — child-process guard that prevents recursive extension registration.
+- `/tmp/pi-subagents/src/runs/shared/pi-args.ts:123-148` — environment variables used to mark child runs and constrain inherited runtime features.
+- `/tmp/pi-subagents/README.md:919-937` — recursion guard behavior and configuration precedence.
+- `/tmp/pi-subagents/skills/pi-subagents/SKILL.md:661-666` — parent/child authority boundary instructions.
 
 ### Execution items
 
@@ -735,6 +862,13 @@ Allow compact/full/both registration strategy.
 
 Teach LLMs to prefer compact tools.
 
+### pi-subagents references to inspect
+
+- `/tmp/pi-subagents/skills/pi-subagents/SKILL.md:29-80` — compact skill guidance for tool-vs-command-vs-recipe usage.
+- `/tmp/pi-subagents/skills/pi-subagents/SKILL.md:248-344` — operational guidance for chain, async, resume, doctor, and control.
+- `/tmp/pi-subagents/skills/pi-subagents/SKILL.md:550-666` — best practices and common workflow mappings.
+- `/tmp/pi-subagents/README.md:172-200` — concise product-level guidance worth mirroring in PAM docs.
+
 ### Execution items
 
 1. Read:
@@ -762,6 +896,13 @@ Teach LLMs to prefer compact tools.
 ### Description
 
 Add concise renderers for compact facade results.
+
+### pi-subagents references to inspect
+
+- `/tmp/pi-subagents/src/tui/render.ts:819-900` — async widget rendering and context badges.
+- `/tmp/pi-subagents/src/tui/render.ts:948-1068` — grouped result rendering for compact child outcomes.
+- `/tmp/pi-subagents/src/tui/render.ts:1100-1257` — expanded progress/artifact/detail rendering.
+- `/tmp/pi-subagents/README.md:901-908` — user-facing live progress behavior and expand affordance.
 
 ### Execution items
 
@@ -793,6 +934,13 @@ Add concise renderers for compact facade results.
 ### Description
 
 Add human command layer using compact tools.
+
+### pi-subagents references to inspect
+
+- `/tmp/pi-subagents/src/slash/slash-commands.ts:67-90` — extraction of background/fork flags.
+- `/tmp/pi-subagents/src/slash/slash-commands.ts:408-525` — `/run`, `/chain`, `/run-chain`, `/parallel`, and doctor command registration.
+- `/tmp/pi-subagents/src/slash/slash-bridge.ts:1-120` — bridge from slash commands to extension execution with cancellation/update handling.
+- `/tmp/pi-subagents/README.md:240-320` — human-facing command syntax and examples to contrast with PAM natural-language-first commands.
 
 ### Execution items
 
@@ -832,6 +980,15 @@ Add human command layer using compact tools.
 
 Document natural-language-to-TypeScript workflow usage.
 
+### pi-subagents references to inspect
+
+- `/tmp/pi-subagents/README.md:172-200` — orchestration pattern and optional shortcut descriptions.
+- `/tmp/pi-subagents/README.md:240-320` — command examples and inline config documentation.
+- `/tmp/pi-subagents/README.md:885-952` — advanced runtime docs for async/live progress/events.
+- `/tmp/pi-subagents/prompts/parallel-review.md:5-54` — example prompt shortcut docs.
+- `/tmp/pi-subagents/prompts/review-loop.md:5-39` — loop docs and stop conditions.
+- `/tmp/pi-subagents/prompts/parallel-handoff-plan.md:5-53` — parallel plus synthesis workflow docs.
+
 ### Execution items
 
 1. Create:
@@ -861,6 +1018,18 @@ Document natural-language-to-TypeScript workflow usage.
 
 Verify compact APIs work together.
 
+### pi-subagents references to inspect
+
+- `/tmp/pi-subagents/test/integration/single-execution.test.ts:116-165` — baseline single-run success expectations.
+- `/tmp/pi-subagents/test/integration/single-execution.test.ts:562-609` — progress and live-activity expectations.
+- `/tmp/pi-subagents/test/integration/single-execution.test.ts:688-758` — artifact and file-only output expectations.
+- `/tmp/pi-subagents/test/integration/parallel-execution.test.ts:134-215` — parallel execution, independent results, output paths, and file-only aggregation.
+- `/tmp/pi-subagents/test/integration/chain-execution.test.ts:155-332` — sequential chains, `{previous}`, `{task}`, `chain_dir`, and failure behavior.
+- `/tmp/pi-subagents/test/integration/chain-execution.test.ts:515-598` — parallel steps within chains and file-only aggregation.
+- `/tmp/pi-subagents/test/integration/async-execution.test.ts:188-245` — async launch message and top-level async parallel conversion expectations.
+- `/tmp/pi-subagents/test/integration/async-status.test.ts:15-85` — async status formatting and attention-state expectations.
+- `/tmp/pi-subagents/test/integration/top-level-async.test.ts:16-36` — force-top-level-async behavior.
+
 ### Execution items
 
 1. Create:
@@ -888,6 +1057,12 @@ Verify compact APIs work together.
 
 Make compact tools the recommended LLM surface while preserving old tools.
 
+### pi-subagents references to inspect
+
+- `/tmp/pi-subagents/src/extension/schemas.ts:101-168` — compact tool descriptions for LLM-facing schema text.
+- `/tmp/pi-subagents/skills/pi-subagents/SKILL.md:29-39` — concise instruction pattern for choosing tool vs command.
+- `/tmp/pi-subagents/README.md:602-731` — parameter reference wording to compare against PAM compact tool docs.
+
 ### Execution items
 
 1. Read:
@@ -913,6 +1088,18 @@ Make compact tools the recommended LLM surface while preserving old tools.
 ### Description
 
 Run full validation suite.
+
+### pi-subagents references to inspect
+
+- `/tmp/pi-subagents/package.json:36-42` — unit/integration test command split.
+- `/tmp/pi-subagents/test/unit/schemas.test.ts:108-181` — compact schema test organization.
+- `/tmp/pi-subagents/test/unit/doctor.test.ts:50-137` — doctor report unit-test organization.
+- `/tmp/pi-subagents/test/unit/run-status.test.ts:19-115` — status/revive output unit-test organization.
+- `/tmp/pi-subagents/test/unit/render-helpers.test.ts:13-28` — small renderer helper unit tests.
+- `/tmp/pi-subagents/test/integration/single-execution.test.ts:116-165` — sync execution integration baseline.
+- `/tmp/pi-subagents/test/integration/async-execution.test.ts:188-245` — async integration baseline.
+- `/tmp/pi-subagents/test/integration/chain-execution.test.ts:155-332` — chain integration baseline.
+- `/tmp/pi-subagents/test/integration/parallel-execution.test.ts:134-215` — parallel integration baseline.
 
 ### Execution items
 
