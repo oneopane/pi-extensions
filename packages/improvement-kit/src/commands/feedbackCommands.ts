@@ -1,6 +1,5 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { ImprovementKitApi } from "@oneopane/shared/improvement";
-import { importPamFeedback } from "@oneopane/shared/storage";
 import { buildThinkMessage } from "@oneopane/shared/improvement";
 import type { FeedbackKind, FeedbackSeverity } from "@oneopane/shared/improvement";
 import { feedbackCommandCompletions } from "./completions";
@@ -20,7 +19,6 @@ export function registerFeedbackCommands(pi: ExtensionAPI, kit: ImprovementKitAp
           case undefined:
           case "help": return notify(ctx, usage(), "info");
           case "domains": return handleDomains(ctx, kit);
-          case "import-pam": return handleImportPam(ctx, kit, args);
           case "note": return handleNote(ctx, kit, args);
           case "decision": return handleDecision(ctx, kit, args);
           case "annotate": return handleAnnotate(ctx, kit, args);
@@ -151,12 +149,6 @@ async function handleFindSession(ctx: unknown, kit: ImprovementKitApi, args: str
   });
   const lines = result.results.map(r => `${r.path}:${r.line} score=${r.score} ${r.snippet}`);
   notify(ctx, lines.length ? lines.join("\n") : `No session matches for ${query}`);
-}
-
-async function handleImportPam(ctx: unknown, kit: ImprovementKitApi, args: string[]): Promise<void> {
-  const pamRoot = value(args, "path") ?? value(args, "pam-root") ?? nonFlags(args)[0] ?? "agent/extensions/pam";
-  const report = await importPamFeedback({ pamRoot, storeDir: (kit as any).__store?.storeDir, pamStorePath: value(args, "state") });
-  notify(ctx, `Imported PAM legacy data: feedback=${report.feedback} candidates=${report.candidates} proposals=${report.proposals} sessionSearches=${report.sessionSearches} skipped=${report.skipped}${report.warnings.length ? ` warnings=${report.warnings.length}` : ""}`, report.warnings.length ? "warning" : "success");
 }
 
 function handleThink(pi: ExtensionAPI, ctx: unknown, args: string[]): void {

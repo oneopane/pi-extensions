@@ -127,7 +127,6 @@ Current rich widgets are incremental; complex schemas fall back to a JSON editor
 /fb propose ...
 /fb candidates list
 /fb proposals list|approve|reject|action|verify|rollback ...
-/fb import-pam [path]
 /form skeleton|collect|validate ...
 ```
 
@@ -145,7 +144,7 @@ Evidence refs can be strings or structured refs. Common string forms include:
 - `https://...`
 - `text:short note`
 
-Session search is bounded/redacted and constrained by allowed roots. Configure roots with `IMPROVEMENT_KIT_SESSION_ROOTS` (PAM migration also honors `PAM_SESSION_ROOTS`).
+Session search is bounded/redacted and constrained by allowed roots. Configure roots with `IMPROVEMENT_KIT_SESSION_ROOTS`.
 
 ## Improvement proposals and safety
 
@@ -159,16 +158,9 @@ Candidates and proposals are generic and approval-gated:
 
 No proposal action runner executes automatically on approval. No prompt, skill, schema, runbook, or source file is mutated before explicit operator action.
 
-## PAM compatibility
+## PAM integration
 
-PAM registers a `pam` feedback domain and wraps legacy surfaces through Improvement Kit:
-
-- `/pam fb ...` and legacy `/pam improve`, `/pam annotate`, `/pam protocol`, `/pam session-find`, `/pam think`
-- `feedback_record`
-- PAM learning candidate/proposal services
-- PAM legacy import through `/fb import-pam`
-
-Legacy PAM JSONL/MeshStore feedback mirrors are no longer the default source of truth. Set `PAM_FEEDBACK_LEGACY_MIRROR=1` only when older tooling needs the old mirror writes.
+PAM registers a `pam` feedback domain and records PAM feedback through Improvement Kit surfaces such as `/pam fb ...` and `feedback_record`.
 
 ## Storage
 

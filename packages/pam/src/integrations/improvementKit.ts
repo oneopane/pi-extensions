@@ -2,6 +2,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { ImprovementKitApi } from "@oneopane/shared/improvement";
 import { getImprovementKit } from "@oneopane/shared/improvement";
 import { createImprovementKitRuntime } from "@oneopane/shared/improvement";
+import { pamSessionAllowedRoots } from "../session-search";
 
 export function registerPamImprovementKitDomain(pi: ExtensionAPI): ImprovementKitApi {
   const kit = getImprovementKit(pi);
@@ -47,7 +48,7 @@ export function registerPamImprovementKitDomain(pi: ExtensionAPI): ImprovementKi
 }
 
 export function createPamImprovementKitForServices(): ImprovementKitApi {
-  const runtime = createImprovementKitRuntime(noopPi() as ExtensionAPI, { storeDir: process.env.IMPROVEMENT_KIT_STORE_DIR });
+  const runtime = createImprovementKitRuntime(noopPi() as ExtensionAPI, { storeDir: process.env.IMPROVEMENT_KIT_STORE_DIR, sessionAllowedRoots: pamSessionAllowedRoots() });
   registerPamDomain(runtime.api);
   return runtime.api;
 }

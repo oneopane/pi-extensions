@@ -1,4 +1,4 @@
-export const feedbackCommandActions = ["note", "decision", "annotate", "protocol", "list", "find-session", "think", "domains", "import-pam", "propose", "candidates", "proposals"] as const;
+export const feedbackCommandActions = ["note", "decision", "annotate", "protocol", "list", "find-session", "think", "domains", "propose", "candidates", "proposals"] as const;
 
 export function feedbackCommandCompletions(prefix: string): Array<{ value: string; label: string; description?: string }> | null {
   const normalized = prefix.trimStart();
