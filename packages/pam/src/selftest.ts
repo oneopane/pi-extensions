@@ -15,6 +15,10 @@ import persistentAgentMesh from "../index";
 import { ackMessageService, annotateService, auditSessionService, buildPamFeedbackMessage, callAgentService, inspectPamObject, listProgramsService, readMessageService, runAgentService, runProgramService, sendMessageService, serviceContext, sessionFindService, statusService, validateSchemaService, warningGateService } from "./services";
 import { evaluateToolPolicy } from "./policy";
 
+async function storeEventsText(store: MeshStore): Promise<string> {
+  return JSON.stringify(await store.readEvents());
+}
+
 export async function runSelftest(): Promise<{ ok: true; cwd: string; agentId: string; taskId: string; attachmentId: string; annotationId: string; inquiryId: string; operationalReportPath: string; stressTasks: number }> {
 const cwd = await mkdtemp(join(tmpdir(), "pam-selftest-"));
 const oldSessionRoots = process.env.PAM_SESSION_ROOTS;
@@ -37,10 +41,10 @@ try {
   const result = await dispatchTask(store, task, agent, { dryRun: true, retryCount: 2 });
   if (result.exitCode !== 0 || result.attempt !== 1 || result.backend !== "sdk") throw new Error("dry-run SDK dispatch failed");
   const replay = await store.replay(); if (!replay.agents[agent.agentId] || replay.agents[agent.agentId].systemPrompt !== "keep this private" || replay.tasks[task.taskId]?.prompt !== "hello" || replay.tasks[task.taskId]?.status !== "succeeded" || replay.tasks[childTaskId]?.parentTaskId !== task.taskId || replay.runs[task.runId].rootTaskIds.includes(childTaskId) || replay.inbox.includes(task.taskId) || replay.outbox.includes(task.taskId)) throw new Error("event-log replay missing projection data");
-  const eventText = await Bun.file(store.eventsPath).text();
+  const eventText = await storeEventsText(store);
   if (eventText.includes("hello") || eventText.includes("too deep") || eventText.includes("keep this private")) throw new Error("event log leaked prompt text");
   await store.record("redaction.selftest", [{ token: "tok-secret", password: "pw-secret", nested: { apiKey: "key-secret", private_key: "private-secret" } }]);
-  const redactionText = await Bun.file(store.eventsPath).text();
+  const redactionText = await storeEventsText(store);
   if (redactionText.includes("tok-secret") || redactionText.includes("pw-secret") || redactionText.includes("key-secret") || redactionText.includes("private-secret")) throw new Error("event log leaked known secret key fields");
   if (!redactionText.includes("pi.dispatch.attempt.started")) throw new Error("dispatch attempt event missing");
   const attachmentPath = join(cwd, "note.txt");
@@ -82,7 +86,7 @@ try {
   process.chdir(oldCwd);
   if (oldPamStoreDirGlobal === undefined) delete process.env.PAM_STORE_DIR; else process.env.PAM_STORE_DIR = oldPamStoreDirGlobal;
   if (oldPamExtensionEnabled === undefined) delete process.env.PAM_EXTENSION_ENABLED; else process.env.PAM_EXTENSION_ENABLED = oldPamExtensionEnabled;
-  const defaultTelemetryText = await Bun.file(join(defaultTelemetryStore, "events.jsonl")).text();
+  const defaultTelemetryText = await storeEventsText(new MeshStore(defaultTelemetryStore));
   for (const expected of ["pi.extension.session_start", "pi.extension.agent_start", "pi.extension.turn_start", "pi.extension.tool_execution_start", "pi.extension.tool_execution_end", "pi.extension.tool_call", "policy.decision"]) {
     if (!defaultTelemetryText.includes(expected)) throw new Error(`default extension telemetry missing ${expected}`);
   }
@@ -107,7 +111,7 @@ try {
   await registeredCommands.pam.handler("status", missingUiCtx);
   await registeredCommands.pam.handler("dashboard", missingUiCtx);
   if (headlessUiCalls.length > 0 || customMessages.some(m => m?.customType === "pam-status-snapshot")) throw new Error("headless ctx.hasUI false called UI/custom emission");
-  const policyEventText = await Bun.file(store.eventsPath).text();
+  const policyEventText = await storeEventsText(store);
   if (!policyEventText.includes("allowed-call") || !policyEventText.includes("blocked-call") || !policyEventText.includes("policy.decision") || !policyEventText.includes("tool_call")) throw new Error("policy durable events for allowed/blocked causality missing");
   if (oldPolicyStoreDir === undefined) delete process.env.PAM_STORE_DIR; else process.env.PAM_STORE_DIR = oldPolicyStoreDir;
   const toolSessionDir = join(cwd, "tool-sessions");
@@ -232,7 +236,7 @@ try {
   const executedInquiry = await executeReadOnlyInquiry(store, inquiry.inquiryId);
   if (!executedInquiry.isolation.activePromptUnchanged || !executedInquiry.isolation.activeSessionUnchanged || !executedInquiry.isolation.queuesUnchanged || !executedInquiry.isolation.outputPathUnchanged) throw new Error("read-only inquiry invariants failed");
   await recordSemanticPiEvents(store, { stdout: '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"secret output"}],"usage":{"totalTokens":3},"stopReason":"stop"}}\n{"type":"tool_execution_end","toolName":"read","isError":false,"result":"secret result"}\n{bad json\n', runId: task.runId, taskId: task.taskId, agentId: agent.agentId });
-  const eventText2 = await Bun.file(store.eventsPath).text();
+  const eventText2 = await storeEventsText(store);
   if (eventText2.includes("secret output") || eventText2.includes("secret result")) throw new Error("semantic Pi events leaked content");
   const sessionAudit = await generateSessionAudit(store, sessionPath, join(cwd, "artifacts"));
   const runAudit = await generateRunAudit(store, task.runId, join(cwd, "artifacts"));
