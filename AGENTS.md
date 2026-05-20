@@ -1,0 +1,115 @@
+# AGENTS.md
+
+> Purpose: the file every coding agent should read first when working anywhere in this repo.
+
+
+### 1. Repository purpose
+
+- This is a Bun/TypeScript monorepo for Pi extensions and support packages.
+- Root `package.json` is also the Pi package manifest.
+- Loaded Pi extensions:
+  - `packages/improvement-kit/index.ts`
+  - `packages/pam/index.ts`
+  - `packages/prompt-workbench/index.ts`
+  - `packages/hunkdiff/pi-extension/index.ts`
+- Non-loaded support packages:
+  - `packages/shared`
+  - `packages/dummy-model`
+
+### 2. Read order for agents
+
+
+```md
+Before editing:
+1. Read this file.
+2. Read `TESTING.md` if changing tests or test infrastructure.
+3. Read the nearest package `AGENTS.md`.
+4. Read package README/docs relevant to the change.
+```
+
+### 3. Package map
+
+
+| Package | Role | Read next |
+|---|---|---|
+| `shared` | Headless cross-extension utilities | `packages/shared/AGENTS.md` |
+| `improvement-kit` | Feedback, forms, proposals, generic toolbox rendering | `packages/improvement-kit/AGENTS.md` |
+| `pam` | Durable typed agent runtime/orchestration | `packages/pam/AGENTS.md` |
+| `prompt-workbench` | Prompt preparation and artifact generation | `packages/prompt-workbench/AGENTS.md` |
+| `hunkdiff` | Hunk live-review Pi integration | `packages/hunkdiff/AGENTS.md` |
+| `dummy-model` | Deterministic provider/model test harness | `packages/dummy-model/AGENTS.md` |
+
+### 4. Architectural boundaries
+
+
+#### `shared` stays headless
+
+- No command/tool registration.
+- No dependency on extension packages.
+- Use for reusable primitives only.
+
+#### Improvement Kit stays generic
+
+- Feedback/forms/proposals/toolbox rendering.
+- No PAM-specific orchestration.
+- `feedback_record` records only; no file mutation or proposal approval.
+
+#### PAM owns durable orchestration
+
+- Agents, flows, policies, runs, manifests, durable logs.
+- Do not move generic feedback/forms/toolbox concerns into PAM.
+
+#### Prompt Workbench prepares only
+
+- Does not submit prompts.
+- Does not invoke downstream tools.
+- Does not invoke PAM.
+- Target profiles are inert metadata.
+
+#### Hunkdiff controls live Hunk sessions only
+
+- Use session tools.
+- Do not launch interactive Hunk from agents.
+
+#### Dummy model is test-only/support
+
+- Do not auto-load from root.
+- Prefer it over real models for E2E tests.
+
+### 5. Standard development commands
+
+```bash
+bun run typecheck
+bun run test
+```
+
+Package-specific scripts are listed in `TESTING.md`.
+
+### 6. Testing quick policy
+
+
+- Prefer narrow deterministic tests.
+- Use dummy model over real models.
+- Run package-local tests while iterating.
+- Read `TESTING.md` before adding/changing tests.
+- Report what was run.
+
+### 7. Generated artifacts and hygiene
+
+- Avoid committing `.pi` logs/debug output.
+- Common generated paths.
+- Check `jj status` or `git status --short`.
+
+### 8. Version control expectations
+
+- Do not commit unless asked.
+- Do not overwrite unrelated user changes.
+- Prefer non-interactive commands.
+- Repo may be using `jj`.
+
+### 9. Final response expectations
+
+- Summarize changed files.
+- List validation commands.
+- Mention skipped tests.
+- Mention known risks.
