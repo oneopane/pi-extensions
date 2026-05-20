@@ -1,0 +1,63 @@
+name: deterministic tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  package-tests:
+    name: Typecheck and package tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck
+        run: bun run typecheck
+
+      - name: Package tests
+        run: bun run test
+
+      - name: Generated artifact guard
+        run: bash scripts/check-generated-artifacts.sh
+
+  cli-rpc-smokes:
+    name: Deterministic Pi CLI/RPC smokes
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Expose local Pi binary
+        run: |
+          echo "$PWD/node_modules/.bin" >> "$GITHUB_PATH"
+          test -x "$PWD/node_modules/.bin/pi"
+
+      - name: Dummy-model CLI/RPC smoke
+        run: bun run test:dummy-model:cli
+
+      - name: Shared RPC extension smoke
+        run: bun run test:pi-rpc
+
+      - name: Generated artifact guard
+        run: bash scripts/check-generated-artifacts.sh
