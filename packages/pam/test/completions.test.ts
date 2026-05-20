@@ -8,11 +8,10 @@ import { registerOpsTools } from "../src/registerOpsTools";
 import { MeshStore, now } from "../src/store";
 import { MeshStoreExecutionLog } from "../src/kernel";
 import { getPamArgumentCompletions, getPamCompletionCache, refreshPamCompletionCache } from "../src/ui/completions";
+import { tempDurableStore } from "./helpers";
 
 async function tempStore() {
-  const root = await mkdtemp(join(tmpdir(), "pam-completions-test-"));
-  const store = new MeshStore(join(root, "store"), root);
-  await store.init();
+  const { store } = await tempDurableStore("pam-completions-test-");
   return store;
 }
 

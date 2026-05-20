@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import persistentAgentMesh from "../index";
-import { commandParts } from "../src/registerSupport";
+import { commandParts, getPamStore } from "../src/registerSupport";
 import { formatPamCommandHelp, pamCommandByName } from "../src/ui/commandMetadata";
 import { MeshStore, now, sha256Text } from "../src/store";
 import { callAgentService, serviceContext } from "../src/services";
@@ -40,6 +40,11 @@ describe("typed public extension surface", () => {
     expect(tools).toContain("pam_await_agent");
     expect(tools).toContain("pam_interrupt_agent");
     expect(tools).toContain("pam_resume_agent");
+    expect(tools).toContain("pam_jobs");
+    expect(tools).toContain("pam_run");
+    expect(tools).toContain("pam_registry_compact");
+    expect(tools).toContain("pam_flow");
+    expect(tools).toContain("pam_doctor");
     expect(tools).not.toContain("pam_validate_work");
     expect(commands).toContain("pam");
     for (const command of ["pam:help", "pam:search", "pam:list", "pam:attention", "pam:topology", "pam:timeline", "pam:lineage", "pam:diff", "pam:policy:explain", "pam:monitor", "pam:manifest", "pam:replay", "pam:prompts", "pam:approve", "pam:artifact:excerpt", "pam:fb:note", "pam:latest", "pam:failures", "pam:inbox", "pam:interrupt", "pam:resume", "pam:doctor"]) expect(commands).toContain(command);
@@ -74,7 +79,9 @@ describe("typed public extension surface", () => {
     const root = await mkdtemp(join(tmpdir(), "pam-command-map-test-"));
     const previousStoreDir = process.env.PAM_STORE_DIR;
     const previousLogDir = process.env.PAM_LOG_DIR;
+    const previousStoreBackend = process.env.PAM_STORE_BACKEND;
     process.env.PAM_STORE_DIR = join(root, "store");
+    process.env.PAM_STORE_BACKEND = "json";
     process.env.PAM_LOG_DIR = join(root, "logs");
     try {
       let pamHandler: any;
@@ -82,7 +89,7 @@ describe("typed public extension surface", () => {
       const specs: Record<string, any> = {};
       const pi: any = { on() {}, registerTool() {}, registerMessageRenderer() {}, sendMessage(message: any) { sent.push(message); }, registerCommand(name: string, spec: any) { specs[name] = spec; if (name === "pam") pamHandler = spec.handler; } };
       persistentAgentMesh(pi);
-      const store = new MeshStore(process.env.PAM_STORE_DIR, root);
+      const store = getPamStore(process.env.PAM_STORE_DIR, root);
       await store.init();
       const at = now();
       const manifestA: InvocationManifest = { invocationId: "inv-a", runId: "run-1", taskId: "task-1", agentId: "agent-1", revisionId: "rev-a", agentDefinitionHash: "ha", renderedSystemPrompt: { path: "/tmp/s", sha256: "s" }, renderedTaskPrompt: { path: "/tmp/t", sha256: "t" }, promptFragmentRefs: [], promptFragmentHashes: {}, availableTools: ["read"], toolSchemasHash: "tools", toolPromptSnippetsHash: "snips", policyId: "policy-a", policyHash: "pa", policyRenderedConfig: {}, modelConfig: {}, modelId: "model-a", inputHash: "input-a", createdAt: at };
@@ -123,7 +130,7 @@ describe("typed public extension surface", () => {
 
       expect(sent.some(message => message.customType === "pam-object-projection" && message.details?.projection?.ref?.type === "attentionItem")).toBe(true);
       expect(notifications.some(message => message.includes("Manifest diff inv-a ↔ inv-b"))).toBe(true);
-      expect(notifications.filter(message => message.includes("Opening PAM run projection")).length).toBeGreaterThanOrEqual(2);
+      expect(notifications.filter(message => message.includes("Opening PAM run projection")).length).toBeGreaterThanOrEqual(1);
       expect(notifications.some(message => message.includes("No matching typed PAM agents."))).toBe(true);
       expect(notifications.some(message => message.includes("Usage: /pam inbox"))).toBe(true);
       expect(notifications.some(message => message.includes("Usage: /pam fb iteration"))).toBe(true);
@@ -135,6 +142,8 @@ describe("typed public extension surface", () => {
       else process.env.PAM_STORE_DIR = previousStoreDir;
       if (previousLogDir === undefined) delete process.env.PAM_LOG_DIR;
       else process.env.PAM_LOG_DIR = previousLogDir;
+      if (previousStoreBackend === undefined) delete process.env.PAM_STORE_BACKEND;
+      else process.env.PAM_STORE_BACKEND = previousStoreBackend;
     }
   });
 

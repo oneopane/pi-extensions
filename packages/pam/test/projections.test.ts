@@ -1,16 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { RuntimeRepo } from "../src/core/storage/runtimeRepo";
 import { inspectPamObject, lineageProjectionService, listPamObjects, searchPamObjects, timelineProjectionService } from "../src/services/projections";
 import { serviceContext } from "../src/services/context";
 import { openPamObjectInspector } from "../src/ui/inspectView";
 import { openPamPalette } from "../src/ui/objectShell";
-import { MeshStore, now, sha256Text } from "../src/store";
+import { now, sha256Text } from "../src/store";
+import type { MeshStore } from "../src/store";
 import type { InvocationManifest } from "../src/types";
+import { tempDurableStore } from "./helpers";
 
-async function tempStore() { const root = await mkdtemp(join(tmpdir(), "pam-projections-test-")); const store = new MeshStore(join(root, "store"), root); await store.init(); return { root, store }; }
+async function tempStore() { return tempDurableStore("pam-projections-test-"); }
 
 async function seedProjectionState(store: MeshStore) {
   const at = now();
@@ -188,7 +189,7 @@ describe("PAM projection services", () => {
       state.typedAgentRevisions!["rev-1"].status = "approved";
     });
     await store.record("pam.agent_revision.approved", [{ revisionId: "rev-1", agentId: "agent-1", status: "approved" }], { inputs: [{ revisionId: "rev-1" }] });
-    await store.record("pam.artifact.produced", [{ invocationId: "inv-1", artifactId: "artifact-1" }], { runId: "run-1", inputs: [], causality: { runId: "run-1", taskId: "task-1" }, artifactLinks: [{ artifactId: "artifact-1", path: "artifact.json" }] as any });
+    await store.record("pam.artifact.produced", [{ invocationId: "inv-1", artifactId: "artifact-1" }], { runId: "run-1", inputs: [], outputs: [{ invocationId: "inv-1", artifactId: "artifact-1" }], causality: { runId: "run-1", taskId: "task-1" }, artifactLinks: [{ artifactId: "artifact-1", path: "artifact.json" }] as any });
 
     const run = await inspectPamObject(ctx, { type: "run", id: "run-1" });
     expect(run.severity).toBe("error");
@@ -235,7 +236,7 @@ describe("PAM projection services", () => {
   test("search indexes event-only dimensions", async () => {
     const { store } = await tempStore();
     await seedProjectionState(store);
-    await store.record("pam.tool.observed", [{ invocationId: "inv-1", toolName: "bash", failureKind: "tool_payload_schema_invalid", artifactPath: "artifact.json" }], { runId: "run-1", inputs: [{ toolName: "bash" }], causality: { runId: "run-1", taskId: "task-1" } });
+    await store.record("pam.tool.observed", [{ invocationId: "inv-1", toolName: "bash", failureKind: "tool_payload_schema_invalid", artifactPath: "artifact.json" }], { runId: "run-1", inputs: [{ toolName: "bash" }], outputs: [{ invocationId: "inv-1", toolName: "bash", failureKind: "tool_payload_schema_invalid", artifactPath: "artifact.json" }], causality: { runId: "run-1", taskId: "task-1" } });
     const ctx = serviceContext(store);
 
     expect((await searchPamObjects(ctx, "tool_payload_schema_invalid")).some(result => result.ref.type === "run" && result.ref.id === "run-1")).toBe(true);

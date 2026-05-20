@@ -1,17 +1,16 @@
 import { describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { serviceContext } from "../src/services/context";
 import { timelineProjectionService } from "../src/services/projections";
 import { timelineLines } from "../src/ui/timelineView";
-import { MeshStore, now } from "../src/store";
+import { now } from "../src/store";
+import type { MeshStore } from "../src/store";
 import type { InvocationManifest } from "../src/types";
+import { tempDurableStore } from "./helpers";
 
 async function tempStore() {
-  const root = await mkdtemp(join(tmpdir(), "pam-timeline-test-"));
-  const store = new MeshStore(join(root, "store"), root);
-  await store.init();
+  const { store } = await tempDurableStore("pam-timeline-test-");
   return store;
 }
 
