@@ -1,0 +1,61 @@
+name: manual real-model canaries
+
+on:
+  workflow_dispatch:
+    inputs:
+      run_prompt_workbench_codex:
+        description: "Run Prompt Workbench Codex Pilotty canary"
+        required: true
+        default: "false"
+        type: choice
+        options: ["false", "true"]
+
+jobs:
+  prompt-workbench-codex:
+    name: Prompt Workbench Codex canary
+    if: ${{ inputs.run_prompt_workbench_codex == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Expose local Pi binary
+        run: |
+          echo "$PWD/node_modules/.bin" >> "$GITHUB_PATH"
+          test -x "$PWD/node_modules/.bin/pi"
+
+      - name: Require canary secrets
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+        run: |
+          if [[ -z "${OPENAI_API_KEY:-}" ]]; then
+            echo "OPENAI_API_KEY is required for real-model canaries." >&2
+            exit 1
+          fi
+
+      - name: Run Prompt Workbench Codex canary
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          RUN_REAL_MODEL_CANARIES: "1"
+        run: LOG_DIR="$RUNNER_TEMP/prompt-workbench-canary-logs" bash scripts/prompt-workbench-pilotty-e2e.sh
+
+      - name: Upload canary logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: prompt-workbench-canary-logs
+          path: ${{ runner.temp }}/prompt-workbench-canary-logs/
+          if-no-files-found: ignore
+
+      - name: Generated artifact guard
+        run: bash scripts/check-generated-artifacts.sh

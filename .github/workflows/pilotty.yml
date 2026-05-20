@@ -1,0 +1,44 @@
+name: optional pilotty smoke
+
+on:
+  workflow_dispatch:
+
+jobs:
+  pilotty:
+    name: Deterministic Pilotty smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Expose local Pi binary
+        run: |
+          echo "$PWD/node_modules/.bin" >> "$GITHUB_PATH"
+          test -x "$PWD/node_modules/.bin/pi"
+
+      - name: Check Pilotty availability
+        run: command -v pilotty
+
+      - name: Run deterministic dummy-model Pilotty smoke
+        run: LOG_DIR="$RUNNER_TEMP/dummy-model-pilotty-logs" bash scripts/dummy-model-pilotty-smoke.sh
+
+      - name: Upload Pilotty logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pilotty-logs
+          path: ${{ runner.temp }}/dummy-model-pilotty-logs/
+          if-no-files-found: ignore
+
+      - name: Generated artifact guard
+        run: bash scripts/check-generated-artifacts.sh
