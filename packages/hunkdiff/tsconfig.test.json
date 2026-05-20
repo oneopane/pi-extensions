@@ -6,5 +6,5 @@
     "strictNullChecks": false,
     "types": ["node"]
   },
-  "include": ["pi-extension/**/*.ts", "test/**/*.ts", "../../test/**/*.d.ts", "../../test/pi-isolation.ts", "../../test/pi-sdk-session.ts"]
+  "include": ["pi-extension/**/*.ts", "test/**/*.ts", "../../test/**/*.d.ts", "../../test/dummy-pi.ts", "../../test/pi-isolation.ts", "../../test/pi-jsonl.ts", "../../test/pi-rpc-process.ts", "../../test/pi-sdk-session.ts"]
 }
