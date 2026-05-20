@@ -32,7 +32,7 @@ export async function createDummySdkSession(options: DummySdkSessionOptions): Pr
   const resourceLoader = new DefaultResourceLoader({
     cwd: options.cwd,
     agentDir: environment.root,
-    additionalExtensionPaths: [resolve(options.cwd, "../../packages/dummy-model/index.ts"), ...(options.extensionPaths ?? []).map(path => resolve(options.cwd, path))],
+    additionalExtensionPaths: [resolve(options.cwd, "../dummy-model/index.ts"), ...(options.extensionPaths ?? []).map(path => resolve(options.cwd, path))],
   });
   await resourceLoader.reload();
 

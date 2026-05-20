@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "rules": [
+    {
+      "id": "call-hunk-session-list",
+      "when": { "callIndex": 0, "lastUserIncludes": "list hunk sessions" },
+      "respond": [
+        { "toolCall": { "id": "call-hunk-session-list", "name": "hunk_session_list", "arguments": {} } }
+      ]
+    },
+    {
+      "id": "after-hunk-session-list",
+      "when": { "callIndex": 1, "lastToolResult": { "toolName": "hunk_session_list", "textIncludes": "No active Hunk sessions." } },
+      "respond": [
+        { "thinking": "Observed the deterministic Hunk session list result." },
+        { "text": "Hunk session list completed deterministically." }
+      ],
+      "stopReason": "stop"
+    }
+  ]
+}
