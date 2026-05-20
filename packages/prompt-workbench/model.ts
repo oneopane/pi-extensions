@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 import { validatePromptArtifactDraft } from "@oneopane/shared/prompt";
+import { extractAssistantText, getForcedToolChoiceForPiModel, resolveStructuredOutput, type StructuredOutputCaptureMethod, type StructuredOutputDiagnostic, type StructuredOutputMetadata } from "@oneopane/shared/structured-output";
 import { createWorkbenchGenerationManifest, type WorkbenchGenerationManifestInput } from "./manifest";
 import { WORKBENCH_COMPILER_SYSTEM_PROMPT } from "./system-prompt";
 import type { CompletionDebug, GenerationResult, ImproveOutputDiagnostic, StructuredImproveOutput } from "./types";
@@ -18,6 +19,7 @@ type PiAiModule = { stream: (...args: any[]) => any };
 let piAiModulePromise: Promise<PiAiModule> | undefined;
 
 export const PROMPT_WORKBENCH_OUTPUT_TOOL_NAME = "prompt_workbench_output";
+export const REQUIRE_FORCED_TOOL_CHOICE = true;
 
 export const PROMPT_WORKBENCH_OUTPUT_TOOL = {
   name: PROMPT_WORKBENCH_OUTPUT_TOOL_NAME,
@@ -81,13 +83,7 @@ async function importPiAi(): Promise<PiAiModule> {
 }
 
 function assistantTextContent(msg: any): string {
-  const content = msg?.content;
-  if (!Array.isArray(content)) return "";
-  return content
-    .filter((part: any) => part?.type === "text" && typeof part.text === "string")
-    .map((part: any) => part.text)
-    .join("\n")
-    .trim();
+  return extractAssistantText(msg);
 }
 
 function extractTextFromAssistantMessage(msg: any): { text: string; debug: CompletionDebug } {
@@ -118,6 +114,20 @@ function artifactDiagnosticToImprove(diagnostic: { severity: string; code: strin
   };
 }
 
+function structuredDiagnosticToImprove(diagnostic: StructuredOutputDiagnostic): ImproveOutputDiagnostic {
+  const code = diagnostic.code === "missing-required-tool-call"
+    ? "missing-structured-tool-call"
+    : diagnostic.code === "duplicate-tool-call"
+      ? "duplicate-structured-tool-call"
+      : diagnostic.code;
+  return {
+    severity: diagnostic.severity === "warning" || diagnostic.severity === "info" ? "warning" : "error",
+    code,
+    message: diagnostic.message,
+    ...(diagnostic.path ? { path: diagnostic.path } : {}),
+  };
+}
+
 function readStructuredString(
   args: Record<string, unknown>,
   keys: string[],
@@ -142,45 +152,19 @@ function readStructuredString(
   return trimmed || undefined;
 }
 
-function promptWorkbenchToolCallsFromMessage(msg: unknown): any[] | undefined {
-  const content = (msg as { content?: unknown })?.content;
-  if (!Array.isArray(content)) return undefined;
-  return content.filter((part: any) => part?.type === "toolCall" && part.name === PROMPT_WORKBENCH_OUTPUT_TOOL_NAME);
-}
-
 function promptWorkbenchStructuredDraftFromMessage(msg: unknown): string | undefined {
-  const toolCalls = promptWorkbenchToolCallsFromMessage(msg);
-  const selected = toolCalls?.[toolCalls.length - 1] as { arguments?: unknown } | undefined;
-  const args = selected?.arguments;
-  if (!args || typeof args !== "object" || Array.isArray(args)) return undefined;
-  const record = args as Record<string, unknown>;
-  const value = record.improvedPrompt ?? record.improved_prompt;
-  return typeof value === "string" ? value : undefined;
+  const structured = extractPromptWorkbenchStructuredOutput(msg);
+  return structured.output?.improvedPrompt;
 }
 
-export function extractPromptWorkbenchStructuredOutput(msg: unknown): { output?: StructuredImproveOutput; diagnostics: ImproveOutputDiagnostic[] } {
+type StructuredExtractionResult = { output?: StructuredImproveOutput; diagnostics: ImproveOutputDiagnostic[]; metadata?: StructuredOutputMetadata; captureMethod?: StructuredOutputCaptureMethod; warnings?: string[] };
+
+function validatePromptWorkbenchOutput(value: unknown) {
   const diagnostics: ImproveOutputDiagnostic[] = [];
-  const toolCalls = promptWorkbenchToolCallsFromMessage(msg);
-  if (!toolCalls) {
-    diagnostics.push(diagnostic("warning", "missing-structured-tool-call", "Assistant message content was not an array"));
-    return { diagnostics };
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return { ok: false as const, diagnostics: [diagnostic("error", "invalid-structured-arguments", `Arguments for ${PROMPT_WORKBENCH_OUTPUT_TOOL_NAME} must be an object`, { path: "$" })] };
   }
-  if (toolCalls.length === 0) {
-    diagnostics.push(diagnostic("warning", "missing-structured-tool-call", `Assistant did not call ${PROMPT_WORKBENCH_OUTPUT_TOOL_NAME}`));
-    return { diagnostics };
-  }
-  if (toolCalls.length > 1) {
-    diagnostics.push(diagnostic("warning", "duplicate-structured-tool-call", `Assistant called ${PROMPT_WORKBENCH_OUTPUT_TOOL_NAME} ${toolCalls.length} times; using the last call`));
-  }
-
-  const selected = toolCalls[toolCalls.length - 1]! as { arguments?: unknown };
-  const args = selected.arguments;
-  if (!args || typeof args !== "object" || Array.isArray(args)) {
-    diagnostics.push(diagnostic("error", "invalid-structured-arguments", `Arguments for ${PROMPT_WORKBENCH_OUTPUT_TOOL_NAME} must be an object`, { path: "$" }));
-    return { diagnostics };
-  }
-
-  const record = args as Record<string, unknown>;
+  const record = value as Record<string, unknown>;
   const improvedPrompt = readStructuredString(record, ["improvedPrompt", "improved_prompt"], diagnostics, true);
   let artifactDraft: StructuredImproveOutput["artifactDraft"] | undefined;
   const artifactDraftValue = record.artifactDraft ?? record.artifact_draft;
@@ -188,24 +172,48 @@ export function extractPromptWorkbenchStructuredOutput(msg: unknown): { output?:
     const validation = validatePromptArtifactDraft(artifactDraftValue);
     diagnostics.push(...validation.diagnostics.map(artifactDiagnosticToImprove));
     if (validation.ok) artifactDraft = validation.sanitizedDraft;
+  } else {
+    diagnostics.push(diagnostic("warning", "artifact-draft-missing", "Structured output is missing artifactDraft", { path: "$.artifactDraft" }));
   }
   const workbenchNotes = readStructuredString(record, ["workbenchNotes", "workbench_notes"], diagnostics, false);
   const assumptions = readStructuredString(record, ["assumptions"], diagnostics, false);
   const questions = readStructuredString(record, ["questions"], diagnostics, false);
   const changeLog = readStructuredString(record, ["changeLog", "change_log"], diagnostics, false);
+  if (!improvedPrompt || !artifactDraft || diagnostics.some(item => item.severity === "error")) return { ok: false as const, diagnostics };
+  return { ok: true as const, value: { improvedPrompt, ...(artifactDraft ? { artifactDraft } : {}), ...(workbenchNotes ? { workbenchNotes } : {}), ...(assumptions ? { assumptions } : {}), ...(questions ? { questions } : {}), ...(changeLog ? { changeLog } : {}) }, diagnostics };
+}
 
-  if (!improvedPrompt || diagnostics.some(item => item.severity === "error")) return { diagnostics };
-  return {
-    output: {
-      improvedPrompt,
-      ...(artifactDraft ? { artifactDraft } : {}),
-      ...(workbenchNotes ? { workbenchNotes } : {}),
-      ...(assumptions ? { assumptions } : {}),
-      ...(questions ? { questions } : {}),
-      ...(changeLog ? { changeLog } : {}),
-    },
-    diagnostics,
+function synthesizePromptWorkbenchOutput(value: unknown, _diagnostics: StructuredOutputDiagnostic[]) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const record = value as Record<string, unknown>;
+  if (record.artifactDraft !== undefined || record.artifact_draft !== undefined) return undefined;
+  const improvedPrompt = typeof (record.improvedPrompt ?? record.improved_prompt) === "string" ? String(record.improvedPrompt ?? record.improved_prompt).trim() : "";
+  if (!improvedPrompt) return undefined;
+  const synthesized = {
+    ...record,
+    improvedPrompt,
+    artifactDraft: { schemaVersion: "prompt.artifactDraft.v1", improvedPrompt, finalPromptCandidate: improvedPrompt },
   };
+  const validation = validatePromptWorkbenchOutput(synthesized);
+  if (!validation.ok) return { ok: false as const, diagnostics: validation.diagnostics.map(diagnostic => ({ ...diagnostic, severity: diagnostic.severity })) as StructuredOutputDiagnostic[] };
+  return { ok: true as const, value: validation.value, diagnostics: [{ severity: "warning" as const, code: "artifact-draft-synthesized", message: "Structured output omitted artifactDraft; synthesized a minimal draft from improvedPrompt." }] };
+}
+
+export function extractPromptWorkbenchStructuredOutput(msg: unknown): StructuredExtractionResult {
+  const result = resolveStructuredOutput<StructuredImproveOutput>({
+    assistantMessage: msg,
+    toolName: PROMPT_WORKBENCH_OUTPUT_TOOL_NAME,
+    validate: value => {
+      const validation = validatePromptWorkbenchOutput(value);
+      return validation.ok ? { ok: true, value: validation.value, diagnostics: validation.diagnostics.map(item => ({ ...item, severity: item.severity })) } : { ok: false, diagnostics: validation.diagnostics.map(item => ({ ...item, severity: item.severity })) };
+    },
+    synthesize: synthesizePromptWorkbenchOutput,
+    duplicateToolCallPolicy: "last",
+    allowAssistantTextFallback: false,
+  });
+  return result.ok
+    ? { output: result.value, diagnostics: result.diagnostics.map(structuredDiagnosticToImprove), metadata: result.metadata, captureMethod: result.captureMethod, warnings: result.warnings }
+    : { diagnostics: result.diagnostics.map(structuredDiagnosticToImprove), metadata: result.metadata };
 }
 
 export async function resolveModelAuth(ctx: ExtensionCommandContext, model: any): Promise<{ ok: true; auth: RequestAuth } | { ok: false; error: string }> {
@@ -220,39 +228,6 @@ export async function resolveModelAuth(ctx: ExtensionCommandContext, model: any)
   return { ok: false, error: "This Pi version does not expose a compatible model auth helper." };
 }
 
-function forcedToolChoiceForModel(model: any): Record<string, unknown> {
-  switch (model?.api) {
-    case "anthropic-messages":
-    case "bedrock-converse-stream":
-      return { toolChoice: { type: "tool", name: PROMPT_WORKBENCH_OUTPUT_TOOL_NAME } };
-    case "openai-completions":
-    case "mistral-conversations":
-      return { toolChoice: { type: "function", function: { name: PROMPT_WORKBENCH_OUTPUT_TOOL_NAME } } };
-    case "google-generative-ai":
-    case "google-vertex":
-      return { toolChoice: "any" };
-    default:
-      // OpenAI Responses APIs currently expose tools through context, but the pi-ai wrapper
-      // does not document a provider-agnostic forced tool_choice option for them.
-      return {};
-  }
-}
-
-function providerToolChoiceMode(model: any): string | undefined {
-  switch (model?.api) {
-    case "anthropic-messages":
-    case "bedrock-converse-stream":
-      return "tool";
-    case "openai-completions":
-    case "mistral-conversations":
-      return "function";
-    case "google-generative-ai":
-    case "google-vertex":
-      return "any";
-    default:
-      return undefined;
-  }
-}
 
 function isLikelyStructuredToolFailure(message: string | undefined): boolean {
   return Boolean(message && /tool|function|schema|parameters|tool_choice|tools/i.test(message));
@@ -276,6 +251,7 @@ async function runPromptGenerationStream(params: {
   params.signal?.addEventListener("abort", abortFromParent, { once: true });
   const systemPrompt = WORKBENCH_COMPILER_SYSTEM_PROMPT;
   const { stream } = params.piAiModule ?? await importPiAi();
+  const forcedToolChoice = useStructuredOutputTool ? getForcedToolChoiceForPiModel(model, PROMPT_WORKBENCH_OUTPUT_TOOL_NAME) : undefined;
   const s = stream(
     model,
     {
@@ -294,7 +270,7 @@ async function runPromptGenerationStream(params: {
       headers: auth.headers,
       signal: controller.signal,
       reasoningEffort: "low",
-      ...(useStructuredOutputTool ? forcedToolChoiceForModel(model) : {}),
+      ...(useStructuredOutputTool ? forcedToolChoice?.providerOptions ?? {} : {}),
     } as any,
   );
 
@@ -349,7 +325,12 @@ async function runPromptGenerationStream(params: {
     stopReason: debug.stopReason,
     outputChannelAttempted: useStructuredOutputTool,
     outputChannelUsed: Boolean(structured.output),
-    providerToolChoiceMode: providerToolChoiceMode(model),
+    providerToolChoiceMode: forcedToolChoice?.mode,
+    captureMethod: structured.captureMethod,
+    forcedToolChoiceMode: forcedToolChoice?.mode,
+    assistantTextFallbackAttempted: structured.metadata?.assistantTextFallbackAttempted,
+    synthesized: structured.metadata?.synthesized,
+    structuredOutputWarnings: structured.warnings,
     fallbackReason: params.fallbackReason,
     parserMode: outputMode,
     diagnostics: structured.diagnostics,
@@ -387,6 +368,10 @@ export async function generateImprovedPrompt(params: {
   if (!auth.apiKey && !auth.headers) throw new Error(`No request auth available for ${model.provider}/${model.id}`);
 
   const useStructuredOutputTool = params.useStructuredOutputTool ?? true;
+  if (useStructuredOutputTool && REQUIRE_FORCED_TOOL_CHOICE) {
+    const forcedToolChoice = getForcedToolChoiceForPiModel(model, PROMPT_WORKBENCH_OUTPUT_TOOL_NAME);
+    if (!forcedToolChoice.supported) throw new Error(`${forcedToolChoice.reason}; Prompt Workbench structured output requires a model/API with forced tool choice support (api: ${model?.api ?? "unknown"}).`);
+  }
   if (!useStructuredOutputTool) {
     return runPromptGenerationStream({ ctx, prompt, auth, useStructuredOutputTool: false, onUpdate, signal: params.signal, manifestInputs: params.manifestInputs, piAiModule: params.piAiModule });
   }

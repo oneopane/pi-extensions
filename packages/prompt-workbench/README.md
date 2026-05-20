@@ -23,6 +23,12 @@ Prompt Workbench prepares prompts and artifacts only. It may render, preview, co
 
 Session persistence uses Pi `custom` entries for compact artifact manifests. Pi's session format treats `custom` entries as extension state that does not participate in LLM context; `custom_message` is the context-including mechanism and Prompt Workbench avoids it for artifact persistence.
 
+## Structured output policy
+
+Prompt Workbench prefers the provider-level `prompt_workbench_output` structured output channel. The channel is side-effect-free and is used only to capture the final prepared prompt/artifact; fallback-parsed text is never executed as a tool.
+
+Structured generation currently requires model APIs with forced tool-choice support. Unsupported APIs fail early with a clear model/API error instead of silently falling back. If the model returns `improvedPrompt` without `artifactDraft`, Workbench synthesizes a minimal draft from that prompt and records an `artifact-draft-synthesized` diagnostic/manifest flag. Assistant-text JSON fallback remains disabled on the strict structured path; legacy XML/text fallback is retained only for compatibility when structured output is not used or a text fallback is explicitly selected after tool setup failure.
+
 ## Artifact, target profiles, and export semantics
 
 Each successful generation normalizes a `PromptArtifact`, runs lint and target compatibility checks, then deterministically renders the final prompt text from the artifact. Target profiles such as `generic.prompt.v1`, `pi.prompt.v1`, `coding-agent.generic.v1`, `chatgpt.prompt.v1`, and `pam.placeholder.v1` are inert render/compatibility metadata. Profile IDs are shown in preview and export; profiles may include render hints but no commands, tools, adapters, or automatic handoff behavior.

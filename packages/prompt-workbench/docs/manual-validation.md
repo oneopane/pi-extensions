@@ -33,6 +33,15 @@ Then type `/prompt:` and confirm these recipe-generated commands are available:
 - `/prompt:design`
 - `/prompt:investigate`
 
+## Structured-output checks
+
+1. Use a supported structured-output model API such as `anthropic-messages` or `openai-completions`.
+2. Run `/prompt:improve make this a read-only investigation prompt`.
+3. Confirm generation succeeds through the structured output channel and the manifest/diagnostics, when visible, show forced tool choice and no assistant-text fallback.
+4. With a controlled/mock output that calls `prompt_workbench_output` with only `improvedPrompt`, confirm generation succeeds and records `artifact-draft-synthesized`.
+5. Switch to an unsupported structured-output API such as `openai-responses` and confirm Prompt Workbench fails before the model call with a forced tool-choice support error.
+6. Confirm the prepared prompt is shown for preview/export only and is not submitted or executed.
+
 ## Quick prompt improvement
 
 1. Run `/prompt:improve make a script for this actually only investigate no edits`.

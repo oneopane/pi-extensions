@@ -62,4 +62,15 @@ describe("prompt workbench structured-output tool extraction", () => {
     expect(result.output?.improvedPrompt).toBe("second");
     expect(result.diagnostics.some(diagnostic => diagnostic.code === "duplicate-structured-tool-call")).toBe(true);
   });
+
+  test("synthesizes a minimal artifact draft when structured output only includes improvedPrompt", () => {
+    const result = extractPromptWorkbenchStructuredOutput({
+      content: [{ type: "toolCall", name: PROMPT_WORKBENCH_OUTPUT_TOOL_NAME, arguments: { improvedPrompt: "# Prompt\nDo it." } }],
+    });
+
+    expect(result.output?.improvedPrompt).toBe("# Prompt\nDo it.");
+    expect(result.output?.artifactDraft?.schemaVersion).toBe("prompt.artifactDraft.v1");
+    expect(result.output?.artifactDraft?.finalPromptCandidate).toBe("# Prompt\nDo it.");
+    expect(result.diagnostics.some(diagnostic => diagnostic.code === "artifact-draft-synthesized")).toBe(true);
+  });
 });

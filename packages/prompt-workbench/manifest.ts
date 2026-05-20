@@ -18,6 +18,11 @@ export type WorkbenchGenerationManifestInput = {
   outputChannelUsed?: boolean;
   outputChannelUsedName?: WorkbenchGenerationManifest["outputChannel"]["outputChannelUsed"];
   providerToolChoiceMode?: string;
+  captureMethod?: string;
+  forcedToolChoiceMode?: string;
+  assistantTextFallbackAttempted?: boolean;
+  synthesized?: boolean;
+  structuredOutputWarnings?: string[];
   fallbackReason?: string;
   parserMode?: string;
   diagnostics?: ImproveOutputDiagnostic[];
@@ -50,6 +55,11 @@ export function createWorkbenchGenerationManifest(input: WorkbenchGenerationMani
       used: Boolean(input.outputChannelUsed),
       ...(input.outputChannelUsedName ? { outputChannelUsed: input.outputChannelUsedName } : {}),
       ...(input.providerToolChoiceMode ? { providerToolChoiceMode: input.providerToolChoiceMode } : {}),
+      ...(input.captureMethod ? { captureMethod: input.captureMethod } : {}),
+      ...(input.forcedToolChoiceMode ? { forcedToolChoiceMode: input.forcedToolChoiceMode } : {}),
+      ...(input.assistantTextFallbackAttempted !== undefined ? { assistantTextFallbackAttempted: input.assistantTextFallbackAttempted } : {}),
+      ...(input.synthesized !== undefined ? { synthesized: input.synthesized } : {}),
+      ...(input.structuredOutputWarnings ? { structuredOutputWarnings: input.structuredOutputWarnings } : {}),
     },
     ...(input.fallbackReason ? { fallbackReason: input.fallbackReason } : {}),
     ...(input.parserMode ? { parserMode: input.parserMode } : {}),

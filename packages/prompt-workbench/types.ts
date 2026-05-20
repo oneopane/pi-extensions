@@ -205,6 +205,11 @@ export type WorkbenchGenerationManifest = {
     used: boolean;
     outputChannelUsed?: "structuredOutputChannel" | "artifactJsonText" | "xmlImprovedPrompt" | "legacyRawManual";
     providerToolChoiceMode?: string;
+    captureMethod?: string;
+    forcedToolChoiceMode?: string;
+    assistantTextFallbackAttempted?: boolean;
+    synthesized?: boolean;
+    structuredOutputWarnings?: string[];
   };
   fallbackReason?: string;
   parserMode?: string;

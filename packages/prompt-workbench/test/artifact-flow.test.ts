@@ -52,6 +52,14 @@ describe("prompt workbench artifact flow", () => {
     expect(extraction.draft?.finalPromptCandidate).toBe("# Prompt\nDo it.");
   });
 
+  test("synthesizes structured artifact drafts defensively from structured improvedPrompt", () => {
+    const extraction = extractPromptArtifactDraft({ structuredOutput: { improvedPrompt: "# Prompt\nDo it." }, rawText: "" });
+
+    expect(extraction.outputChannel).toBe("structuredOutputChannel");
+    expect(extraction.draft?.finalPromptCandidate).toBe("# Prompt\nDo it.");
+    expect(extraction.diagnostics.some(diagnostic => diagnostic.code === "artifact-draft-synthesized")).toBe(true);
+  });
+
   test("blocks raw fallback in normal generation", () => {
     const extraction = extractPromptArtifactDraft({ rawText: "raw answer only" });
 

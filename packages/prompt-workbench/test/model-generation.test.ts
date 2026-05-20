@@ -42,5 +42,18 @@ describe("Prompt Workbench direct model generation", () => {
     expect(result.manifest?.hashes.compilerSystemPromptSha256).toBeString();
     expect(result.manifest?.outputChannel.attempted).toBe(true);
     expect(result.manifest?.outputChannel.used).toBe(true);
+    expect(result.manifest?.outputChannel.forcedToolChoiceMode).toBe("named_tool");
+    expect(result.manifest?.outputChannel.assistantTextFallbackAttempted).toBe(false);
+    expect(result.manifest?.outputChannel.synthesized).toBe(true);
+  });
+
+  test("fails early for unsupported structured-output model APIs", async () => {
+    const { generateImprovedPrompt } = await import("../model");
+    const ctx = {
+      model: { provider: "mock-provider", id: "mock-model", api: "openai-responses" },
+      modelRegistry: { getApiKeyAndHeaders: async () => ({ ok: true, apiKey: "test-key" }) },
+    } as any;
+
+    await expect(generateImprovedPrompt({ ctx, prompt: "rough", piAiModule })).rejects.toThrow(/requires a model\/API with forced tool choice support/);
   });
 });

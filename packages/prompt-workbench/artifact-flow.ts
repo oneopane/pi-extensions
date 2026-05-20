@@ -138,8 +138,9 @@ function synthesizeObjective(draft: PromptArtifactDraft, rawCapture: string, fin
 
 export function extractPromptArtifactDraft(params: { structuredOutput?: StructuredImproveOutput; rawText: string }): PromptArtifactExtractionResult {
   const diagnostics: ImproveOutputDiagnostic[] = [];
-  const structuredDraft = params.structuredOutput?.artifactDraft;
+  const structuredDraft = params.structuredOutput?.artifactDraft ?? (params.structuredOutput?.improvedPrompt ? { schemaVersion: "prompt.artifactDraft.v1", finalPromptCandidate: params.structuredOutput.improvedPrompt, improvedPrompt: params.structuredOutput.improvedPrompt } : undefined);
   if (structuredDraft !== undefined) {
+    if (!params.structuredOutput?.artifactDraft && params.structuredOutput?.improvedPrompt) diagnostics.push({ severity: "warning", code: "artifact-draft-synthesized", message: "Structured output omitted artifactDraft; synthesized a minimal draft from improvedPrompt." });
     const validation = validatePromptArtifactDraft(structuredDraft);
     diagnostics.push(...validation.diagnostics.map(toImproveDiagnostic));
     if (validation.ok && validation.sanitizedDraft) {
