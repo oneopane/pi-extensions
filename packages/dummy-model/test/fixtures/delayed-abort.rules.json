@@ -1,0 +1,14 @@
+{
+  "version": 1,
+  "rules": [
+    {
+      "id": "delayed-abort",
+      "when": { "lastUserIncludes": "wait before abort" },
+      "respond": [
+        { "delayMs": 5000 },
+        { "text": "This text should not be emitted after abort." }
+      ],
+      "stopReason": "stop"
+    }
+  ]
+}

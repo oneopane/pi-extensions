@@ -54,4 +54,24 @@ describe("dummy model CLI smoke", () => {
 			rpc.close();
 		}
 	});
+
+	cliSmokeTest("aborts delayed deterministic responses in RPC mode", async () => {
+		const rpc = startPiRpc(["--no-session", "--no-extensions", "-e", "./index.ts", "--provider", "dummy", "--model", "rulebot"], {
+			cwd: packageDir,
+			env: dummyModelEnv({ rulesPath: "test/fixtures/delayed-abort.rules.json" }),
+		});
+
+		try {
+			const started = rpc.waitForEvent(event => event.type === "message_start", "message_start");
+			rpc.send({ id: "prompt-abort", type: "prompt", message: "wait before abort" });
+			await started;
+			const eventsPromise = rpc.waitForEvent(event => event.type === "agent_end", "agent_end");
+			rpc.send({ type: "abort" });
+			const events = await eventsPromise;
+			expect(events.some(event => event.type === "turn_end" && event.message?.stopReason === "aborted")).toBe(true);
+			expect(events.some(event => event.type === "message_update" && event.assistantMessageEvent?.delta?.includes("This text should not be emitted"))).toBe(false);
+		} finally {
+			rpc.close();
+		}
+	});
 });
