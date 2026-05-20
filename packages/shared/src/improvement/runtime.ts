@@ -11,6 +11,7 @@ import { getImprovementKitStore, type ImprovementKitStore } from "../storage/sto
 
 export interface RuntimeOptions {
   storeDir?: string;
+  sessionAllowedRoots?: string[];
 }
 
 export interface ImprovementKitRuntime {
@@ -26,6 +27,8 @@ export function createImprovementKitRuntime(_pi: ExtensionAPI, options: RuntimeO
   domains.ensureGeneralDomain();
   const improvements = new ImprovementsService(store);
   const feedback = new FeedbackService(store, domains, { upsertCandidate: input => improvements.upsertCandidate(input) });
+
+  const withSessionAllowedRoots = <T extends { allowedRoots?: string[] }>(params: T): T => ({ ...params, allowedRoots: [...(options.sessionAllowedRoots ?? []), ...(params.allowedRoots ?? [])] });
 
   const api: ImprovementKitApi = {
     domains: {
@@ -44,8 +47,8 @@ export function createImprovementKitRuntime(_pi: ExtensionAPI, options: RuntimeO
       resolve: (id, options) => feedback.resolve(id, options)
     },
     evidence: {
-      searchSessions: params => searchSessionsWithStore(store, params as any),
-      excerptSession: params => sessionExcerpt(params as any),
+      searchSessions: params => searchSessionsWithStore(store, withSessionAllowedRoots(params as any)),
+      excerptSession: params => sessionExcerpt(withSessionAllowedRoots(params as any)),
       linkEvidence: input => linkEvidence(store, input as any)
     },
     improvements: {

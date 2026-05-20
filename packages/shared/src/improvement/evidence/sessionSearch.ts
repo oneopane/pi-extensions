@@ -9,8 +9,8 @@ import { linkEvidence } from "./evidenceRefs";
 
 export type JsonObject = Record<string, unknown>;
 export type SessionCoverage = "complete" | "partial";
-export interface SessionSearchParams { query: string; root?: string; since?: string; until?: string; limit?: number; maxFiles?: number; maxBytesPerFile?: number; eventTypes?: string[]; roles?: string[]; toolNames?: string[]; cwdHint?: string; record?: boolean; domain?: string; feedbackId?: string; }
-export interface SessionExcerptParams { path?: string; sessionPath?: string; aroundLine?: number; line?: number; contextLines?: number; maxBytes?: number; }
+export interface SessionSearchParams { query: string; root?: string; allowedRoots?: string[]; since?: string; until?: string; limit?: number; maxFiles?: number; maxBytesPerFile?: number; eventTypes?: string[]; roles?: string[]; toolNames?: string[]; cwdHint?: string; record?: boolean; domain?: string; feedbackId?: string; }
+export interface SessionExcerptParams { path?: string; sessionPath?: string; allowedRoots?: string[]; aroundLine?: number; line?: number; contextLines?: number; maxBytes?: number; }
 export interface SessionSnippet { line: number; timestamp?: string; eventType?: string; role?: string; toolName?: string; customType?: string; id?: string; parentId?: string; matchedTerms?: string[]; snippet: string; warnings?: string[]; }
 export interface SessionSearchResult { path: string; line: number; score: number; timestamp?: string; eventType?: string; role?: string; toolName?: string; customType?: string; id?: string; parentId?: string; matchedTerms: string[]; snippet: string; modifiedAt: string; sizeBytes: number; coverage: SessionCoverage; warnings: string[]; }
 export interface SessionSearchResponse { query: string; root: string; results: SessionSearchResult[]; scanned: { files: number; maxFiles: number; maxBytesPerFile: number }; warnings: string[]; }
@@ -22,10 +22,10 @@ export function sessionSearchTerms(query: string): string[] { return [...new Set
 export function clampInt(raw: unknown, fallback: number, min: number, max: number): number { const n = Number(raw); return Number.isFinite(n) ? Math.max(min, Math.min(max, Math.floor(n))) : fallback; }
 export function redactSessionSnippet(text: string, maxLength = 360): string { return text.replace(/sk-[A-Za-z0-9_-]+/g, "[REDACTED-KEY]").replace(/(api[-_ ]?key|token|password|secret|private[_-]?key)([\"':= ]+)([^\s\"',}]+)/gi, "$1$2[REDACTED]").slice(0, maxLength); }
 
-export async function allowedSessionRoot(root?: string): Promise<string> {
+export async function allowedSessionRoot(root?: string, allowedRoots: string[] = []): Promise<string> {
   const cleaned = String(root ?? join(homedir(), ".pi/agent/sessions")).replace(/^@/, "");
-  const extraRoots = [process.env.IMPROVEMENT_KIT_SESSION_ROOTS, process.env.PAM_SESSION_ROOTS].flatMap(value => value?.split(":").filter(Boolean) ?? []);
-  const baseRoots = [join(homedir(), ".pi/agent/sessions"), ...extraRoots];
+  const extraRoots = [process.env.IMPROVEMENT_KIT_SESSION_ROOTS].flatMap(value => value?.split(":").filter(Boolean) ?? []);
+  const baseRoots = [join(homedir(), ".pi/agent/sessions"), ...extraRoots, ...allowedRoots];
   const targetStat = await lstat(resolve(cleaned));
   if (targetStat.isSymbolicLink()) throw new Error(`Refusing symlink session root: ${cleaned}`);
   const realTarget = await realpath(resolve(cleaned));
@@ -99,7 +99,7 @@ async function scoreSession(path: string, queryTerms: string[], params: SessionS
 
 export async function searchSessions(params: SessionSearchParams): Promise<SessionSearchResponse> {
   const queryTerms = sessionSearchTerms(String(params.query ?? "")); if (!queryTerms.length) throw new Error("Please provide more specific search terms.");
-  const root = await allowedSessionRoot(params.root); const limit = clampInt(params.limit, 10, 1, 50); const maxFiles = clampInt(params.maxFiles, 300, 1, 1000); const maxBytesPerFile = clampInt(params.maxBytesPerFile, 256 * 1024, 16 * 1024, 1024 * 1024);
+  const root = await allowedSessionRoot(params.root, params.allowedRoots); const limit = clampInt(params.limit, 10, 1, 50); const maxFiles = clampInt(params.maxFiles, 300, 1, 1000); const maxBytesPerFile = clampInt(params.maxBytesPerFile, 256 * 1024, 16 * 1024, 1024 * 1024);
   const results: SessionSearchResult[] = []; let files = 0; const warnings: string[] = [];
   for await (const path of walkJsonl(root, { maxFiles, maxDirs: 1000, maxDepth: 8, since: params.since ? new Date(params.since) : undefined, until: params.until ? new Date(params.until) : undefined })) { files += 1; const scored = await scoreSession(path, queryTerms, params, maxBytesPerFile); results.push(...scored.results); warnings.push(...scored.warnings); }
   results.sort((a, b) => b.score - a.score || String(b.timestamp ?? b.modifiedAt).localeCompare(String(a.timestamp ?? a.modifiedAt)));
@@ -108,7 +108,7 @@ export async function searchSessions(params: SessionSearchParams): Promise<Sessi
 }
 
 export async function sessionExcerpt(params: SessionExcerptParams): Promise<SessionExcerptResponse> {
-  const path = await allowedSessionRoot(params.path ?? params.sessionPath); const aroundLine = clampInt(params.aroundLine ?? params.line, 1, 1, Number.MAX_SAFE_INTEGER); const contextLines = clampInt(params.contextLines, 3, 0, 20); const from = Math.max(1, aroundLine - contextLines); const to = aroundLine + contextLines; const maxBytes = clampInt(params.maxBytes, 128 * 1024, 4 * 1024, 512 * 1024);
+  const path = await allowedSessionRoot(params.path ?? params.sessionPath, params.allowedRoots); const aroundLine = clampInt(params.aroundLine ?? params.line, 1, 1, Number.MAX_SAFE_INTEGER); const contextLines = clampInt(params.contextLines, 3, 0, 20); const from = Math.max(1, aroundLine - contextLines); const to = aroundLine + contextLines; const maxBytes = clampInt(params.maxBytes, 128 * 1024, 4 * 1024, 512 * 1024);
   const snippets: SessionSnippet[] = []; const warnings: string[] = []; let bytes = 0; let lineNo = 0;
   const stream = createReadStream(path, { encoding: "utf8", highWaterMark: 64 * 1024 }); const rl = createInterface({ input: stream, crlfDelay: Infinity });
   try { for await (const line of rl) { lineNo += 1; bytes += Buffer.byteLength(line, "utf8") + 1; if (lineNo >= from && lineNo <= to) { const p = projectSessionEvent(line); snippets.push({ line: lineNo, timestamp: p.timestamp, eventType: p.eventType, role: p.role, toolName: p.toolName, customType: p.customType, id: p.id, parentId: p.parentId, snippet: p.snippet, warnings: p.warnings }); if (p.warnings?.length) warnings.push(...p.warnings.map(w => `L${lineNo}: ${w}`)); } if (lineNo >= to || bytes >= maxBytes) break; } } finally { rl.close(); stream.destroy(); }
