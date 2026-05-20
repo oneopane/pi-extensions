@@ -1,0 +1,10 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "strict": false,
+    "noImplicitAny": false,
+    "strictNullChecks": false,
+    "types": ["node"]
+  },
+  "include": ["index.ts", "src/**/*.ts", "test/**/*.ts", "../../test/**/*.d.ts", "../../test/dummy-pi.ts", "../../test/pi-isolation.ts", "../../test/pi-jsonl.ts", "../../test/pi-rpc-process.ts", "../../test/pi-sdk-session.ts"]
+}

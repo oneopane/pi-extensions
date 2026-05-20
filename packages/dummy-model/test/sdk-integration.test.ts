@@ -1,67 +1,13 @@
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { describe, expect, test } from "bun:test";
+import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import {
-	AuthStorage,
-	createAgentSession,
-	DefaultResourceLoader,
-	ModelRegistry,
-	SessionManager,
-	SettingsManager,
-} from "@earendil-works/pi-coding-agent";
+import { createDummySdkSession } from "../../../test/pi-sdk-session";
 
 const packageDir = dirname(dirname(fileURLToPath(import.meta.url)));
-const extensionPath = join(packageDir, "index.ts");
-const previousRules = process.env.PI_DUMMY_RULES;
-let tempDir: string | undefined;
-
-beforeEach(() => {
-	tempDir = mkdtempSync(join(tmpdir(), "pi-dummy-model-sdk-"));
-});
-
-afterEach(() => {
-	if (previousRules === undefined) delete process.env.PI_DUMMY_RULES;
-	else process.env.PI_DUMMY_RULES = previousRules;
-	if (tempDir) rmSync(tempDir, { recursive: true, force: true });
-	tempDir = undefined;
-});
-
-async function createDummySession(options: { fixture: string; tools?: string[] }) {
-	if (!tempDir) throw new Error("missing temp dir");
-	process.env.PI_DUMMY_RULES = resolve(packageDir, options.fixture);
-
-	const authStorage = AuthStorage.create(join(tempDir, "auth.json"));
-	const modelRegistry = ModelRegistry.create(authStorage, join(tempDir, "models.json"));
-	const settingsManager = SettingsManager.inMemory({ compaction: { enabled: false } });
-	const resourceLoader = new DefaultResourceLoader({
-		cwd: packageDir,
-		agentDir: tempDir,
-		additionalExtensionPaths: [extensionPath],
-	});
-	await resourceLoader.reload();
-
-	const { session } = await createAgentSession({
-		cwd: packageDir,
-		agentDir: tempDir,
-		resourceLoader,
-		sessionManager: SessionManager.inMemory(packageDir),
-		settingsManager,
-		authStorage,
-		modelRegistry,
-		tools: options.tools,
-	});
-
-	const model = modelRegistry.find("dummy", "rulebot");
-	if (!model) throw new Error("dummy/rulebot was not registered");
-	await session.setModel(model);
-	return session;
-}
 
 describe("dummy model SDK integration", () => {
 	test("returns deterministic text through the normal agent loop", async () => {
-		const session = await createDummySession({ fixture: "test/fixtures/basic-text.rules.json" });
+		const { session, cleanup } = await createDummySdkSession({ cwd: packageDir, rulesPath: "test/fixtures/basic-text.rules.json" });
 		try {
 			const deltas: string[] = [];
 			session.subscribe((event) => {
@@ -80,12 +26,12 @@ describe("dummy model SDK integration", () => {
 				stopReason: "stop",
 			});
 		} finally {
-			session.dispose();
+			await cleanup();
 		}
 	});
 
 	test("executes a deterministic tool-call loop", async () => {
-		const session = await createDummySession({ fixture: "test/fixtures/tool-read.rules.json", tools: ["read"] });
+		const { session, cleanup } = await createDummySdkSession({ cwd: packageDir, rulesPath: "test/fixtures/tool-read.rules.json", tools: ["read"] });
 		try {
 			const toolEvents: string[] = [];
 			session.subscribe((event) => {
@@ -105,7 +51,7 @@ describe("dummy model SDK integration", () => {
 				expect(final.content).toContainEqual({ type: "text", text: "I read package.json deterministically." });
 			}
 		} finally {
-			session.dispose();
+			await cleanup();
 		}
 	});
 });
