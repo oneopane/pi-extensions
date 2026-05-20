@@ -9,18 +9,23 @@ import { InvocationRunner } from "../src/core/runtime/invocationRunner";
 import { DetachedQueueOwner, readQueueOwnerLease } from "../src/core/executor/queueOwner";
 import { runBackgroundInvocation } from "../src/core/runtime/backgroundInvocationRunner";
 import { agentStatusService, awaitAgentService, callAgentService, interruptAgentService, pamExecutor, resumeAgentService, serviceContext, spawnAgentService } from "../src/services";
+import { ensureTypedAgentFixture } from "./helpers";
 
 async function tempStore() { const root = await mkdtemp(join(tmpdir(), "pam-invocation-runner-test-")); return new MeshStore(join(root, "store"), root); }
 
-const envKeys = ["PAM_FAKE_SDK_DISPATCH", "PAM_BACKGROUND_HANDOFF_ONLY"] as const;
+const envKeys = ["PAM_FAKE_SDK_DISPATCH", "PAM_FAKE_STRUCTURED_OUTPUT_JSON", "PAM_BACKGROUND_HANDOFF_ONLY"] as const;
 const oldEnv: Record<string, string | undefined> = {};
-beforeEach(() => { for (const key of envKeys) oldEnv[key] = process.env[key]; process.env.PAM_FAKE_SDK_DISPATCH = "1"; });
+beforeEach(() => {
+  for (const key of envKeys) oldEnv[key] = process.env[key];
+  process.env.PAM_FAKE_SDK_DISPATCH = "1";
+  process.env.PAM_FAKE_STRUCTURED_OUTPUT_JSON = JSON.stringify({ summary: "ok" });
+});
 afterEach(() => { for (const key of envKeys) { if (oldEnv[key] === undefined) delete process.env[key]; else process.env[key] = oldEnv[key]; } });
 
 describe("InvocationRunner prepared invocation seam", () => {
   test("prepareInvocation persists durable substrate without executing SDK dispatch", async () => {
     const store = await tempStore();
-    await new RuntimeRepo(store).ensureAgentRecord({ agentId: "prepared-agent", role: "test", model: "anthropic/test" });
+    await ensureTypedAgentFixture(store, { agentId: "prepared-agent", role: "test", model: "anthropic/test" });
 
     const runner = new InvocationRunner(store);
     const prepared = await runner.prepareInvocation({ agent: "prepared-agent", task: "hello prepared world" });
@@ -40,7 +45,7 @@ describe("InvocationRunner prepared invocation seam", () => {
 
   test("executePreparedInvocation plus finalizePreparedInvocation preserves blocking call semantics", async () => {
     const store = await tempStore();
-    await new RuntimeRepo(store).ensureAgentRecord({ agentId: "blocking-agent", role: "test", model: "anthropic/test" });
+    await ensureTypedAgentFixture(store, { agentId: "blocking-agent", role: "test", model: "anthropic/test" });
 
     const runner = new InvocationRunner(store);
     const prepared = await runner.prepareInvocation({ agent: "blocking-agent", task: "return a fake response" });
@@ -63,7 +68,7 @@ describe("InvocationRunner prepared invocation seam", () => {
   test("target=fork prepares a child invocation with distinct session lineage and no parent session write", async () => {
     const store = await tempStore();
     const repo = new RuntimeRepo(store);
-    await repo.ensureAgentRecord({ agentId: "fork-agent", role: "test", sessionId: "parent-session", sessionPath: join(store.cwd, "parent.jsonl"), model: "anthropic/test" });
+    await ensureTypedAgentFixture(store, { agentId: "fork-agent", role: "test", sessionId: "parent-session", sessionPath: join(store.cwd, "parent.jsonl"), model: "anthropic/test" });
     const parent = await callAgentService(serviceContext(store), { agent: "fork-agent", task: "parent call", target: "reuse" });
 
     const forked = await callAgentService(serviceContext(store), { agent: "fork-agent", task: "forked call", target: "fork", parentInvocationId: parent.invocationId });
@@ -80,13 +85,13 @@ describe("InvocationRunner prepared invocation seam", () => {
 
   test("target=fork requires a source invocation", async () => {
     const store = await tempStore();
-    await new RuntimeRepo(store).ensureAgentRecord({ agentId: "fork-required-agent", role: "test", model: "anthropic/test" });
+    await ensureTypedAgentFixture(store, { agentId: "fork-required-agent", role: "test", model: "anthropic/test" });
     await expect(callAgentService(serviceContext(store), { agent: "fork-required-agent", task: "bad fork", target: "fork" })).rejects.toThrow("requires parentInvocationId");
   });
 
   test("callAgentService queuePolicy=enqueue admits through background queue then blocks for result", async () => {
     const store = await tempStore();
-    await new RuntimeRepo(store).ensureAgentRecord({ agentId: "enqueue-call-agent", role: "test", model: "anthropic/test" });
+    await ensureTypedAgentFixture(store, { agentId: "enqueue-call-agent", role: "test", model: "anthropic/test" });
 
     const result = await callAgentService(serviceContext(store), { agent: "enqueue-call-agent", task: "queued blocking call", queuePolicy: "enqueue", timeoutMs: 5000 });
 
@@ -102,7 +107,7 @@ describe("InvocationRunner prepared invocation seam", () => {
   test("background invocation records can persist durable handles before a spawn backend exists", async () => {
     const store = await tempStore();
     const repo = new RuntimeRepo(store);
-    await repo.ensureAgentRecord({ agentId: "background-agent", role: "test" });
+    await ensureTypedAgentFixture(store, { agentId: "background-agent", role: "test" });
     const prepared = await new InvocationRunner(store).prepareInvocation({ agent: "background-agent", task: "background later" });
 
     const background = await repo.createBackgroundInvocation({
@@ -125,7 +130,7 @@ describe("InvocationRunner prepared invocation seam", () => {
   test("DetachedQueueOwner terminal finalization records owner-mediated completion", async () => {
     const store = await tempStore();
     const repo = new RuntimeRepo(store);
-    await repo.ensureAgentRecord({ agentId: "owner-finalize-agent", role: "test", model: "anthropic/test" });
+    await ensureTypedAgentFixture(store, { agentId: "owner-finalize-agent", role: "test", model: "anthropic/test" });
     const prepared = await new InvocationRunner(store).prepareInvocation({ agent: "owner-finalize-agent", task: "finalize" });
     const background = await repo.createBackgroundInvocation({ invocationId: prepared.invocationId, runId: prepared.task.runId, taskId: prepared.task.taskId, agentId: prepared.agent.agentId, status: "queued", session: prepared.agent.session, manifestRef: prepared.manifest.manifestRef });
 
@@ -142,7 +147,7 @@ describe("InvocationRunner prepared invocation seam", () => {
 
   test("DetachedQueueOwner records queue-owner lease heartbeat and owner id on submissions", async () => {
     const store = await tempStore();
-    await new RuntimeRepo(store).ensureAgentRecord({ agentId: "lease-agent", role: "test", model: "anthropic/test" });
+    await ensureTypedAgentFixture(store, { agentId: "lease-agent", role: "test", model: "anthropic/test" });
     const owner = new DetachedQueueOwner(serviceContext(store), "owner-test");
 
     const spawned = await owner.submit({ agent: "lease-agent", task: "lease submit" });
@@ -174,7 +179,7 @@ describe("InvocationRunner prepared invocation seam", () => {
   test("DetachedQueueOwner scans and consumes pending handoffs", async () => {
     const store = await tempStore();
     const repo = new RuntimeRepo(store);
-    await repo.ensureAgentRecord({ agentId: "consume-handoff-agent", role: "test", model: "anthropic/test" });
+    await ensureTypedAgentFixture(store, { agentId: "consume-handoff-agent", role: "test", model: "anthropic/test" });
     const prepared = await new InvocationRunner(store).prepareInvocation({ agent: "consume-handoff-agent", task: "pending handoff" });
     const background = await repo.createBackgroundInvocation({ invocationId: prepared.invocationId, runId: prepared.task.runId, taskId: prepared.task.taskId, agentId: prepared.agent.agentId, status: "running", session: prepared.agent.session, manifestRef: prepared.manifest.manifestRef });
     const result = await new InvocationRunner(store).finalizePreparedInvocation(prepared, { execution: { status: "succeeded", finalResponse: "handoff ok", session: prepared.agent.session } });
@@ -192,7 +197,7 @@ describe("InvocationRunner prepared invocation seam", () => {
 
   test("DetachedQueueOwner accepts submissions and persists background handles", async () => {
     const store = await tempStore();
-    await new RuntimeRepo(store).ensureAgentRecord({ agentId: "queue-owner-agent", role: "test", model: "anthropic/test" });
+    await ensureTypedAgentFixture(store, { agentId: "queue-owner-agent", role: "test", model: "anthropic/test" });
 
     const spawned = await new DetachedQueueOwner(serviceContext(store)).submit({ agent: "queue-owner-agent", task: "owned submit" });
 
@@ -203,7 +208,7 @@ describe("InvocationRunner prepared invocation seam", () => {
 
   test("pamExecutor exposes transitional detached submit/status/await methods", async () => {
     const store = await tempStore();
-    await new RuntimeRepo(store).ensureAgentRecord({ agentId: "executor-agent", role: "test", model: "anthropic/test" });
+    await ensureTypedAgentFixture(store, { agentId: "executor-agent", role: "test", model: "anthropic/test" });
 
     const executor = pamExecutor(serviceContext(store));
     const spawned = await executor.submit({ agent: "executor-agent", task: "through executor" });
@@ -218,7 +223,7 @@ describe("InvocationRunner prepared invocation seam", () => {
   test("background runner can write handoff-only for owner polling", async () => {
     const store = await tempStore();
     const repo = new RuntimeRepo(store);
-    await repo.ensureAgentRecord({ agentId: "handoff-only-agent", role: "test", model: "anthropic/test" });
+    await ensureTypedAgentFixture(store, { agentId: "handoff-only-agent", role: "test", model: "anthropic/test" });
     const prepared = await new InvocationRunner(store).prepareInvocation({ agent: "handoff-only-agent", task: "handoff only" });
     const background = await repo.createBackgroundInvocation({ invocationId: prepared.invocationId, runId: prepared.task.runId, taskId: prepared.task.taskId, agentId: prepared.agent.agentId, status: "running", session: prepared.agent.session, manifestRef: prepared.manifest.manifestRef });
     process.env.PAM_BACKGROUND_HANDOFF_ONLY = "1";
@@ -233,7 +238,7 @@ describe("InvocationRunner prepared invocation seam", () => {
 
   test("spawnAgentService returns a durable handle and detached runner completes with fake SDK dispatch", async () => {
     const store = await tempStore();
-    await new RuntimeRepo(store).ensureAgentRecord({ agentId: "spawn-agent", role: "test", model: "anthropic/test" });
+    await ensureTypedAgentFixture(store, { agentId: "spawn-agent", role: "test", model: "anthropic/test" });
 
     const spawned = await spawnAgentService(serviceContext(store), { agent: "spawn-agent", task: "run in the background" });
     expect(spawned.status).toBe("running");
@@ -261,7 +266,7 @@ describe("InvocationRunner prepared invocation seam", () => {
   test("agentStatusService reconciles a stale running background when runner pid is dead", async () => {
     const store = await tempStore();
     const repo = new RuntimeRepo(store);
-    await repo.ensureAgentRecord({ agentId: "stale-agent", role: "test" });
+    await ensureTypedAgentFixture(store, { agentId: "stale-agent", role: "test" });
     const prepared = await new InvocationRunner(store).prepareInvocation({ agent: "stale-agent", task: "stale" });
     const background = await repo.createBackgroundInvocation({ invocationId: prepared.invocationId, runId: prepared.task.runId, taskId: prepared.task.taskId, agentId: prepared.agent.agentId, status: "running", pid: 99999999, runnerPid: 99999999, runnerKind: "detached", runnerStartedAt: "2026-01-01T00:00:00.000Z", lastHeartbeatAt: "2026-01-01T00:00:00.000Z", session: prepared.agent.session, manifestRef: prepared.manifest.manifestRef });
 
@@ -278,7 +283,7 @@ describe("InvocationRunner prepared invocation seam", () => {
   test("agentStatusService reconciles terminal invocation state into background state", async () => {
     const store = await tempStore();
     const repo = new RuntimeRepo(store);
-    await repo.ensureAgentRecord({ agentId: "terminal-agent", role: "test" });
+    await ensureTypedAgentFixture(store, { agentId: "terminal-agent", role: "test" });
     const prepared = await new InvocationRunner(store).prepareInvocation({ agent: "terminal-agent", task: "terminal" });
     const background = await repo.createBackgroundInvocation({ invocationId: prepared.invocationId, runId: prepared.task.runId, taskId: prepared.task.taskId, agentId: prepared.agent.agentId, status: "running", session: prepared.agent.session, manifestRef: prepared.manifest.manifestRef });
     await repo.finalizeTask(prepared.task.taskId, "succeeded");
@@ -295,7 +300,7 @@ describe("InvocationRunner prepared invocation seam", () => {
   test("agentStatusService reconciles resultRef into background state", async () => {
     const store = await tempStore();
     const repo = new RuntimeRepo(store);
-    await repo.ensureAgentRecord({ agentId: "resultref-agent", role: "test" });
+    await ensureTypedAgentFixture(store, { agentId: "resultref-agent", role: "test" });
     const prepared = await new InvocationRunner(store).prepareInvocation({ agent: "resultref-agent", task: "result ref" });
     const resultDir = join(store.dir, "background-invocations", "results");
     await mkdir(resultDir, { recursive: true });
@@ -314,7 +319,7 @@ describe("InvocationRunner prepared invocation seam", () => {
   test("agentStatusService does not fail fresh running backgrounds", async () => {
     const store = await tempStore();
     const repo = new RuntimeRepo(store);
-    await repo.ensureAgentRecord({ agentId: "fresh-agent", role: "test" });
+    await ensureTypedAgentFixture(store, { agentId: "fresh-agent", role: "test" });
     const prepared = await new InvocationRunner(store).prepareInvocation({ agent: "fresh-agent", task: "fresh" });
     const now = new Date().toISOString();
     const background = await repo.createBackgroundInvocation({ invocationId: prepared.invocationId, runId: prepared.task.runId, taskId: prepared.task.taskId, agentId: prepared.agent.agentId, status: "running", runnerPid: process.pid, runnerStartedAt: now, lastHeartbeatAt: now, session: prepared.agent.session, manifestRef: prepared.manifest.manifestRef });
@@ -328,7 +333,7 @@ describe("InvocationRunner prepared invocation seam", () => {
 
   test("awaitAgentService waits for detached background completion and returns final result", async () => {
     const store = await tempStore();
-    await new RuntimeRepo(store).ensureAgentRecord({ agentId: "await-agent", role: "test", model: "anthropic/test" });
+    await ensureTypedAgentFixture(store, { agentId: "await-agent", role: "test", model: "anthropic/test" });
 
     const spawned = await spawnAgentService(serviceContext(store), { agent: "await-agent", task: "await background result" });
     const awaited = await awaitAgentService(serviceContext(store), { backgroundId: spawned.backgroundId, timeoutMs: 5000, pollIntervalMs: 50 });
@@ -343,7 +348,7 @@ describe("InvocationRunner prepared invocation seam", () => {
   test("awaitAgentService times out without mutating a queued background invocation", async () => {
     const store = await tempStore();
     const repo = new RuntimeRepo(store);
-    await repo.ensureAgentRecord({ agentId: "queued-await-agent", role: "test" });
+    await ensureTypedAgentFixture(store, { agentId: "queued-await-agent", role: "test" });
     const prepared = await new InvocationRunner(store).prepareInvocation({ agent: "queued-await-agent", task: "do not run yet" });
     const background = await repo.createBackgroundInvocation({ invocationId: prepared.invocationId, runId: prepared.task.runId, taskId: prepared.task.taskId, agentId: prepared.agent.agentId, status: "queued", session: prepared.agent.session, manifestRef: prepared.manifest.manifestRef });
 
@@ -358,7 +363,7 @@ describe("InvocationRunner prepared invocation seam", () => {
   test("soft interrupt records intent without claiming effective abort", async () => {
     const store = await tempStore();
     const repo = new RuntimeRepo(store);
-    await repo.ensureAgentRecord({ agentId: "soft-interrupt-agent", role: "test" });
+    await ensureTypedAgentFixture(store, { agentId: "soft-interrupt-agent", role: "test" });
     const prepared = await new InvocationRunner(store).prepareInvocation({ agent: "soft-interrupt-agent", task: "soft" });
     const background = await repo.createBackgroundInvocation({ invocationId: prepared.invocationId, runId: prepared.task.runId, taskId: prepared.task.taskId, agentId: prepared.agent.agentId, status: "running", runnerPid: process.pid, runnerKind: "detached", runnerStartedAt: new Date().toISOString(), lastHeartbeatAt: new Date().toISOString(), session: prepared.agent.session, manifestRef: prepared.manifest.manifestRef });
 
@@ -375,7 +380,7 @@ describe("InvocationRunner prepared invocation seam", () => {
   test("hard interrupt cancels durable records and sends SIGTERM through injectable signal", async () => {
     const store = await tempStore();
     const repo = new RuntimeRepo(store);
-    await repo.ensureAgentRecord({ agentId: "hard-interrupt-agent", role: "test" });
+    await ensureTypedAgentFixture(store, { agentId: "hard-interrupt-agent", role: "test" });
     const prepared = await new InvocationRunner(store).prepareInvocation({ agent: "hard-interrupt-agent", task: "hard" });
     const background = await repo.createBackgroundInvocation({ invocationId: prepared.invocationId, runId: prepared.task.runId, taskId: prepared.task.taskId, agentId: prepared.agent.agentId, status: "running", runnerPid: 4242, runnerKind: "detached", runnerStartedAt: new Date().toISOString(), lastHeartbeatAt: new Date().toISOString(), session: prepared.agent.session, manifestRef: prepared.manifest.manifestRef });
     const signals: Array<[number, NodeJS.Signals]> = [];
@@ -394,7 +399,7 @@ describe("InvocationRunner prepared invocation seam", () => {
   test("interrupt terminal background returns not_running without mutation", async () => {
     const store = await tempStore();
     const repo = new RuntimeRepo(store);
-    await repo.ensureAgentRecord({ agentId: "terminal-interrupt-agent", role: "test" });
+    await ensureTypedAgentFixture(store, { agentId: "terminal-interrupt-agent", role: "test" });
     const prepared = await new InvocationRunner(store).prepareInvocation({ agent: "terminal-interrupt-agent", task: "done" });
     const background = await repo.createBackgroundInvocation({ invocationId: prepared.invocationId, runId: prepared.task.runId, taskId: prepared.task.taskId, agentId: prepared.agent.agentId, status: "succeeded", session: prepared.agent.session, manifestRef: prepared.manifest.manifestRef });
 
@@ -407,7 +412,7 @@ describe("InvocationRunner prepared invocation seam", () => {
   test("resume with session path creates linked blocking invocation", async () => {
     const store = await tempStore();
     const repo = new RuntimeRepo(store);
-    await repo.ensureAgentRecord({ agentId: "resume-agent", role: "test", sessionId: "sess-1", sessionPath: join(store.cwd, "session.jsonl"), model: "anthropic/test" });
+    await ensureTypedAgentFixture(store, { agentId: "resume-agent", role: "test", sessionId: "sess-1", sessionPath: join(store.cwd, "session.jsonl"), model: "anthropic/test" });
     const prepared = await new InvocationRunner(store).prepareInvocation({ agent: "resume-agent", task: "first" });
     const session = { ...prepared.agent.session, sessionPath: join(store.cwd, "session.jsonl"), bindingStatus: "sdk-bound" as const, interactable: true };
     await repo.finalizeInvocation(prepared.invocationId, "succeeded", { session });
@@ -425,7 +430,7 @@ describe("InvocationRunner prepared invocation seam", () => {
   test("resume without session path fails clearly", async () => {
     const store = await tempStore();
     const repo = new RuntimeRepo(store);
-    await repo.ensureAgentRecord({ agentId: "no-session-resume-agent", role: "test" });
+    await ensureTypedAgentFixture(store, { agentId: "no-session-resume-agent", role: "test" });
     const prepared = await new InvocationRunner(store).prepareInvocation({ agent: "no-session-resume-agent", task: "first" });
     const background = await repo.createBackgroundInvocation({ invocationId: prepared.invocationId, runId: prepared.task.runId, taskId: prepared.task.taskId, agentId: prepared.agent.agentId, status: "succeeded", session: prepared.agent.session, manifestRef: prepared.manifest.manifestRef });
 
