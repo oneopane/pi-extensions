@@ -285,7 +285,7 @@ function boundedContextPacket(packet: PamRunParallelRequest["contextPacket"]): B
   if (typeof packet === "string") {
     const bytes = byteLen(packet);
     if (bytes > CONTEXT_PACKET_DEFAULT_MAX_BYTES) throw new Error(`contextPacket: string exceeds ${CONTEXT_PACKET_DEFAULT_MAX_BYTES} bytes; provide a bounded pamContextPacket artifact or shorter context`);
-    warnings.push("contextPacket:string accepted for compatibility; structured pamContextPacket is preferred for evidence typing");
+    warnings.push("contextPacket:string accepted; structured pamContextPacket is preferred for evidence typing");
     return { text: packet, warnings, itemCount: 1, bytes, truncated: false };
   }
   if (!isContextPacket(packet)) throw new Error("contextPacket: expected string or pamContextPacket object");

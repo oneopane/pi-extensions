@@ -15,7 +15,7 @@ export interface AutocompleteItem {
   description?: string;
 }
 
-const OBJECT_TYPES: PamObjectType[] = ["run", "task", "invocation", "manifest", "agent", "revision", "policy", "program", "artifact", "flowGraph", "attentionItem", "programRun", "nodeRun", "checkpoint", "budgetLedger", "contextHandle", "observation", "agentSessionBinding", "loopRun", "recursiveWorkspace"];
+const OBJECT_TYPES: PamObjectType[] = ["run", "task", "invocation", "manifest", "agent", "revision", "policy", "program", "artifact", "flowGraph", "attentionItem", "programRun", "nodeRun", "checkpoint", "budgetLedger", "contextHandle", "observation", "agentSessionBinding"];
 
 interface CompletionCacheEntry {
   ref: PamObjectRef;
@@ -159,7 +159,7 @@ const FEEDBACK_FLAGS: Record<string, string[]> = {
 function feedbackCompletions(prefixTokens: string[], current: string, previous: string | undefined, action: string | undefined, tokenCount: number, endsWithSpace: boolean): AutocompleteItem[] | null {
   if (!action || (tokenCount === 2 && !endsWithSpace)) return withPrefix(prefixTokens, values(FEEDBACK_ACTIONS), current);
   if (previous === "--severity") return withPrefix(prefixTokens, values(["info", "warn", "error", "critical"]), current);
-  if (previous === "--classification") return withPrefix(prefixTokens, values(["GAP", "FIX", "learning", "note"]), current);
+  if (previous === "--classification") return withPrefix(prefixTokens, values(["GAP", "FIX", "note"]), current);
   if (previous === "--kind") return withPrefix(prefixTokens, values(["decision", "architecture", "governance", "workflow"]), current);
   if (previous === "--run") return withPrefix(prefixTokens, runIdItems(), current);
   if (previous === "--task") return withPrefix(prefixTokens, cache.tasks, current);

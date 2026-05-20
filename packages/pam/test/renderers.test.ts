@@ -141,7 +141,6 @@ describe("PAM renderers", () => {
     expect(statusExpanded).toContain("Controls:");
   });
 
-
   test("agent listing profiles render bounded tables and summaries", () => {
     const sessions = pamToolRenderers({ name: "pam_agents", label: "PAM Agent Sessions" });
     const expandedSessions = sessions.renderResult({ details: { agents: [

@@ -17,8 +17,7 @@ export type PamObjectType =
   | "contextHandle"
   | "observation"
   | "agentSessionBinding"
-  | "loopRun"
-  | "recursiveWorkspace";
+  ;
 
 export type PamObjectRef =
   | { type: "run"; id: string }
@@ -39,8 +38,7 @@ export type PamObjectRef =
   | { type: "contextHandle"; id: string }
   | { type: "observation"; id: string }
   | { type: "agentSessionBinding"; id: string }
-  | { type: "loopRun"; id: string }
-  | { type: "recursiveWorkspace"; id: string };
+;
 
 export type PamRelationKind =
   | "contains"

@@ -34,7 +34,7 @@ async function seedPolicyTrace(store: MeshStore) {
     toolPromptSnippetsHash: "snippets",
     policyId: "policy-safe",
     policyHash: "policy-hash-1234567890",
-    policyRenderedConfig: { legacy: false },
+    policyRenderedConfig: {},
     policyEnforcementSnapshot: {
       policyId: "policy-safe",
       policyHash: "policy-hash-1234567890",

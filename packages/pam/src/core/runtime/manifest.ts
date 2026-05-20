@@ -19,8 +19,7 @@ function modelParts(model?: string): { modelProvider?: string; modelId?: string 
 function renderedPolicy(policy: ExecutionPolicy): ExecutionPolicy { return { dispatchBackend: "sdk", extensions: "normal", tools: "normal", ...(policy ?? {}) }; }
 function definitionFor(agent: AgentRecord | undefined, typed?: TypedDefinitionSummary): { revisionId: string; agentDefinitionHash: string } {
   if (typed) return { revisionId: typed.currentRevisionId, agentDefinitionHash: typed.sourceHash };
-  const hash = hashJson(agent ?? {});
-  return { revisionId: `legacy:${agent?.agentId ?? "unknown"}:${hash.slice(0, 16)}`, agentDefinitionHash: hash };
+  throw new Error(`No typed agent definition is registered for ${agent?.agentId ?? "unknown"}`);
 }
 async function writeReplayInputSnapshot(store: MeshStore, args: CreateInvocationManifestArgs, prompt: string, manifestIdentity: { revisionId: string; policyId: string; modelProvider?: string; modelId?: string }): Promise<InvocationManifestRef> {
   const request = args.request as PamRunAgentRequest & { input?: unknown; typedInput?: unknown; compositeInput?: unknown; compositeDefinition?: unknown };
@@ -93,7 +92,7 @@ export async function createInvocationManifest(store: MeshStore, args: CreateInv
   const modelConfig = { requestedModel: args.request.model, agentModel: args.agent?.model, effectiveModel: args.request.model ?? args.agent?.model, thinkingLevel: typed?.defaults?.thinkingLevel };
   const model = modelParts(modelConfig.effectiveModel);
   const definition = definitionFor(args.agent, typed);
-  const policyId = args.resolvedPolicy?.policyId ?? typed?.defaults?.policy ?? (typeof policyRenderedConfig === "object" && policyRenderedConfig && !Array.isArray(policyRenderedConfig) && typeof (policyRenderedConfig as Record<string, unknown>).policyId === "string" ? (policyRenderedConfig as Record<string, unknown>).policyId as string : undefined) ?? (typeof policyRenderedConfig === "object" && policyRenderedConfig && !Array.isArray(policyRenderedConfig) && (policyRenderedConfig as Record<string, unknown>).readOnly ? "read-only" : "legacy-default");
+  const policyId = args.resolvedPolicy?.policyId ?? typed?.defaults?.policy ?? (typeof policyRenderedConfig === "object" && policyRenderedConfig && !Array.isArray(policyRenderedConfig) && typeof (policyRenderedConfig as Record<string, unknown>).policyId === "string" ? (policyRenderedConfig as Record<string, unknown>).policyId as string : undefined) ?? (typeof policyRenderedConfig === "object" && policyRenderedConfig && !Array.isArray(policyRenderedConfig) && (policyRenderedConfig as Record<string, unknown>).readOnly ? "read-only" : "default");
   const replayInputRef = await writeReplayInputSnapshot(store, args, args.task.prompt, { revisionId: definition.revisionId, policyId, modelProvider: model.modelProvider, modelId: model.modelId });
   const manifest: InvocationManifest = {
     invocationId: args.invocationId,

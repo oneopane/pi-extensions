@@ -1,10 +1,10 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { access, readFile, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { ackMessageService, auditGatesService, auditRunService, auditSessionService, buildThinkMessage, dispatchService, improveService, interruptAgentService, linkArtifactService, protocolService, queueListService, readArtifactExcerptService, readMessageService, reportOperationsService, resumeAgentService, resumePamRefService, serviceContext, sessionFindService, showRunService, tailEventsService, validateSchemaService, reloadTypedRegistryService, listTypedRegistryAgentsService, showTypedRegistryAgentService, listTypedRegistryPromptsService, showTypedRegistryPromptService, listTypedRegistryPoliciesService, showTypedRegistryPolicyService, approveTypedAgentRevisionService, listProgramsService, showProgramService, reloadProgramRegistryService } from "./services";
+import { ackMessageService, auditGatesService, auditRunService, auditSessionService, buildPamFeedbackMessage, dispatchService, pamFeedbackService, interruptAgentService, linkArtifactService, pamProtocolFeedbackService, queueListService, readArtifactExcerptService, readMessageService, reportOperationsService, resumeAgentService, resumePamRefService, serviceContext, sessionFindService, showRunService, tailEventsService, validateSchemaService, reloadTypedRegistryService, listTypedRegistryAgentsService, showTypedRegistryAgentService, listTypedRegistryPromptsService, showTypedRegistryPromptService, listTypedRegistryPoliciesService, showTypedRegistryPolicyService, approveTypedAgentRevisionService, listProgramsService, showProgramService, reloadProgramRegistryService } from "./services";
 import { getImprovementKit } from "@oneopane/shared/improvement";
 import { parsePamObjectRef } from "./core/objects";
-import { auditUsage, commandParts, getSessionPath, logDir, nonFlags, notify, pamUsage, refreshPamUi, sendCustom, serviceContextForPi, setStatus, snapshotLines, store, telemetry, usageImprove, usageProtocol, usageSessionFind, value, withPamToolServiceContext } from "./registerSupport";
+import { auditUsage, commandParts, getSessionPath, nonFlags, notify, pamUsage, refreshPamUi, sendCustom, serviceContextForPi, setStatus, snapshotLines, store, telemetry, usageFeedback, usageProtocol, usageSessionFind, value, withPamToolServiceContext } from "./registerSupport";
 import { openPamObjectInspector } from "./ui/inspectView";
 import { openManifestView, replayManifestFromUi } from "./ui/manifestView";
 import { openPamPalette } from "./ui/objectShell";
@@ -44,7 +44,7 @@ export function registerUi(pi: ExtensionAPI): void {
       void (async () => {
         await refreshPamUi(ctx, serviceCtx, { cheap: true });
         void refreshCompletionCacheForContext(serviceCtx);
-      })().catch(error => setStatus(ctx, "pam", `PAM: refresh failed (${error instanceof Error ? error.message : String(error)})`));
+      })().catch(() => setStatus(ctx, "pam", "PAM: busy"));
     }, 0);
     if (typeof (timer as any).unref === "function") (timer as any).unref();
   }
@@ -74,10 +74,10 @@ export function registerUi(pi: ExtensionAPI): void {
     notify(ctx, auditUsage(), "error");
   }
   async function handleAnnotate(args: unknown, ctx: any, options: { trailingNoteDefault?: boolean } = {}): Promise<void> {
-    const parts = commandParts(args); const positional = nonFlags(parts); const hasFlags = parts.some(part => part.startsWith("--")); const legacy = !hasFlags && positional.length >= 3 && (!options.trailingNoteDefault || ["info", "warn", "error", "critical"].includes(positional[1]));
-    const labelsRaw = value(parts, "labels") ?? (legacy ? positional[0] : "operator");
-    const severityRaw = value(parts, "severity") ?? (legacy ? positional[1] : "info");
-    const note = value(parts, "note") ?? (legacy ? positional.slice(2).join(" ") : positional.join(" "));
+    const parts = commandParts(args); const positional = nonFlags(parts);
+    const labelsRaw = value(parts, "labels") ?? "operator";
+    const severityRaw = value(parts, "severity") ?? "info";
+    const note = value(parts, "note") ?? positional.join(" ");
     if (!note) { notify(ctx, "Usage: /pam fb annotate --note <text> [--labels a,b] [--severity info|warn|error|critical] [--classification GAP|FIX|learning|note] [--run id] [--task id] [--agent id] [--artifacts a,b] [trailing note...]", "error"); return; }
     const sessionPath = value(parts, "session") ?? getSessionPath(ctx);
     const labels = labelsRaw.split(",").filter(Boolean);
@@ -88,36 +88,66 @@ export function registerUi(pi: ExtensionAPI): void {
   }
   async function handleSessionFind(args: unknown, ctx: any): Promise<void> {
     const parts = commandParts(args); const query = value(parts, "query") ?? nonFlags(parts).join(" "); if (!query) { notify(ctx, usageSessionFind(), "error"); return; }
-    const result = await sessionFindService(serviceContext(store()), { query, root: value(parts, "root"), since: value(parts, "since"), limit: Number(value(parts, "limit", "10")), maxFiles: Number(value(parts, "max-files", "300")), maxBytesPerFile: Number(value(parts, "max-bytes-per-file", String(256 * 1024))), record: parts.includes("--record") && value(parts, "record") !== "false" }, { logDir: logDir(), actorId: "pi-user" });
+    const result = await sessionFindService(serviceContext(store()), { query, root: value(parts, "root"), since: value(parts, "since"), limit: Number(value(parts, "limit", "10")), maxFiles: Number(value(parts, "max-files", "300")), maxBytesPerFile: Number(value(parts, "max-bytes-per-file", String(256 * 1024))), record: parts.includes("--record") && value(parts, "record") !== "false" }, { actorId: "pi-user" });
     notify(ctx, result.results.length ? result.results.map((m: any, i) => `${i + 1}. score=${m.score} coverage=${m.coverage} ${m.modifiedAt}\n${m.path}:${m.line}\nterms=${m.matchedTerms.join(",")}\nL${m.line}: ${m.snippet}`).join("\n\n") : "No matching sessions found.", result.results.length ? "info" : "error");
   }
   async function handleImprove(args: unknown, ctx: any): Promise<void> {
-    const parts = commandParts(args); const sub = parts[0] ?? "list"; const rest = parts.slice(1); const log = { logDir: logDir(), sessionPath: getSessionPath(ctx), actorId: "pi-user" };
-    if (sub === "note") { const note = value(rest, "note") ?? nonFlags(rest).join(" "); if (!note) { notify(ctx, usageImprove(), "error"); return; } const result = await improveService(serviceContext(store()), { action: "note", note, topic: value(rest, "topic"), sessionPath: value(rest, "session"), evidence: value(rest, "evidence")?.split(",").filter(Boolean) ?? [] }, log); notify(ctx, `Self-improvement note recorded: ${result.record.id}`, "success"); return; }
-    if (sub === "decision") { const decision = value(rest, "decision"); const reason = value(rest, "reason"); const topic = value(rest, "topic"); if (!decision || !reason || !topic) { notify(ctx, usageImprove(), "error"); return; } const result = await improveService(serviceContext(store()), { action: "decision", topic, decision, reason, evidence: value(rest, "evidence")?.split(",").filter(Boolean) ?? [], sessionPath: value(rest, "session") }, log); notify(ctx, `Decision recorded: ${result.record.id}`, "success"); return; }
-    if (sub === "list") { const result = await improveService(serviceContext(store()), { action: "list", n: Number(value(rest, "n", "10")) }, log); const topic = value(rest, "topic"); const entries = topic ? result.entries.filter((r: any) => r.topic === topic) : result.entries; notify(ctx, entries.map((r: any) => `${r.id ?? "?"} ${r.type ?? "?"} ${r.topic ? `[${r.topic}] ` : ""}${r.decision ?? r.note ?? ""}`).join("\n") || "No self-improvement log entries yet.", "info"); return; }
-    notify(ctx, usageImprove(), "error");
+    const parts = commandParts(args); const sub = parts[0] ?? "list"; const rest = parts.slice(1); const log = { sessionPath: getSessionPath(ctx), actorId: "pi-user" };
+    if (sub === "note") { const note = value(rest, "note") ?? nonFlags(rest).join(" "); if (!note) { notify(ctx, usageFeedback(), "error"); return; } const result = await pamFeedbackService(serviceContext(store()), { action: "note", note, topic: value(rest, "topic"), sessionPath: value(rest, "session"), evidence: value(rest, "evidence")?.split(",").filter(Boolean) ?? [] }, log); notify(ctx, `Feedback note recorded: ${result.record.id}`, "success"); return; }
+    if (sub === "decision") { const decision = value(rest, "decision"); const reason = value(rest, "reason"); const topic = value(rest, "topic"); if (!decision || !reason || !topic) { notify(ctx, usageFeedback(), "error"); return; } const result = await pamFeedbackService(serviceContext(store()), { action: "decision", topic, decision, reason, evidence: value(rest, "evidence")?.split(",").filter(Boolean) ?? [], sessionPath: value(rest, "session") }, log); notify(ctx, `Decision recorded: ${result.record.id}`, "success"); return; }
+    if (sub === "list") { const result = await pamFeedbackService(serviceContext(store()), { action: "list", n: Number(value(rest, "n", "10")) }, log); const topic = value(rest, "topic"); const records = topic ? result.records.filter((r: any) => r.title === topic) : result.records; notify(ctx, records.map((r: any) => `${r.id ?? "?"} ${r.kind ?? "?"} ${r.title ? `[${r.title}] ` : ""}${String(r.body ?? "").split("\n")[0]}`).join("\n") || "No feedback records yet.", "info"); return; }
+    notify(ctx, usageFeedback(), "error");
   }
   async function handleProtocol(args: unknown, ctx: any): Promise<void> {
-    const parts = commandParts(args); const sub = parts[0] ?? "discuss"; const rest = parts.slice(1); const log = { logDir: logDir(), sessionPath: getSessionPath(ctx), actorId: "pi-user" };
-    if (sub === "discuss") { const topic = rest[0] && !rest[0].startsWith("--") ? rest[0] : value(rest, "topic") ?? "general"; const notes = value(rest, "notes") ?? nonFlags(rest.slice(topic === rest[0] ? 1 : 0)).join(" "); if (!notes) { notify(ctx, usageProtocol(), "error"); return; } const result = await protocolService(serviceContext(store()), { action: "discuss", topic, notes, sessionPath: value(rest, "session"), evidence: value(rest, "evidence")?.split(",").filter(Boolean) ?? [] }, log); notify(ctx, `Protocol discussion recorded: ${result.record.id}`, "success"); return; }
-    if (sub === "iteration") { const result = await protocolService(serviceContext(store()), { action: "iteration", workerIterations: Number(value(rest, "worker", "0")), validatorIterations: Number(value(rest, "validator", "0")), reason: value(rest, "reason") ?? nonFlags(rest).join(" "), sessionPath: value(rest, "session") }, log); notify(ctx, `Iteration protocol signal recorded: ${result.record.id}`, "success"); return; }
-    if (sub === "oracle") { const question = value(rest, "question") ?? nonFlags(rest).join(" "); if (!question) { notify(ctx, usageProtocol(), "error"); return; } const result = await protocolService(serviceContext(store()), { action: "oracle", kind: value(rest, "kind") ?? "decision", question, evidence: value(rest, "evidence")?.split(",").filter(Boolean) ?? [], sessionPath: value(rest, "session") }, log); notify(ctx, `Oracle routing note recorded: ${result.record.id}`, "success"); return; }
-    if (sub === "parallel") { const result = await protocolService(serviceContext(store()), { action: "parallel", planId: value(rest, "plan-id"), items: value(rest, "items")?.split(",").filter(Boolean) ?? nonFlags(rest), sessionPath: value(rest, "session") }, log); notify(ctx, `Parallelization note recorded: ${result.record.id}`, "success"); return; }
+    const parts = commandParts(args); const sub = parts[0] ?? "discuss"; const rest = parts.slice(1); const log = { sessionPath: getSessionPath(ctx), actorId: "pi-user" };
+    if (sub === "discuss") { const topic = rest[0] && !rest[0].startsWith("--") ? rest[0] : value(rest, "topic") ?? "general"; const notes = value(rest, "notes") ?? nonFlags(rest.slice(topic === rest[0] ? 1 : 0)).join(" "); if (!notes) { notify(ctx, usageProtocol(), "error"); return; } const result = await pamProtocolFeedbackService(serviceContext(store()), { action: "discuss", topic, notes, sessionPath: value(rest, "session"), evidence: value(rest, "evidence")?.split(",").filter(Boolean) ?? [] }, log); notify(ctx, `Protocol feedback recorded: ${result.record.id}`, "success"); return; }
+    if (sub === "iteration") { const result = await pamProtocolFeedbackService(serviceContext(store()), { action: "iteration", workerIterations: Number(value(rest, "worker", "0")), validatorIterations: Number(value(rest, "validator", "0")), reason: value(rest, "reason") ?? nonFlags(rest).join(" "), sessionPath: value(rest, "session") }, log); notify(ctx, `Iteration protocol feedback recorded: ${result.record.id}`, "success"); return; }
+    if (sub === "oracle") { const question = value(rest, "question") ?? nonFlags(rest).join(" "); if (!question) { notify(ctx, usageProtocol(), "error"); return; } const result = await pamProtocolFeedbackService(serviceContext(store()), { action: "oracle", kind: value(rest, "kind") ?? "decision", question, evidence: value(rest, "evidence")?.split(",").filter(Boolean) ?? [], sessionPath: value(rest, "session") }, log); notify(ctx, `Oracle routing feedback recorded: ${result.record.id}`, "success"); return; }
+    if (sub === "parallel") { const result = await pamProtocolFeedbackService(serviceContext(store()), { action: "parallel", planId: value(rest, "plan-id"), items: value(rest, "items")?.split(",").filter(Boolean) ?? nonFlags(rest), sessionPath: value(rest, "session") }, log); notify(ctx, `Parallelization feedback recorded: ${result.record.id}`, "success"); return; }
     notify(ctx, usageProtocol(), "error");
   }
   async function handleThink(args: unknown, ctx: any): Promise<void> {
     const feedback = String(args ?? "").trim();
-    if (!feedback) { notify(ctx, "Usage: /pam think <freeform feedback/request>", "error"); return; }
+    if (!feedback) { notify(ctx, "Usage: /pam fb think <freeform feedback/request>", "error"); return; }
     const idle = typeof ctx.isIdle === "function" ? ctx.isIdle() : true;
     if (!idle) { notify(ctx, "Agent is busy; queueing PAM thinking as follow-up.", "info"); }
-    pi.sendUserMessage(buildThinkMessage(feedback), idle ? undefined : { deliverAs: "followUp" });
+    pi.sendUserMessage(buildPamFeedbackMessage(feedback), idle ? undefined : { deliverAs: "followUp" });
   }
   async function handleStatus(args: unknown, ctx: any): Promise<void> {
     const snapshot = await refreshPamUi(ctx);
     const lines = snapshotLines(snapshot);
+    
+    // Add backend and migration info
+    const backendKind = store().getBackendKind();
+    const backendCapabilities = store().getBackendCapabilities();
+    lines.push(``);
+    lines.push(`Backend: ${backendKind}`);
+    if (backendCapabilities) {
+      lines.push(`  Capabilities: transactional=${backendCapabilities.transactional}, projectionTables=${backendCapabilities.projectionTables}, staleLockRecovery=${backendCapabilities.staleLockRecovery}`);
+    }
+    
+    // Add migration readiness check
+    try {
+      const { checkMigrationStatus } = await import("./core/storage/sqliteMigration");
+      const status = await checkMigrationStatus({ root: store().root, cwd: store().cwd });
+      if (status.json?.exists && !status.sqlite?.exists) {
+        lines.push(``);
+        lines.push(`⚠️  JSON store detected (will not auto-migrate).`);
+        lines.push(`   New stores now default to SQLite.`);
+        lines.push(`   To migrate this store: /pam sqlite migrate --backup <dir>`);
+        lines.push(`   To force SQLite backend: PAM_STORE_BACKEND=sqlite`);
+        lines.push(`   To keep using JSON: PAM_STORE_BACKEND=json`);
+      } else if (status.verification && !status.verification.ok) {
+        lines.push(``);
+        lines.push(`⚠️  Migration mismatch detected between JSON and SQLite`);
+        lines.push(`   Run: /pam sqlite verify to check consistency`);
+      }
+    } catch (error) {
+      // Migration check failed, don't block status display
+    }
+    
     if (commandParts(args).includes("--events")) { const events = await tailEventsService(serviceContext(store()), 10); lines.push(...events.map((event: any) => `${event.generatedAt ?? ""} ${event.eventType ?? event.type ?? "event"}`)); }
-    notify(ctx, `PAM status: agents=${snapshot.counts.agents} runs=${snapshot.counts.runs} queued=${snapshot.counts.queued} running=${snapshot.counts.running}\n${lines.join("\n")}`, "info");
+    notify(ctx, `PAM status: agents=${snapshot.counts.agents} runs=${snapshot.counts.runs} queued=${snapshot.counts.queued} running=${snapshot.counts.running} backend=${backendKind}\n${lines.join("\n")}`, "info");
     sendCustom(pi, ctx, "pam-status-snapshot", `q=${snapshot.counts.queued}/${snapshot.queue.outbox} run=${snapshot.counts.running} gate=${snapshot.gateState?.status ?? "none"} backend=${snapshot.backend}`, snapshot);
   }
   function auditBranchServiceContext(args: unknown, ctx: any) {
@@ -193,7 +223,7 @@ export function registerUi(pi: ExtensionAPI): void {
     notify(ctx, `Unsupported PAM diff pair: ${a.type} ↔ ${b.type}. Supported: manifest↔manifest, revision↔revision.`, "warning");
   }
   async function handleSearch(args: unknown, ctx: any): Promise<void> { const query = nonFlags(commandParts(args)).join(" "); await openPamObjectList(pi, ctx, serviceContextForPi(ctx), { mode: "search", query }); }
-  async function handleBrowse(args: unknown, ctx: any): Promise<void> { const parts = nonFlags(commandParts(args)); const type = parts[0]; if (!isPamObjectType(type)) { notify(ctx, "Usage: /pam browse <run|task|invocation|manifest|agent|revision|policy|program|artifact|flowGraph|attentionItem|programRun|nodeRun|checkpoint|budgetLedger|contextHandle|observation|agentSessionBinding|loopRun|recursiveWorkspace> [query]", "error"); return; } await openPamObjectList(pi, ctx, serviceContextForPi(ctx), { mode: "browse", type, query: parts.slice(1).join(" ") || undefined }); }
+  async function handleBrowse(args: unknown, ctx: any): Promise<void> { const parts = nonFlags(commandParts(args)); const type = parts[0]; if (!isPamObjectType(type)) { notify(ctx, "Usage: /pam browse <run|task|invocation|manifest|agent|revision|policy|program|artifact|flowGraph|attentionItem|programRun|nodeRun|checkpoint|budgetLedger|contextHandle|observation|agentSessionBinding> [query]", "error"); return; } await openPamObjectList(pi, ctx, serviceContextForPi(ctx), { mode: "browse", type, query: parts.slice(1).join(" ") || undefined }); }
   async function handlePamPalette(_args: unknown, ctx: any): Promise<void> { await openPamPalette(pi, ctx, serviceContextForPi(ctx)); }
   async function handleQueue(_args: unknown, ctx: any): Promise<void> { const tasks = await queueListService(serviceContext(store())); notify(ctx, tasks.length ? tasks.map((t: any) => `${t.taskId} ${t.agentId} ${t.status}`).join("\n") : "PAM queue is empty.", "info"); }
   async function handleRun(args: unknown, ctx: any): Promise<void> {
@@ -334,14 +364,113 @@ export function registerUi(pi: ExtensionAPI): void {
   async function handleDoctor(_args: unknown, ctx: any): Promise<void> {
     const s = store(); const lines: string[] = [];
     lines.push(`store: ${s.dir}`);
+    
+    // Add backend info
+    const backendKind = s.getBackendKind();
+    const backendHealth = await s.getHealth();
+    lines.push(`backend: kind=${backendKind}`);
+    if (backendHealth.error) {
+      lines.push(`  health: error ${backendHealth.error}`);
+    } else {
+      lines.push(`  health: ok`);
+      if (backendHealth.schemaVersion) lines.push(`  schemaVersion: ${backendHealth.schemaVersion}`);
+      if (backendHealth.walEnabled !== undefined) lines.push(`  walEnabled: ${backendHealth.walEnabled}`);
+      if (backendHealth.busyTimeoutMs) lines.push(`  busyTimeoutMs: ${backendHealth.busyTimeoutMs}`);
+    }
+    
     try { await s.init(); await access(s.dir); lines.push("store access: ok"); } catch (error) { lines.push(`store access: error ${error instanceof Error ? error.message : String(error)}`); }
     try { const state = await s.load(); lines.push(`state: runs=${Object.keys(state.runs).length} agents=${Object.keys(state.agents).length} messages=${Object.keys(state.agentMessages ?? {}).length}`); lines.push(`registry: agents=${Object.keys(state.typedRegistry?.agents ?? {}).length} prompts=${Object.keys(state.typedRegistry?.prompts ?? {}).length} policies=${Object.keys(state.typedRegistry?.policies ?? {}).length}`); } catch (error) { lines.push(`state: error ${error instanceof Error ? error.message : String(error)}`); }
+    
+    // Add migration status
+    try {
+      const { checkMigrationStatus } = await import("./core/storage/sqliteMigration");
+      const status = await checkMigrationStatus({ root: s.root, cwd: s.cwd });
+      lines.push(``);
+      if (status.json?.exists) lines.push(`migration source (JSON): agents=${status.json.counts?.agents ?? "?"} runs=${status.json.counts?.runs ?? "?"}`);
+      if (status.sqlite?.exists) lines.push(`migration target (SQLite): agents=${status.sqlite.counts?.agents ?? "?"} runs=${status.sqlite.counts?.runs ?? "?"}`);
+      if (status.verification && !status.verification.ok) {
+        lines.push(`migration status: MISMATCH (${status.verification.mismatches.map(m => `${m.key}:${m.json}→${m.sqlite}`).join(", ")})`);
+      } else if (status.json?.exists && status.sqlite?.exists) {
+        lines.push(`migration status: VERIFIED`);
+      } else if (status.json?.exists && !status.sqlite?.exists) {
+        lines.push(`migration status: AVAILABLE (run /pam sqlite migrate --backup <dir>)`);
+      }
+    } catch (error) {
+      // Migration check failed, don't block doctor output
+    }
+    
     const cache = getPamCompletionCache(); lines.push(`completion cache: ${cache.updatedAt ?? "not refreshed"} refs=${cache.refs.length} agents=${cache.agents.length}`);
-    lines.push(`backend: daemonEndpoint=${process.env.PAM_DAEMON_ENDPOINT ?? "auto"} daemonDisabled=${process.env.PAM_DAEMON_DISABLED ?? "false"}`);
+    lines.push(`daemon: endpoint=${process.env.PAM_DAEMON_ENDPOINT ?? "auto"} disabled=${process.env.PAM_DAEMON_DISABLED ?? "false"}`);
     lines.push(`session log: ${getSessionPath(ctx) ?? "unavailable"}`);
     notify(ctx, `PAM doctor\n${lines.join("\n")}`, lines.some(line => line.includes("error")) ? "warning" : "info");
   }
   async function handleHelp(args: unknown, ctx: any): Promise<void> { const topic = nonFlags(commandParts(args)).join(" "); const aliases: Record<string, string> = { feedback: "fb", reg: "registry", refs: "refs", "explain-policy": "policy explain" }; const normalized = topic ? aliases[topic] ?? topic : undefined; if (normalized === "refs") { notify(ctx, "Refs use type:id, for example run:abc, invocation:abc, manifest:abc, agent:repo-summarizer, program:std.ralph.loop, revision:rev_123, programRun:pr_123. Short aliases include r:, i:, m:, a:, prog:, rev:, p:, art:, attn:, pr:, nr:, cp:, obs:.", "info"); return; } const command = normalized ? pamCommandByName(normalized) : undefined; if (command) { notify(ctx, formatPamCommandHelp(command), "info"); return; } notify(ctx, `${pamUsage()}\n\nCommands:\n${PAM_TOP_LEVEL_COMMANDS.map(command => `  /pam ${command.name} — ${command.description}`).join("\n")}\n\nTry /pam help fb, /pam help fb note, /pam help registry reload, /pam help run show, /pam help refs, /pam help inbox, /pam help interrupt, or /pam help doctor.`, "info"); }
+  async function handleSqlite(args: unknown, ctx: any): Promise<void> {
+    const parts = commandParts(args);
+    const cmd = parts[0];
+    try {
+      const { checkMigrationStatus, migrateJsonStoreToSqlite, exportSqliteToJson } = await import("./core/storage/sqliteMigration");
+      const s = store();
+      
+      if (!cmd || cmd === "status") {
+        const status = await checkMigrationStatus({ root: s.root, cwd: s.cwd });
+        const lines = [
+          "SQLite Migration Status",
+          "",
+          `Backend: ${s.getBackendKind()}`,
+          ""
+        ];
+        if (status.json?.exists) lines.push(`JSON source: agents=${status.json.counts?.agents ?? "?"} runs=${status.json.counts?.runs ?? "?"}`);
+        if (status.sqlite?.exists) lines.push(`SQLite target: agents=${status.sqlite.counts?.agents ?? "?"} runs=${status.sqlite.counts?.runs ?? "?"}`);
+        if (status.verification) {
+          lines.push(`Verification: ${status.verification.ok ? "MATCHED" : "MISMATCH"}`);
+          if (!status.verification.ok) {
+            status.verification.mismatches.forEach(m => lines.push(`  ${m.key}: json=${m.json} sqlite=${m.sqlite}`));
+          }
+        }
+        notify(ctx, lines.join("\n"), status.ok ? "info" : "warning");
+      } else if (cmd === "migrate") {
+        const backupFlag = parts.indexOf("--backup");
+        const backupDir = backupFlag > 0 ? parts[backupFlag + 1] : undefined;
+        const dryRun = parts.includes("--dry-run");
+        
+        if (!backupDir && !dryRun) {
+          notify(ctx, "Usage: /pam sqlite migrate --backup <dir> [--dry-run]", "error");
+          return;
+        }
+        
+        const report = await migrateJsonStoreToSqlite({
+          root: s.root,
+          cwd: s.cwd,
+          backupDir,
+          dryRun,
+          verify: true
+        });
+        
+        const msg = dryRun ? "[DRY RUN] " : "";
+        notify(ctx, `${msg}Migration ${report.ok ? "succeeded" : "failed"}\n${JSON.stringify(report.counts)}\nReport: ${report.reportPath ?? "(none)"}`, report.ok ? "info" : "warning");
+      } else if (cmd === "export") {
+        const outDir = parts[1] ?? "/tmp/pam-export";
+        const result = await exportSqliteToJson({
+          root: s.root,
+          cwd: s.cwd,
+          outDir
+        });
+        notify(ctx, `Exported to ${outDir}\nstate.json: ${result.statePath}\nevents.jsonl: ${result.eventsPath}\nmanifest: ${outDir}/export-manifest.json`, "info");
+      } else if (cmd === "verify") {
+        const status = await checkMigrationStatus({ root: s.root, cwd: s.cwd });
+        if (!status.verification) {
+          notify(ctx, "No JSON/SQLite pair to verify", "info");
+          return;
+        }
+        notify(ctx, `Verification: ${status.verification.ok ? "OK" : "MISMATCH"}${status.verification.mismatches.length ? "\n" + status.verification.mismatches.map(m => `${m.key}: json=${m.json} sqlite=${m.sqlite}`).join("\n") : ""}`, status.verification.ok ? "info" : "warning");
+      } else {
+        notify(ctx, "Usage: /pam sqlite [status|migrate|verify|export]\n  status - Show migration status\n  migrate --backup <dir> - Migrate JSON to SQLite with backup\n  verify - Verify JSON/SQLite consistency\n  export <dir> - Export SQLite back to JSON", "info");
+      }
+    } catch (error) {
+      notify(ctx, `SQLite command error: ${error instanceof Error ? error.message : String(error)}`, "error");
+    }
+  }
   const dispatchPam = async (group: string | undefined, rest: string, ctx: any) => {
     if (!group || group === "home") return handlePamPalette(rest, ctx);
     if (group === "help") return handleHelp(rest, ctx);
@@ -378,16 +507,12 @@ export function registerUi(pi: ExtensionAPI): void {
     if (group === "resume") return handleResume(rest, ctx);
     if (group === "ui") return handleUi(rest, ctx);
     if (group === "doctor") return handleDoctor(rest, ctx);
+    if (group === "sqlite") return handleSqlite(rest, ctx);
     if (group === "agents") return handleRegistry(`agents ${rest}`, ctx);
     if (group === "agent") return handleRegistry(`show agent ${rest}`, ctx);
     if (group === "policies") return handleRegistry(`policies ${rest}`, ctx);
     if (group === "prompts") return handleRegistry(`prompts ${rest}`, ctx);
     if (group === "approve") return handleRegistry(`approve ${rest}`, ctx);
-    if (group === "annotate") return handleAnnotate(rest, ctx, { trailingNoteDefault: true });
-    if (group === "session-find") return handleSessionFind(rest, ctx);
-    if (group === "improve") return handleImprove(rest, ctx);
-    if (group === "protocol") { const p = commandParts(rest); return handleProtocol(["discuss", "iteration", "oracle", "parallel"].includes(p[0] ?? "") ? rest : `discuss ${rest}`, ctx); }
-    if (group === "think") return handleThink(rest, ctx);
     notify(ctx, pamUsage(), "info");
   };
   pi.registerCommand("pam", { description: pamCommandDescription("pam", "Open PAM or run PAM subcommands for agents, runs, registry, audit, and feedback."), getArgumentCompletions: getPamArgumentCompletions, handler: async (args, ctx) => withPamToolServiceContext(ctx, async () => { try { const parts = commandParts(args); await dispatchPam(parts[0], parts.slice(1).join(" "), ctx); } catch (error) { notify(ctx, `PAM command failed: ${error instanceof Error ? error.message : String(error)}`, "error"); } }) });
@@ -401,11 +526,6 @@ export function registerUi(pi: ExtensionAPI): void {
   pi.registerCommand("pam:dashboard", { description: pamCommandDescription("pam:dashboard", "Open the PAM dashboard modal."), handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleDashboard(args, ctx)) });
   pi.registerCommand("pam:manual", { description: pamCommandDescription("pam:manual", "Open the PAM user manual."), handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleManual(args, ctx)) });
   pi.registerCommand("pam:audit", { description: pamCommandDescription("pam:audit", "Generate session/run audit artifacts, gate checks, or operations reports."), handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleAudit(args, ctx)) });
-  pi.registerCommand("pam:annotate", { description: pamCommandDescription("pam:annotate", "Attach an operator annotation to PAM objects or this session."), handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleAnnotate(args, ctx, { trailingNoteDefault: true })) });
-  pi.registerCommand("pam:session-find", { description: pamCommandDescription("pam:session-find", "Search prior Pi sessions for bounded evidence."), handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleSessionFind(args, ctx)) });
-  pi.registerCommand("pam:improve", { description: pamCommandDescription("pam:improve", "Record or list PAM self-improvement notes and decisions."), handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleImprove(args, ctx)) });
-  pi.registerCommand("pam:protocol", { description: pamCommandDescription("pam:protocol", "Record PAM protocol, iteration, oracle, or parallelization notes."), handler: (args, ctx) => withPamToolServiceContext(ctx, () => { const p = commandParts(args); return handleProtocol(["discuss", "iteration", "oracle", "parallel"].includes(p[0] ?? "") ? args : `discuss ${String(args ?? "")}`, ctx); }) });
-  pi.registerCommand("pam:think", { description: pamCommandDescription("pam:think", "Turn freeform feedback into PAM records and evidence searches."), handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleThink(args, ctx)) });
   pi.registerCommand("pam:open", { description: pamCommandDescription("pam:open", "Open the inspector for any PAM object ref."), handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleInspect(args, ctx)) });
   pi.registerCommand("pam:help", { description: pamCommandDescription("pam:help", "Show PAM command help, examples, aliases, refs, and flags."), handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleHelp(args, ctx)) });
   pi.registerCommand("pam:search", { description: pamCommandDescription("pam:search", "Search PAM runs, agents, manifests, policies, and artifacts."), handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleSearch(args, ctx)) });
@@ -426,7 +546,7 @@ export function registerUi(pi: ExtensionAPI): void {
   pi.registerCommand("pam:approve", { description: pamCommandDescription("pam:approve", "Approve and activate an agent draft revision."), handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleRegistry(`approve ${String(args ?? "")}`, ctx)) });
   pi.registerCommand("pam:reg:reload", { description: pamCommandDescription("pam:reg:reload", "Reload trusted local PAM agents, prompts, policies, and programs."), handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleRegistry(`reload ${String(args ?? "")}`, ctx)) });
   pi.registerCommand("pam:fb:annotate", { description: pamCommandDescription("pam:fb:annotate", "Attach an operator annotation to PAM objects or this session."), handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleAnnotate(args, ctx, { trailingNoteDefault: true })) });
-  pi.registerCommand("pam:fb:note", { description: pamCommandDescription("pam:fb:note", "Record a PAM self-improvement note."), handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleImprove(`note ${String(args ?? "")}`, ctx)) });
+  pi.registerCommand("pam:fb:note", { description: pamCommandDescription("pam:fb:note", "Record a PAM feedback note."), handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleImprove(`note ${String(args ?? "")}`, ctx)) });
   pi.registerCommand("pam:fb:decision", { description: pamCommandDescription("pam:fb:decision", "Record a durable PAM design or process decision."), handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleImprove(`decision ${String(args ?? "")}`, ctx)) });
   pi.registerCommand("pam:fb:list", { description: pamCommandDescription("pam:fb:list", "List recent PAM feedback, annotations, and protocol records."), handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleFeedbackList(args, ctx)) });
   pi.registerCommand("pam:fb:protocol", { description: pamCommandDescription("pam:fb:protocol", "Record a PAM protocol or coordination note."), handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleProtocol(`discuss ${String(args ?? "")}`, ctx)) });
@@ -441,4 +561,5 @@ export function registerUi(pi: ExtensionAPI): void {
   pi.registerCommand("pam:interrupt", { description: pamCommandDescription("pam:interrupt", "Soft or hard interrupt active PAM background work."), handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleInterrupt(args, ctx)) });
   pi.registerCommand("pam:resume", { description: pamCommandDescription("pam:resume", "Resume, steer, or follow up to a stored PAM agent session."), handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleResume(args, ctx)) });
   pi.registerCommand("pam:doctor", { description: pamCommandDescription("pam:doctor", "Check PAM extension state, store access, registry, completions, backend, and session logging."), handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleDoctor(args, ctx)) });
+  pi.registerCommand("pam:sqlite", { description: pamCommandDescription("pam:sqlite", "SQLite migration: status, migrate --backup <dir>, verify, or export <dir>."), handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleSqlite(args, ctx)) });
 }

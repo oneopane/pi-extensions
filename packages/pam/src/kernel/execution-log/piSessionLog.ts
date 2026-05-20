@@ -6,8 +6,6 @@ import { readPamExecutionEventsFromSession, type PamReadableSessionLike } from "
 export interface PamPiAppendEntryHost {
   /** Documented Pi SessionManager API for durable custom entries. */
   appendCustomEntry?<T = unknown>(customType: string, data?: T): void | string;
-  /** Legacy/test adapter shape kept for backward compatibility. */
-  appendEntry?<T = unknown>(customType: string, data?: T): void | string;
 }
 
 export interface PiSessionExecutionLogOptions {
@@ -42,7 +40,7 @@ export class PiSessionExecutionLog implements PamExecutionLog {
     });
     event.entryRef = { ...event.entryRef, backend: "pi-session", entryId: event.entryRef?.entryId || event.eventId, customType: eventType };
 
-    const appendCustomEntry = this.options.appendHost?.appendCustomEntry ?? this.options.appendHost?.appendEntry;
+    const appendCustomEntry = this.options.appendHost?.appendCustomEntry;
     if (!appendCustomEntry) throw new Error("PiSessionExecutionLog append requires an appendHost with appendCustomEntry");
     const appendedId = appendCustomEntry.call(this.options.appendHost, eventType, event);
     if (typeof appendedId === "string") event.entryRef.entryId = appendedId;

@@ -4,14 +4,14 @@ import { createPamImprovementKitForServices } from "../integrations/improvementK
 import type { ServiceContext } from "./context";
 import type { FeedbackSeverity } from "@oneopane/shared/improvement";
 
-export type PamAnnotationClassification = "GAP" | "FIX" | "learning" | "note";
+export type PamAnnotationClassification = "GAP" | "FIX" | "note";
 
 export async function linkArtifactService(ctx: ServiceContext, request: { artifactId?: string; path: string; artifactType?: string; mimeType?: string }) { return new RuntimeRepo(ctx.store).linkArtifact({ artifactId: request.artifactId ?? id("artifact"), path: request.path, artifactType: request.artifactType, mimeType: request.mimeType }); }
 export async function readArtifactExcerptService(ctx: ServiceContext, request: { artifactId?: string; path?: string; maxBytes?: number; verifySha256?: string }) { return new RuntimeRepo(ctx.store).readArtifactExcerpt(request); }
 export async function addAttachmentService(ctx: ServiceContext, request: { path: string; attachmentId?: string; mimeType?: string; maxBytes?: number }) { return new RuntimeRepo(ctx.store).addAttachment(request); }
 export async function annotateService(_ctx: ServiceContext, request: { note: string; labels: string[]; severity?: FeedbackSeverity; runId?: string; taskId?: string; agentId?: string; sessionPath?: string; artifactIds?: string[]; classification?: PamAnnotationClassification }) {
   const severities = new Set(["info", "warn", "error", "critical"]);
-  const classifications = new Set(["GAP", "FIX", "learning", "note"]);
+  const classifications = new Set(["GAP", "FIX", "note"]);
   const severity = request.severity ?? "info";
   if (!severities.has(severity)) throw new Error(`Invalid annotation severity: ${severity}`);
   if (request.classification && !classifications.has(request.classification)) throw new Error(`Invalid annotation classification: ${request.classification}`);
@@ -28,6 +28,6 @@ export async function annotateService(_ctx: ServiceContext, request: { note: str
     evidence: (request.artifactIds ?? []).map(ref => ({ kind: "artifact", ref })),
     payload: { classification: request.classification ?? "note", links: { runId: request.runId, taskId: request.taskId, agentId: request.agentId, sessionPath: request.sessionPath, artifactIds: request.artifactIds ?? [] } },
     sessionPath: request.sessionPath,
-    source: { type: "user", id: "pam-compat-annotate" }
+    source: { type: "user", id: "pam-annotate" }
   });
 }

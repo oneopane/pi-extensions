@@ -50,7 +50,7 @@ export async function compileEffectivePolicy(store: MeshStore, request: PamRunAg
   const agentPolicy = agent?.executionPolicy ?? {};
   const requestPolicy: ExecutionPolicy = { dispatchBackend: "sdk" };
   const executionPolicy = mergeExecutionPolicy(mergeExecutionPolicy({ extensions: "normal", tools: "normal", dispatchBackend: "sdk" }, policyFromDefinition), mergeExecutionPolicy(agentPolicy, requestPolicy));
-  executionPolicy.policyId = requestedPolicyId ?? executionPolicy.policyId ?? (executionPolicy.readOnly ? "read-only" : "legacy-default");
+  executionPolicy.policyId = requestedPolicyId ?? executionPolicy.policyId ?? (executionPolicy.readOnly ? "read-only" : "default");
   executionPolicy.availableTools = availableToolsForEffectivePolicy(executionPolicy);
   const limits = { ...(policyRecord?.definition?.limits ?? {}) };
   const policyHash = policyRecord?.policyHash && policyRecord.policyHash !== "builtin" ? policyRecord.policyHash : sha256(stableStringify({ policyDefinition: policyRecord?.definition, executionPolicy, limits }));

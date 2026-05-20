@@ -22,7 +22,6 @@ export interface EffectivePolicy {
   policyId: string;
   policyHash: string;
   policyDefinition?: PolicyDefinition;
-  /** @deprecated compatibility view for callers that still consume ExecutionPolicy directly. */
   executionPolicy: ExecutionPolicy;
   declared: {
     requestPolicyId?: string;

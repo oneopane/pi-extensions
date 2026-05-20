@@ -5,7 +5,7 @@ import { join } from "node:path";
 const roots = process.argv.slice(2).filter(arg => !arg.startsWith("--"));
 const targetRoots = roots.length ? roots : ["../../docs/plans/persistent-agent-mesh-audit-learning/artifacts"];
 const required = ["schemaVersion", "artifactType", "artifactId", "runId", "producedBy", "generatedAt", "repoSnapshot", "inputs", "status", "nextHandoff"];
-const knownTypes = new Set(["implementation", "review", "validation", "meshEvent", "sessionAudit", "runAudit", "gateResult", "testResult", "plan", "contextPacket", "evidenceLedger", "learningCandidate", "learningProposal", "operationalReport"]);
+const knownTypes = new Set(["implementation", "review", "validation", "meshEvent", "sessionAudit", "runAudit", "gateResult", "testResult", "plan", "contextPacket", "evidenceLedger", "operationalReport"]);
 async function files(root: string): Promise<string[]> { const s = await stat(root).catch(() => undefined); if (!s) return []; if (s.isFile()) return root.endsWith(".json") ? [root] : []; const entries = await readdir(root, { withFileTypes: true }); const nested = await Promise.all(entries.map(e => files(join(root, e.name)))); return nested.flat(); }
 function isObject(value: unknown): value is Record<string, unknown> { return !!value && typeof value === "object" && !Array.isArray(value); }
 function ids(items: unknown, key = "id"): Set<string> { return new Set(Array.isArray(items) ? items.map((x: any) => x?.[key]).filter((x: unknown): x is string => typeof x === "string") : []); }
@@ -60,26 +60,10 @@ function lintArtifact(json: any): string[] {
     for (const key of ["run", "tasks", "agents", "finalOutcome", "evidence", "gapCandidates", "sessionAudits", "gateResults", "fixRecords"]) if (!(key in json)) issues.push(`runAuditMissing:${key}`);
     if (Array.isArray(json.tasks) && json.tasks.length > 0 && Array.isArray(json.sessionAudits) && json.sessionAudits.length === 0) issues.push("runAuditNoSessionAuditLinkage");
   }
-  if (json.artifactType === "learningCandidate") {
-    for (const key of ["candidateId", "dedupeKey", "owner", "priority", "frequency", "severity", "evidence", "proposal"]) if (!(key in json)) issues.push(`learningCandidateMissing:${key}`);
-    if (!hasEvidence(json.evidence)) issues.push("learningCandidateMissingEvidence");
-    if (json.proposal?.safeMode !== "proposal-only" || json.proposal?.mutationAllowedBeforeApproval !== false) issues.push("learningCandidateUnsafeMutationPolicy");
-  }
   if (json.artifactType === "operationalReport") {
-    for (const key of ["sourceOfTruth", "redaction", "window", "meshHealth", "auditTrends", "recurrentFailures", "agentQuality", "tokenCostBudgets", "learningImpact", "artifactHealth"]) if (!(key in json)) issues.push(`operationalReportMissing:${key}`);
+    for (const key of ["sourceOfTruth", "redaction", "window", "meshHealth", "auditTrends", "recurrentFailures", "agentQuality", "tokenCostBudgets", "improvementImpact", "artifactHealth"]) if (!(key in json)) issues.push(`operationalReportMissing:${key}`);
     if (json.sourceOfTruth !== false || json.status !== "projection-only") issues.push("operationalReportNotProjectionOnly");
     if (!json.redaction?.notes || !Array.isArray(json.redaction?.redactedFields)) issues.push("operationalReportMissingRedactionPolicy");
-  }
-  if (json.artifactType === "learningProposal") {
-    for (const key of ["proposalId", "candidateId", "lifecycle", "reviewerGate", "proposedChange", "verification", "rollback", "supersedes", "supersededBy"]) if (!(key in json)) issues.push(`learningProposalMissing:${key}`);
-    if (json.proposedChange?.mutationPolicy !== "no-mutation-before-approval") issues.push("learningProposalUnsafeMutationPolicy");
-    if (json.reviewerGate?.required !== true) issues.push("learningProposalMissingReviewerGate");
-    if ((json.lifecycle === "approved" || json.lifecycle === "verified" || json.lifecycle === "rolledBack") && (!json.reviewerGate?.reviewer || !json.reviewerGate?.decidedAt || !hasEvidence(json.reviewerGate?.evidence))) issues.push("learningProposalApprovalMissingReviewerEvidence");
-    if ((json.lifecycle === "verified" || json.lifecycle === "rolledBack") && !json.acceptedAction) issues.push("learningProposalMissingAcceptedAction");
-    if (json.acceptedAction && (!json.acceptedAction.summary || !Array.isArray(json.acceptedAction.evidence))) issues.push("learningProposalInvalidAcceptedAction");
-    if (json.lifecycle === "verified" && (!Array.isArray(json.verification?.commands) || !json.verification.commands.length) && !hasEvidence(json.verification?.evidence)) issues.push("learningProposalVerifiedWithoutEvidence");
-    if (json.rollback?.required !== true || !json.rollback?.pointer) issues.push("learningProposalMissingRollbackPointer");
-    if (json.lifecycle === "rolledBack" && (!hasEvidence(json.rollback?.evidence) || !json.rollback?.rolledBackAt)) issues.push("learningProposalRollbackMissingEvidence");
   }
   return issues;
 }

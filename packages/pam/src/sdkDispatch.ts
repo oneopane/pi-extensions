@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { PAM_FINAL_OUTPUT_TOOL, structuredOutputInstructions } from "./structuredOutput";
-import { searchSessions, sessionExcerpt } from "@oneopane/shared/improvement";
+import { searchSessions, sessionExcerpt } from "./session-search";
 import { queryStructuredArtifact, readStructuredReferences, validateStructuredArtifact } from "./structuredRefs";
 import type { AgentRecord, ArtifactLink, EffectivePolicy, Json, MeshTask, StructuredOutputCapture, StructuredOutputConfig } from "./types";
 

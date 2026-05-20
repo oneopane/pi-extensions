@@ -60,7 +60,7 @@ function sectionPreview(section: NonNullable<PamObjectProjection["sections"]>[nu
   return `${section.title}: ${compactValue(content ?? "", 120)}`;
 }
 function durableTypeLabel(projection: PamObjectProjection): string | undefined {
-  if (["programRun", "nodeRun", "checkpoint", "budgetLedger", "contextHandle", "observation", "agentSessionBinding", "loopRun", "recursiveWorkspace"].includes(projection.ref.type)) return "durable";
+  if (["programRun", "nodeRun", "checkpoint", "budgetLedger", "contextHandle", "observation", "agentSessionBinding"].includes(projection.ref.type)) return "durable";
   return undefined;
 }
 

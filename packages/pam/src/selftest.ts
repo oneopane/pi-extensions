@@ -10,10 +10,9 @@ import { generateRunAudit, generateSessionAudit } from "./audit";
 import { recordSemanticPiEvents } from "./piJsonEvents";
 import { parsePiSession } from "./sessionParser";
 import { executeReadOnlyInquiry } from "./inquiry";
-import { createLearningProposal, enqueueLearningsFromAudits, transitionLearningProposal } from "./learning";
 import { buildLiveRunProjection, writeOperationalReport } from "./reports";
 import persistentAgentMesh from "../index";
-import { ackMessageService, annotateService, auditSessionService, buildThinkMessage, callAgentService, improveService, inspectPamObject, listProgramsService, protocolService, readMessageService, runAgentService, runProgramService, sendMessageService, serviceContext, sessionFindService, statusService, validateSchemaService, warningGateService } from "./services";
+import { ackMessageService, annotateService, auditSessionService, buildPamFeedbackMessage, callAgentService, inspectPamObject, listProgramsService, readMessageService, runAgentService, runProgramService, sendMessageService, serviceContext, sessionFindService, statusService, validateSchemaService, warningGateService } from "./services";
 import { evaluateToolPolicy } from "./policy";
 
 export async function runSelftest(): Promise<{ ok: true; cwd: string; agentId: string; taskId: string; attachmentId: string; annotationId: string; inquiryId: string; operationalReportPath: string; stressTasks: number }> {
@@ -52,19 +51,15 @@ try {
   const replay2 = await store.replay();
   if (!replay2.attachments[attachment.attachmentId]) throw new Error("attachment replay missing");
   const nestedCwd = join(cwd, "sub", "project");
-  await mkdir(join(cwd, ".pi", "agents"), { recursive: true });
-  await writeFile(join(cwd, ".pi", "agents", "nearest.md"), "---\nrole: worker\n---\nnearest project prompt");
   await mkdir(nestedCwd, { recursive: true });
-  const discovered = await discoverAgentDefinitions(nestedCwd, join(cwd, "empty-home"));
-  if (!discovered.some(d => d.name === "nearest" && d.sourceScope === "project" && d.systemPrompt === "nearest project prompt")) throw new Error("nearest ancestor .pi/agents discovery failed");
 
   const registeredTools: Record<string, any> = {};
   const registeredCommands: Record<string, any> = {};
   const eventHandlers: Record<string, any> = {};
   const customMessages: any[] = [];
   persistentAgentMesh({ on(name: string, handler: any) { eventHandlers[name] = handler; }, registerCommand(name: string, command: any) { registeredCommands[name] = command; }, registerTool(tool: any) { registeredTools[tool.name] = tool; }, sendMessage(message: any) { customMessages.push(message); } } as any);
-  const removedCompatToolName = ["pam", "minimal", "sub" + "agent", "compat"].join("_");
-  if (!registeredTools.pam_call_agent || !registeredTools.pam_run_agent || !registeredTools.pam_run_parallel || !registeredTools.pam_chain_agents || !registeredTools.pam_registry || !registeredTools.pam_create_agent || !registeredTools.pam_edit_agent || !registeredTools.pam_approve_agent_revision || !registeredTools.pam_run_composite || !registeredTools.pam_session_search || !registeredTools.pam_session_excerpt || !registeredTools.pam_schema_validate || registeredTools.pam_validate_work || registeredTools.pam_find_sessions || registeredTools[removedCompatToolName]) throw new Error("active PAM tool registration is incorrect");
+  const removedMinimalToolName = ["pam", "minimal", "sub" + "agent"].join("_");
+  if (!registeredTools.pam_call_agent || !registeredTools.pam_run_agent || !registeredTools.pam_run_parallel || !registeredTools.pam_chain_agents || !registeredTools.pam_registry || !registeredTools.pam_create_agent || !registeredTools.pam_edit_agent || !registeredTools.pam_approve_agent_revision || !registeredTools.pam_run_composite || !registeredTools.pam_session_search || !registeredTools.pam_session_excerpt || !registeredTools.pam_schema_validate || registeredTools.pam_validate_work || registeredTools.pam_find_sessions || registeredTools[removedMinimalToolName]) throw new Error("active PAM tool registration is incorrect");
   if (!registeredCommands.pam || !registeredCommands["pam:status"] || !registeredCommands["pam:schema"] || !registeredCommands["pam:fb:note"] || !registeredCommands["pam:latest"] || !registeredCommands["pam:inbox"] || !registeredCommands["pam:doctor"] || !registeredCommands["pam:action"]) throw new Error("phase1/phase3 extension command routing incomplete");
   const programDefs = await listProgramsService(serviceContext(store));
   if (!programDefs.some(program => program.id === "std.ralph.loop") || !programDefs.some(program => program.id === "std.rlm.workspace")) throw new Error("program registry selftest missing standard programs");
@@ -202,29 +197,20 @@ try {
   function cli(command: string[]): any { const result = Bun.spawnSync({ cmd: ["bun", "run", join(import.meta.dir, "cli.ts"), ...command, "--store", "mesh", "--json"], cwd, env: { ...process.env, PAM_LOG_DIR: parityLogDir } }); if (result.exitCode !== 0) throw new Error(`CLI ${command.join(" ")} failed: ${result.stderr.toString()}`); return JSON.parse(result.stdout.toString()); }
   const extensionNotifications = await extensionNotify("pam:status");
   if (!extensionNotifications[0]?.includes(`agents=${directStatus.agents}`)) throw new Error("extension status parity with statusService failed");
-  const directSearch = await sessionFindService(svc, { root: toolSessionDir, query: "alpha", limit: 1, record: true }, { logDir: parityLogDir });
-  const cliSearch = cli(["session", "find", "--root", toolSessionDir, "--query", "alpha", "--limit", "1", "--record", "--log-dir", parityLogDir]);
-  const extensionSearch = await extensionNotify("pam:session-find", `alpha --root ${toolSessionDir} --limit 1 --record true`);
+  const directSearch = await sessionFindService(svc, { root: toolSessionDir, query: "alpha", limit: 1, record: true }, { actorId: "selftest" });
+  const cliSearch = cli(["session", "find", "--root", toolSessionDir, "--query", "alpha", "--limit", "1", "--record"]);
+  const extensionSearch = await extensionNotify("pam:fb:find", `alpha --root ${toolSessionDir} --limit 1 --record true`);
   if (directSearch.results.length !== toolSearch.details.results.length || cliSearch.results.length !== directSearch.results.length || !extensionSearch[0]?.includes("alpha")) throw new Error("session-find service/CLI/extension parity failed");
-  const improved = await improveService(svc, { action: "note", note: "selftest service note", topic: "phase1" }, { logDir: parityLogDir, sessionPath: toolSessionPath });
-  const cliImprove = cli(["improve", "note", "--note", "selftest cli note", "--topic", "phase1", "--session", toolSessionPath, "--log-dir", parityLogDir]);
-  const extensionImprove = await extensionNotify("pam:improve", "note selftest extension note --topic phase1");
-  const improveList = await improveService(svc, { action: "list", n: 3 }, { logDir: parityLogDir });
-  if (!improved.record.id || !cliImprove.record.id || !extensionImprove[0]?.includes("Self-improvement note recorded") || improveList.entries.length < 3) throw new Error("improve service/CLI/extension parity failed");
-  const protocol = await protocolService(svc, { action: "oracle", question: "route this?", kind: "decision" }, { logDir: parityLogDir, sessionPath: toolSessionPath });
-  const cliProtocol = cli(["protocol", "oracle", "--question", "route cli?", "--kind", "decision", "--session", toolSessionPath, "--log-dir", parityLogDir]);
-  const extensionProtocol = await extensionNotify("pam:protocol", "oracle --kind decision --question route-extension?");
-  if (!protocol.record.id || protocol.record.type !== "oracle-routing" || cliProtocol.record.type !== "oracle-routing" || !extensionProtocol[0]?.includes("Oracle routing note recorded")) throw new Error("protocol service/CLI/extension parity failed");
   const directAnnotation = await annotateService(svc, { labels: ["parity"], severity: "info", note: "service mutation", sessionPath: toolSessionPath });
   const cliAnnotation = cli(["annotate", "--labels", "parity", "--note", "cli mutation", "--session", toolSessionPath]);
-  const extensionAnnotation = await extensionNotify("pam:annotate", "--labels parity --note extension-mutation");
+  const extensionAnnotation = await extensionNotify("pam:fb:annotate", "--labels parity --note extension-mutation");
   if (!directAnnotation.id || !cliAnnotation.id || !extensionAnnotation[0]?.includes("Feedback annotation recorded")) throw new Error("annotate feedback service/CLI/extension parity failed");
   const auditOutDir = join(cwd, "audit-parity");
   const directAudit = await auditSessionService(svc, toolSessionPath, auditOutDir);
   const cliAudit = cli(["audit", "session", "--session", toolSessionPath, "--out-dir", auditOutDir]);
   const extensionAudit = await extensionNotify("pam:audit", `session --session ${toolSessionPath} --out-dir ${auditOutDir}`);
   if (!directAudit.path || !cliAudit.path || !extensionAudit[0]?.includes("Session audit generated")) throw new Error("audit service/CLI/extension parity failed");
-  if (!buildThinkMessage("capture this").includes("capture this")) throw new Error("think message service coverage failed");
+  if (!buildPamFeedbackMessage("capture this").includes("capture this")) throw new Error("feedback message service coverage failed");
   const sessionPath = join(cwd, "phase3-session.jsonl");
   await writeFile(sessionPath, [
     { type: "session", version: 3, id: "phase3-session", timestamp: "2026-05-14T00:00:00.000Z", cwd },
@@ -251,16 +237,8 @@ try {
   const sessionAudit = await generateSessionAudit(store, sessionPath, join(cwd, "artifacts"));
   const runAudit = await generateRunAudit(store, task.runId, join(cwd, "artifacts"));
   if (!sessionAudit.audit.inquiryIsolation || !runAudit.audit.inquiryIsolation || !sessionAudit.audit.gates.length || !runAudit.audit.gates.length) throw new Error("audit/gate generation incomplete");
-  const learning = await enqueueLearningsFromAudits(store, [sessionAudit.path, runAudit.path], join(cwd, "artifacts"));
-  if (!learning.candidates.length || !learning.candidates[0].evidence.length || learning.candidates[0].proposal.mutationAllowedBeforeApproval !== false) throw new Error("learning queue did not aggregate safe candidates");
-  const proposal = await createLearningProposal(store, learning.candidates[0].candidateId, join(cwd, "artifacts"));
-  if (proposal.proposal.proposedChange.mutationPolicy !== "no-mutation-before-approval" || proposal.proposal.reviewerGate.status !== "pending" || !proposal.proposal.rollback.pointer) throw new Error("learning proposal lifecycle artifact unsafe");
-  await transitionLearningProposal(store, proposal.proposal.proposalId, "approve", { reviewer: "selftest-reviewer", note: "selftest approval" });
-  await transitionLearningProposal(store, proposal.proposal.proposalId, "record-action", { note: "selftest accepted action", actionType: "runbook", targetPaths: "~/.pi/agent/extensions/pam/README.md", evidence: "selftest-action" });
-  const verifiedProposal = await transitionLearningProposal(store, proposal.proposal.proposalId, "verify", { commands: "bun run selftest", note: "selftest verification" });
-  if (verifiedProposal.lifecycle !== "verified") throw new Error("learning proposal did not verify in Improvement Kit");
   const reportResult = await writeOperationalReport(store, { outDir: join(cwd, "reports"), budgetTokens: 100, budgetCost: 1 });
-  if (reportResult.report.sourceOfTruth !== false || reportResult.report.status !== "projection-only" || !reportResult.report.meshHealth || !reportResult.report.learningImpact || JSON.stringify(reportResult.report).includes("hello") || JSON.stringify(reportResult.report).includes("secret")) throw new Error("operational report is unsafe or incomplete");
+  if (reportResult.report.sourceOfTruth !== false || reportResult.report.status !== "projection-only" || !reportResult.report.meshHealth || !reportResult.report.improvementImpact || JSON.stringify(reportResult.report).includes("hello") || JSON.stringify(reportResult.report).includes("secret")) throw new Error("operational report is unsafe or incomplete");
   const live = await buildLiveRunProjection(store, task.runId) as any;
   if (live.sourceOfTruth !== false || !Array.isArray(live.tasks) || JSON.stringify(live).includes("hello")) throw new Error("live run projection is unsafe or incomplete");
   const stressAgents = [];

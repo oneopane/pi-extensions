@@ -2,6 +2,8 @@
 
 PAM is a Pi-native, typed, durable, role-neutral TypeScript agent runtime and composition SDK.
 
+> **v1 Storage Backend Change**: New PAM stores now default to SQLite for better performance and concurrency. Existing JSON stores are automatically preserved. See "Store and sessions" below for migration options.
+
 It provides:
 
 - typed model-backed and composite agent definitions
@@ -205,20 +207,16 @@ Compatibility/convenience tools still available where useful:
 
 `pam_validate_work` has been removed from the public core surface. Express review/validation loops as typed composite agents or userspace flow code.
 
-## Feedback and learning compatibility
+## Feedback
 
 PAM feedback surfaces are backed by the generic Improvement Kit extension/SDK:
 
 - `/pam fb note|decision|list|annotate|find-session|think|protocol|iteration|oracle|parallel ...`
-- legacy aliases `/pam improve`, `/pam annotate`, `/pam protocol`, `/pam session-find`, and `/pam think`
 - model tool `feedback_record`
-- learning candidate/proposal services used by `learn ...` CLI commands
 
-New feedback annotations, notes, decisions, protocol records, learning candidates, and learning proposals live only in the Improvement Kit store (`IMPROVEMENT_KIT_STORE_DIR`, default `agent/improvement-kit`). Existing PAM commands keep their old names and response shapes where possible, but PAM MeshStore no longer stores `annotations`, `learningCandidates`, or `learningProposals` fields.
+Feedback annotations, notes, decisions, protocol records, improvement candidates, and improvement proposals live only in the Improvement Kit store (`IMPROVEMENT_KIT_STORE_DIR`, default `agent/improvement-kit`). PAM MeshStore runtime state remains focused on PAM orchestration, agents, runs, tasks, policies, manifests, sessions, programs, and durable execution records.
 
-Legacy feedback JSONL import remains available from Improvement Kit via `/fb import-pam`. `PAM_FEEDBACK_LEGACY_MIRROR=1` is limited to old feedback JSONL compatibility paths where still present; it does not recreate MeshStore annotation or learning mirrors.
-
-Improvement proposals remain proposal-only until explicit approval; approval records metadata and does not automatically mutate prompts, skills, schemas, gates, runbooks, or source files. PAM-specific orchestration, MeshStore runtime state, Ralph-like loops, RLM workspaces, agents, runs, tasks, policies, and manifests remain in PAM rather than Improvement Kit.
+Improvement proposals remain proposal-only until explicit approval; approval records metadata and does not automatically mutate prompts, skills, schemas, gates, runbooks, or source files.
 
 ## Agent evolution lifecycle
 
@@ -249,8 +247,47 @@ Reports and invocation records link back to the manifest.
 
 PAM canonical metadata defaults to `~/.pi/agent/pam`:
 
-- `state.json`
-- `events.jsonl`
+**New stores (v1+) default to SQLite**:
+- `pam.sqlite` - SQLite database with normalized runtime tables and event log
+- `state.json` - (created only on demand, for migration/rollback)
+- `events.jsonl` - (created only on demand, for migration/rollback)
+
+**Existing JSON stores preserved**: If you have an existing `state.json` file, PAM will continue using the JSON backend for that store unless you:
+1. Run `/pam sqlite migrate --backup <dir>` to migrate to SQLite, or
+2. Set `PAM_STORE_BACKEND=sqlite` to force SQLite opt-in, or
+3. Explicitly specify a SQLite path with `PAM_SQLITE_PATH`
+
+**Configuration**:
+```bash
+# Use SQLite (new default for new stores)
+PAM_STORE_BACKEND=sqlite
+
+# Force JSON (backward compatibility)
+PAM_STORE_BACKEND=json
+
+# Auto-detect: SQLite if exists, else JSON (default when unset)
+# For new stores: use SQLite
+# For existing JSON stores: stay JSON unless migrated
+
+# SQLite database path (default: ~/.pi/agent/pam/pam.sqlite)
+PAM_SQLITE_PATH=~/.pi/agent/pam/pam.sqlite
+
+# SQLite busy timeout in ms (default: 5000)
+PAM_SQLITE_BUSY_TIMEOUT_MS=5000
+```
+
+**Migration**:
+Use Pi commands to manage migration:
+```
+/pam sqlite status              # Check migration readiness
+/pam sqlite migrate --backup <dir> # Migrate JSON to SQLite with backup
+/pam sqlite verify              # Verify counts match
+/pam sqlite export <dir>        # Export SQLite back to JSON (rollback)
+```
+
+See `docs/sqlite-default-migration.md` for detailed migration procedures.
+
+Other directories:
 - `agents/`
 - `agent-revisions/`
 - `messages/`

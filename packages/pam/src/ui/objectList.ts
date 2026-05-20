@@ -6,7 +6,7 @@ import { listPamObjects, searchPamObjects } from "../services/projections";
 import { openPamObjectInspector } from "./inspectView";
 import { projectionSummaryContent } from "./renderers";
 
-const OBJECT_TYPES: PamObjectType[] = ["run", "task", "invocation", "manifest", "agent", "revision", "policy", "program", "artifact", "flowGraph", "attentionItem", "programRun", "nodeRun", "checkpoint", "budgetLedger", "contextHandle", "observation", "agentSessionBinding", "loopRun", "recursiveWorkspace"];
+const OBJECT_TYPES: PamObjectType[] = ["run", "task", "invocation", "manifest", "agent", "revision", "policy", "program", "artifact", "flowGraph", "attentionItem", "programRun", "nodeRun", "checkpoint", "budgetLedger", "contextHandle", "observation", "agentSessionBinding"];
 
 function contextObject(ctx: unknown): Record<string, any> { return ctx && typeof ctx === "object" ? ctx as Record<string, any> : {}; }
 function hasUi(ctx: unknown): boolean { const c = contextObject(ctx); return c.hasUI === true && !!c.ui; }

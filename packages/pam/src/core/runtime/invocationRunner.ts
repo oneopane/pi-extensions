@@ -76,7 +76,7 @@ export class InvocationRunner {
       const state = await this.store.load();
       const canonicalId = `pam-agent-${normalized.agent}`;
       const existing = state.agents[normalized.agent] ?? state.agents[canonicalId];
-      if (existing) await repo.updateAgentSessionBinding(existing.agentId, { sessionId: existing.agentId, sessionPath: undefined, sessionRoot: undefined, sessionDir: "", bindingStatus: "missing", interactable: false });
+      if (existing) await repo.updateAgentSessionBinding(existing.agentId, { sessionId: existing.agentId, sessionPath: undefined, sessionRoot: undefined, bindingStatus: "missing", interactable: false });
     }
     let { agent, unknown } = await this.resolveAgent(normalized);
     if (normalized.target === "fork") {
@@ -87,7 +87,6 @@ export class InvocationRunner {
       const forkSession = {
         sessionId: id("fork-session"),
         sessionRoot: sourceSession.sessionRoot,
-        sessionDir: sourceSession.sessionDir,
         leafEntryId: sourceSession.leafEntryId,
         lastEntryId: sourceSession.lastEntryId,
         bindingStatus: "sdk-created" as const,

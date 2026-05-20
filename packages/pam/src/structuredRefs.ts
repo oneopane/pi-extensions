@@ -38,7 +38,7 @@ function collectIdLinks(value: unknown, ids = new Set<string>(), seen = new Set<
   if (!value || typeof value !== "object" || seen.has(value)) return ids;
   seen.add(value);
   const o = obj(value);
-  for (const key of ["supports", "covers", "relatedIds", "fixIds", "gapIds", "resolves", "planIds", "requirementIds", "readReceiptIds", "decisionIds", "legacyIds", "dependsOn", "evidenceIds", "recommendedIds"]) for (const item of arr(o[key])) if (typeof item === "string") ids.add(item);
+  for (const key of ["supports", "covers", "relatedIds", "fixIds", "gapIds", "resolves", "planIds", "requirementIds", "readReceiptIds", "decisionIds", "dependsOn", "evidenceIds", "recommendedIds"]) for (const item of arr(o[key])) if (typeof item === "string") ids.add(item);
   for (const child of Array.isArray(value) ? value : Object.values(o)) collectIdLinks(child, ids, seen);
   return ids;
 }

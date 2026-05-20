@@ -122,8 +122,7 @@ const DURABLE_OBJECT_TYPES: ReadonlySet<PamObjectType> = new Set([
   "contextHandle",
   "observation",
   "agentSessionBinding",
-  "loopRun",
-  "recursiveWorkspace"
+
 ]);
 
 function isDurableObjectType(type: PamObjectType): boolean { return DURABLE_OBJECT_TYPES.has(type); }
@@ -1019,7 +1018,6 @@ async function projectAgentSessionBindingObject(ctx: ServiceContext, index: Dura
 
 async function projectDurableObject(ctx: ServiceContext, ref: PamObjectRef): Promise<PamObjectProjection> {
   const index = await loadDurableIndex(ctx);
-  if (ref.type === "loopRun" || ref.type === "recursiveWorkspace") return projectProgramRunObject(ctx, index, { type: "programRun", id: ref.id });
   if (ref.type === "programRun") return projectProgramRunObject(ctx, index, ref);
   if (ref.type === "nodeRun") return projectNodeRunObject(ctx, index, ref);
   if (ref.type === "checkpoint") return projectCheckpointObject(ctx, index, ref);

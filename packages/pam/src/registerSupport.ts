@@ -19,7 +19,6 @@ export function getPamStore(root = process.env.PAM_STORE_DIR ?? DEFAULT_STORE_DI
 }
 
 export const store = () => getPamStore();
-export const logDir = () => process.env.PAM_LOG_DIR ?? "docs/plans/persistent-agent-mesh-audit-learning/logs";
 
 export function safe(value: unknown): JsonObject { return value && typeof value === "object" ? value as JsonObject : {}; }
 export function value(args: string[], name: string, fallback?: string): string | undefined { const eq = args.find(arg => arg.startsWith(`--${name}=`)); if (eq) return eq.slice(name.length + 3); const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : fallback; }
@@ -69,9 +68,9 @@ export function commandParts(args: unknown): string[] {
 }
 
 export function auditUsage(): string { return "Usage: /pam audit session [--session path] [--out-dir path] | /pam audit run --run id [--out-dir path] | /pam audit gates --artifact path | /pam audit report [--out-dir path] | /pam audit live --run id"; }
-export function usageImprove(): string { return "Usage: /pam fb note <text> [--session path] [--topic id] | /pam fb decision --topic id --decision text --reason text [--evidence a,b] | /pam fb list [--n 10] (legacy aliases: /pam improve ...)"; }
-export function usageProtocol(): string { return "Usage: /pam fb protocol <topic> <notes...> | /pam fb iteration --worker n --validator n --reason text | /pam fb oracle --kind decision|architecture --question text --evidence a,b | /pam fb parallel --plan-id id --items a,b,c (legacy aliases: /pam protocol ...)"; }
-export function usageSessionFind(): string { return "Usage: /pam fb find-session <rough description> [--root path] [--limit 10] [--since yyyy-mm-dd] [--record] (legacy alias: /pam session-find)"; }
+export function usageFeedback(): string { return "Usage: /pam fb note <text> [--session path] [--topic id] | /pam fb decision --topic id --decision text --reason text [--evidence a,b] | /pam fb list [--n 10]"; }
+export function usageProtocol(): string { return "Usage: /pam fb protocol <topic> <notes...> | /pam fb iteration --worker n --validator n --reason text | /pam fb oracle --kind decision|architecture --question text --evidence a,b | /pam fb parallel --plan-id id --items a,b,c"; }
+export function usageSessionFind(): string { return "Usage: /pam fb find-session <rough description> [--root path] [--limit 10] [--since yyyy-mm-dd] [--record]"; }
 export function pamUsage(): string { return "Usage: /pam | /pam help [command] | /pam status [--events] | /pam inspect|open <ref> [--branch all] | /pam search [query] | /pam browse <type> [query] | /pam attention | /pam latest [run|invocation|manifest] | /pam failures | /pam monitor [ref] | /pam run [agent] [--input json] | /pam run program <id|--path path> [--input json] | /pam run show <id> | /pam run live <id> | /pam action | /pam queue | /pam dispatch [--task id] | /pam manifest <id> | /pam replay <manifest> | /pam topology|timeline|lineage <ref> | /pam policy explain <ref> | /pam registry reload|agents|programs|policies|prompts|show|approve ... | /pam fb note|decision|annotate|find-session|think|protocol|iteration|oracle|parallel ... | /pam inbox [read|ack id] | /pam interrupt <ref> | /pam resume <ref> <message> | /pam audit ... | /pam artifact link|excerpt ... | /pam schema validate ... | /pam dashboard | /pam manual | /pam doctor"; }
 
 export const RunAgentParams = Type.Object({ agent: Type.String(), task: Type.String(), cwd: Type.Optional(Type.String()), context: Type.Optional(Type.String()), mode: Type.Optional(Type.Union([Type.Literal("normal"), Type.Literal("dry-run"), Type.Literal("shadow")])), timeoutMs: Type.Optional(Type.Number()), artifacts: Type.Optional(Type.Array(Type.String())), model: Type.Optional(Type.String()) });
@@ -140,9 +139,22 @@ export function dashboardLines(snapshot: any): string[] {
   ];
 }
 
-export async function refreshPamUi(ctx: unknown, pamContext = serviceContextForPi(ctx), options: { cheap?: boolean } = {}): Promise<any> {
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: string): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<T>((_, reject) => { timer = setTimeout(() => reject(new Error(message)), timeoutMs); })
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+export async function refreshPamUi(ctx: unknown, pamContext = serviceContextForPi(ctx), options: { cheap?: boolean; timeoutMs?: number } = {}): Promise<any> {
   const attentionService = options.cheap ? cachedAttentionProjectionService : attentionProjectionService;
-  const [snapshot, attention] = await Promise.all([statusSnapshotService(pamContext), attentionService(pamContext, { limit: 5 })]);
+  const refresh = Promise.all([statusSnapshotService(pamContext), attentionService(pamContext, { limit: 5 })]);
+  const [snapshot, attention] = await withTimeout(refresh, options.timeoutMs ?? (options.cheap ? 250 : 2_000), "PAM refresh busy");
   const counts = attention.reduce((acc: Record<string, number>, item: any) => { acc[item.status ?? "open"] = (acc[item.status ?? "open"] ?? 0) + 1; acc[item.severity ?? "info"] = (acc[item.severity ?? "info"] ?? 0) + 1; return acc; }, {});
   const attentionSummary = { open: counts.open ?? 0, acknowledged: counts.acknowledged ?? 0, critical: counts.critical ?? 0, error: counts.error ?? 0, warn: counts.warn ?? 0, info: counts.info ?? 0, items: attention.map(item => ({ ref: `${item.ref.type}:${item.ref.id}`, title: item.title, status: item.status, severity: item.severity, summary: item.summary })) };
   const enriched = { ...snapshot, attention: attentionSummary };

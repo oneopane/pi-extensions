@@ -19,8 +19,7 @@ const REF_TYPES: ReadonlySet<PamObjectType> = new Set([
   "contextHandle",
   "observation",
   "agentSessionBinding",
-  "loopRun",
-  "recursiveWorkspace"
+
 ]);
 
 const REF_ALIASES: Record<string, PamObjectType> = {
@@ -67,12 +66,7 @@ const REF_ALIASES: Record<string, PamObjectType> = {
   asb: "agentSessionBinding",
   agentSessionBinding: "agentSessionBinding",
   agentsessionbinding: "agentSessionBinding",
-  lr: "loopRun",
-  loopRun: "loopRun",
-  looprun: "loopRun",
-  rw: "recursiveWorkspace",
-  recursiveWorkspace: "recursiveWorkspace",
-  recursiveworkspace: "recursiveWorkspace"
+
 };
 
 function refTypeForPrefix(prefix: string): PamObjectType | undefined {
