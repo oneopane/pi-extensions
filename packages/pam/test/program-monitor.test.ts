@@ -1,14 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { MeshStore } from "../src/store";
+import { tempDurableStore } from "./helpers";
 import { serviceContext } from "../src/services/context";
 import { MeshStoreExecutionLog, DurableSessionContextService } from "../src/kernel";
 import { programMonitorProjection } from "../src/ui/programMonitorView";
 import { inspectPamObject } from "../src/services/projections";
 
-async function tempStore() { const root = await mkdtemp(join(tmpdir(), "pam-program-monitor-test-")); const store = new MeshStore(join(root, "store"), root); await store.init(); return store; }
+async function tempStore() { return (await tempDurableStore("pam-program-monitor-test-")).store; }
 
 describe("program monitor projections", () => {
   test("renders monitor projection for ProgramRun and agentSessionBinding refs", async () => {

@@ -1,20 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { tempDurableStore } from "./helpers";
 import { serviceContext } from "../src/services/context";
 import { lineageProjectionService, timelineProjectionService, topologyProjectionService } from "../src/services/projections";
 import { lineageLines } from "../src/ui/lineageView";
 import { timelineLines } from "../src/ui/timelineView";
 import { topologyTreeLines } from "../src/ui/topologyView";
-import { MeshStore } from "../src/store";
+import type { MeshStore } from "../src/store";
 import { DurableObservationService, DurableSessionContextService, MeshStoreExecutionLog } from "../src/kernel";
 
 async function tempStore() {
-  const root = await mkdtemp(join(tmpdir(), "pam-durable-topology-test-"));
-  const store = new MeshStore(join(root, "store"), root);
-  await store.init();
-  return store;
+  return (await tempDurableStore("pam-durable-topology-test-")).store;
 }
 
 async function seedDurableGraph(store: MeshStore) {

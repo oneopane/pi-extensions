@@ -1,18 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { tempDurableStore } from "./helpers";
 import { serviceContext } from "../src/services/context";
 import { inspectPamObject, topologyProjectionService } from "../src/services/projections";
-import { MeshStore } from "../src/store";
 import { MeshStoreExecutionLog } from "../src/kernel";
 import { runRalphLikeLoop, runRlmWorkspace } from "../src/std";
 
 async function tempStore() {
-  const root = await mkdtemp(join(tmpdir(), "pam-loop-rlm-projections-test-"));
-  const store = new MeshStore(join(root, "store"), root);
-  await store.init();
-  return store;
+  return (await tempDurableStore("pam-loop-rlm-projections-test-")).store;
 }
 
 function sectionContent(projection: Awaited<ReturnType<typeof inspectPamObject>>, title: string): any {

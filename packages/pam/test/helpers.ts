@@ -2,7 +2,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fakePi, withEnv } from "../../../test/helpers";
-import { MeshStore, now, sha256Text } from "../src/store";
+import { JsonMeshStoreBackend, MeshStore, now, sha256Text } from "../src/store";
 import { RuntimeRepo } from "../src/core/storage/runtimeRepo";
 import type { AgentDefaults, JsonSchema } from "../src/sdk";
 import type { AgentRecord, ExecutionPolicy, TypedAgentRevisionRecord, TypedDefinitionSummary } from "../src/types";
@@ -12,6 +12,14 @@ export { fakePi, withEnv };
 export async function tempStore(prefix = "pam-test-") {
   const root = await mkdtemp(join(tmpdir(), prefix));
   const store = new MeshStore(join(root, "store"), root);
+  await store.init();
+  return { root, store };
+}
+
+export async function tempDurableStore(prefix = "pam-durable-test-") {
+  const root = await mkdtemp(join(tmpdir(), prefix));
+  const storeRoot = join(root, "store");
+  const store = new MeshStore(storeRoot, root, new JsonMeshStoreBackend(storeRoot, root));
   await store.init();
   return { root, store };
 }
