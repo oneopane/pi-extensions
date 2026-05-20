@@ -14,6 +14,37 @@ export interface SqliteMigrationOptions {
   outDir?: string;
   verify?: boolean;
   dryRun?: boolean;
+  backupDir?: string;
+}
+
+export interface SqliteMigrationBackupManifest {
+  createdAt: string;
+  sourceHashes: { statePath: string; eventsPath: string };
+  sourceCounts: Record<string, number>;
+}
+
+export interface SqliteMigrationStatus {
+  ok: boolean;
+  artifactType: "pamSqliteMigrationStatus";
+  generatedAt: string;
+  json: {
+    exists: boolean;
+    statePath?: string;
+    eventsPath?: string;
+    counts?: Record<string, number>;
+    error?: string;
+  };
+  sqlite: {
+    exists: boolean;
+    sqlitePath?: string;
+    schemaVersion?: string;
+    counts?: Record<string, number>;
+    error?: string;
+  };
+  verification?: {
+    ok: boolean;
+    mismatches: Array<{ key: string; json: number; sqlite: number }>;
+  };
 }
 
 export interface SqliteMigrationCategoryReport {
@@ -34,6 +65,8 @@ export interface SqliteMigrationReport {
   sourceStats: Record<"stateSnapshot" | "meshEvents" | "pamExecutionEvents" | "manifests" | "replayInputs" | "promptSnapshots" | "agentRevisionSources" | "artifactFiles", SqliteMigrationCategoryReport>;
   warnings: string[];
   verification?: { ok: boolean; sqliteCounts: Record<string, number>; mismatches: Array<{ key: string; expected: number; actual: number }> };
+  backupPath?: string;
+  backupManifestPath?: string;
   reportPath?: string;
   reportSha256?: string;
 }
@@ -98,6 +131,24 @@ export async function migrateJsonStoreToSqlite(options: SqliteMigrationOptions =
   const sqlite = options.dryRun ? undefined : new SqliteMeshStoreBackend(options.root, cwd, options.sqlitePath);
   const warnings: string[] = [];
   const sourceStats = emptyStats();
+
+  // Create backup if requested
+  let backupPath: string | undefined;
+  let backupManifestPath: string | undefined;
+  if (options.backupDir && !options.dryRun) {
+    try {
+      await createMigrationBackup({
+        root: options.root,
+        cwd,
+        backupDir: options.backupDir
+      });
+      backupPath = options.backupDir;
+      backupManifestPath = join(options.backupDir, "backup-manifest.json");
+    } catch (error) {
+      throw new Error(`Backup creation failed; migration aborted before writing SQLite data: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
   await json.init();
   await sqlite?.init();
 
@@ -221,6 +272,11 @@ export async function migrateJsonStoreToSqlite(options: SqliteMigrationOptions =
     if (mismatches.length) { report.ok = false; warnings.push(`SQLite verification found ${mismatches.length} count mismatch(es)`); }
   }
 
+  if (backupPath) {
+    report.backupPath = backupPath;
+    report.backupManifestPath = backupManifestPath;
+  }
+
   if (options.outDir) {
     await mkdir(options.outDir, { recursive: true });
     const path = join(options.outDir, `pam-sqlite-migration-${Date.now()}.json`);
@@ -228,5 +284,224 @@ export async function migrateJsonStoreToSqlite(options: SqliteMigrationOptions =
     await writeFile(path, `${JSON.stringify(report, null, 2)}\n`, { mode: 0o600 });
     report.reportSha256 = await sha256File(path);
   }
+
+  // Record migration run for idempotency tracking
+  if (!options.dryRun && sqlite) {
+    try {
+      const migrationId = `mig-${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
+      const stateHash = existsSync(json.statePath) ? await sha256File(json.statePath) : undefined;
+      const eventsHash = existsSync(json.eventsPath) ? await sha256File(json.eventsPath) : undefined;
+      await sqlite.recordMigrationRun({
+        migrationId,
+        sourceStateSha256: stateHash,
+        sourceEventsSha256: eventsHash,
+        status: report.ok ? "completed" : "failed",
+        reportJson: report as any
+      });
+    } catch (error) {
+      warnings.push(`Failed to record migration run: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+
   return report;
+}
+
+/**
+ * Create a backup of JSON store files before migration
+ */
+export async function createMigrationBackup(options: {
+  root?: string;
+  cwd?: string;
+  backupDir: string;
+}): Promise<SqliteMigrationBackupManifest> {
+  const cwd = options.cwd ?? process.cwd();
+  const json = new JsonMeshStoreBackend(options.root, cwd);
+  await json.init();
+
+  // Create backup directory
+  await mkdir(options.backupDir, { recursive: true });
+
+  // Copy state.json
+  let stateHash = "";
+  if (existsSync(json.statePath)) {
+    const backupStatePath = join(options.backupDir, "state.json");
+    await writeFile(backupStatePath, await readFile(json.statePath, "utf8"), { mode: 0o600 });
+    stateHash = await sha256File(backupStatePath);
+  }
+
+  // Copy events.jsonl
+  let eventsHash = "";
+  if (existsSync(json.eventsPath)) {
+    const backupEventsPath = join(options.backupDir, "events.jsonl");
+    await writeFile(backupEventsPath, await readFile(json.eventsPath, "utf8"), { mode: 0o600 });
+    eventsHash = await sha256File(backupEventsPath);
+  }
+
+  // Get current counts for manifest
+  const state = await json.loadState();
+  const sourceCounts = {
+    agents: Object.keys(state.agents).length,
+    runs: Object.keys(state.runs).length,
+    tasks: Object.keys(state.tasks).length,
+    invocations: Object.keys(state.invocations ?? {}).length,
+    backgroundInvocations: Object.keys(state.backgroundInvocations ?? {}).length,
+    attentionItems: Object.keys(state.attentionItems ?? {}).length
+  };
+
+  const manifest: SqliteMigrationBackupManifest = {
+    createdAt: new Date().toISOString(),
+    sourceHashes: { statePath: stateHash, eventsPath: eventsHash },
+    sourceCounts
+  };
+
+  // Write backup manifest
+  const manifestPath = join(options.backupDir, "backup-manifest.json");
+  await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 });
+
+  return manifest;
+}
+
+/**
+ * Check migration status without performing migration
+ */
+export async function checkMigrationStatus(options: {
+  root?: string;
+  cwd?: string;
+  sqlitePath?: string;
+}): Promise<SqliteMigrationStatus> {
+  const cwd = options.cwd ?? process.cwd();
+  const json = new JsonMeshStoreBackend(options.root, cwd);
+  const sqlite = new SqliteMeshStoreBackend(options.root, cwd, options.sqlitePath);
+
+  const status: SqliteMigrationStatus = {
+    ok: true,
+    artifactType: "pamSqliteMigrationStatus",
+    generatedAt: new Date().toISOString(),
+    json: { exists: false },
+    sqlite: { exists: false }
+  };
+
+  // Check JSON
+  try {
+    if (existsSync(json.statePath)) {
+      await json.init();
+      const state = await json.loadState();
+      status.json = {
+        exists: true,
+        statePath: json.statePath,
+        eventsPath: json.eventsPath,
+        counts: {
+          agents: Object.keys(state.agents).length,
+          runs: Object.keys(state.runs).length,
+          tasks: Object.keys(state.tasks).length,
+          invocations: Object.keys(state.invocations ?? {}).length,
+          backgroundInvocations: Object.keys(state.backgroundInvocations ?? {}).length,
+          attentionItems: Object.keys(state.attentionItems ?? {}).length,
+          meshEvents: (await readFile(json.eventsPath, "utf8").catch(() => "")).split("\n").filter(l => l.trim()).length
+        }
+      };
+    }
+  } catch (error) {
+    status.json.error = error instanceof Error ? error.message : String(error);
+    status.ok = false;
+  }
+
+  // Check SQLite
+  try {
+    if (existsSync(sqlite.sqlitePath)) {
+      await sqlite.init();
+      const health = await sqlite.getHealth();
+      const counts = await sqlite.getIndexedCounts();
+      status.sqlite = {
+        exists: true,
+        sqlitePath: sqlite.sqlitePath,
+        schemaVersion: health.schemaVersion,
+        counts
+      };
+    }
+  } catch (error) {
+    status.sqlite.error = error instanceof Error ? error.message : String(error);
+    status.ok = false;
+  }
+
+  // Check verification if both exist
+  if (status.json.exists && status.json.counts && status.sqlite.exists && status.sqlite.counts) {
+    const mismatches: Array<{ key: string; json: number; sqlite: number }> = [];
+    for (const [key, jsonCount] of Object.entries(status.json.counts)) {
+      const sqliteCount = status.sqlite.counts[key] ?? 0;
+      if (jsonCount !== sqliteCount) {
+        mismatches.push({ key, json: jsonCount, sqlite: sqliteCount });
+      }
+    }
+    status.verification = {
+      ok: mismatches.length === 0,
+      mismatches
+    };
+    if (mismatches.length > 0) {
+      status.ok = false;
+    }
+  }
+
+  return status;
+}
+
+/**
+ * Export SQLite data back to JSON format for rollback or inspection
+ */
+export async function exportSqliteToJson(options: {
+  root?: string;
+  cwd?: string;
+  sqlitePath?: string;
+  outDir: string;
+}): Promise<{ statePath: string; eventsPath: string; manifest: Record<string, any> }> {
+  const cwd = options.cwd ?? process.cwd();
+  const sqlite = new SqliteMeshStoreBackend(options.root, cwd, options.sqlitePath);
+  await sqlite.init();
+
+  // Create output directory
+  await mkdir(options.outDir, { recursive: true });
+
+  // Export state from state_snapshots
+  const state = await sqlite.loadState();
+  const statePath = join(options.outDir, "state.json");
+  await writeFile(statePath, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
+
+  // Export events from mesh_events table
+  const events = await sqlite.readMeshEvents({ limit: undefined }); // undefined limit = all
+  const eventsPath = join(options.outDir, "events.jsonl");
+  const eventsLines = events.map(e => JSON.stringify(e)).join("\n");
+  if (eventsLines) {
+    await writeFile(eventsPath, `${eventsLines}\n`, { mode: 0o600 });
+  } else {
+    await writeFile(eventsPath, "", { mode: 0o600 });
+  }
+
+  // Create manifest
+  const manifest = {
+    exportedAt: new Date().toISOString(),
+    sourceBackend: "sqlite",
+    sqlitePath: sqlite.sqlitePath,
+    statePath,
+    eventsPath,
+    counts: {
+      agents: Object.keys(state.agents).length,
+      runs: Object.keys(state.runs).length,
+      tasks: Object.keys(state.tasks).length,
+      invocations: Object.keys(state.invocations ?? {}).length,
+      backgroundInvocations: Object.keys(state.backgroundInvocations ?? {}).length,
+      attentionItems: Object.keys(state.attentionItems ?? {}).length,
+      meshEvents: events.length
+    },
+    stateHash: await sha256File(statePath),
+    eventsHash: eventsLines ? await sha256File(eventsPath) : ""
+  };
+
+  const manifestPath = join(options.outDir, "export-manifest.json");
+  await writeFile(manifestPath, `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 });
+
+  return {
+    statePath,
+    eventsPath,
+    manifest
+  };
 }

@@ -33,11 +33,27 @@ async function openSqlite(path: string): Promise<SyncDatabase> {
 }
 
 function normalizeState(raw: any): MeshState {
-  const state = { ...emptyMeshState(), ...raw, messages: raw?.messages ?? {}, agentMessages: raw?.agentMessages ?? {}, invocations: raw?.invocations ?? {}, backgroundInvocations: raw?.backgroundInvocations ?? {}, gateDecisions: raw?.gateDecisions ?? {}, flowGraphs: raw?.flowGraphs ?? {}, relations: raw?.relations ?? {}, attentionItems: raw?.attentionItems ?? {}, typedRegistry: { agents: raw?.typedRegistry?.agents ?? {}, prompts: raw?.typedRegistry?.prompts ?? {}, policies: raw?.typedRegistry?.policies ?? {} }, typedAgentRevisions: raw?.typedAgentRevisions ?? {}, attachments: raw?.attachments ?? {}, inquiries: raw?.inquiries ?? {} };
-  delete (state as any).annotations;
-  delete (state as any).learningCandidates;
-  delete (state as any).learningProposals;
-  return state;
+  return {
+    schemaVersion: raw?.schemaVersion ?? emptyMeshState().schemaVersion,
+    agents: raw?.agents ?? {},
+    tasks: raw?.tasks ?? {},
+    runs: raw?.runs ?? {},
+    inbox: raw?.inbox ?? [],
+    outbox: raw?.outbox ?? [],
+    messages: raw?.messages ?? {},
+    agentMessages: raw?.agentMessages ?? {},
+    invocations: raw?.invocations ?? {},
+    backgroundInvocations: raw?.backgroundInvocations ?? {},
+    gateDecisions: raw?.gateDecisions ?? {},
+    flowGraphs: raw?.flowGraphs ?? {},
+    relations: raw?.relations ?? {},
+    attentionItems: raw?.attentionItems ?? {},
+    typedRegistry: { agents: raw?.typedRegistry?.agents ?? {}, prompts: raw?.typedRegistry?.prompts ?? {}, policies: raw?.typedRegistry?.policies ?? {} },
+    typedAgentRevisions: raw?.typedAgentRevisions ?? {},
+    artifacts: raw?.artifacts ?? {},
+    attachments: raw?.attachments ?? {},
+    inquiries: raw?.inquiries ?? {}
+  };
 }
 
 function countRows(rows: Array<{ status: string; count: number }>): Record<string, number> {
@@ -47,18 +63,44 @@ function countRows(rows: Array<{ status: string; count: number }>): Record<strin
 function severityRank(severity: AttentionItem["severity"]): number { return { info: 0, warn: 1, error: 2, critical: 3 }[severity]; }
 
 export class SqliteMeshStoreBackend implements PamStoreBackend {
+  readonly kind = "sqlite" as const;
+  readonly capabilities = {
+    transactional: true,
+    projectionTables: true,
+    staleLockRecovery: false
+  };
   private db?: SyncDatabase;
   private updateQueue: Promise<unknown> = Promise.resolve();
   public sqlitePath: string;
+  private slowThresholdMs = (() => {
+    const env = process.env.PAM_STORE_SLOW_MS;
+    return env ? Number(env) : 100; // Default: warn if > 100ms
+  })();
 
   constructor(public root: string = DEFAULT_STORE_DIR, public cwd: string = process.cwd(), sqlitePath = sqlitePathFromEnv(root, cwd)) {
     this.sqlitePath = sqlitePath;
+  }
+
+  private async measureOperation<T>(label: string, fn: () => Promise<T>): Promise<T> {
+    const start = Date.now();
+    try {
+      return await fn();
+    } finally {
+      const elapsed = Date.now() - start;
+      if (elapsed > this.slowThresholdMs && process.env.PAM_STORE_SLOW_WARN !== "0") {
+        console.warn(`[PAM-STORE-SLOW] ${label}: ${elapsed}ms (threshold: ${this.slowThresholdMs}ms)`);
+      }
+    }
   }
 
   private async database(): Promise<SyncDatabase> {
     if (!this.db) {
       await mkdir(dirname(this.sqlitePath), { recursive: true });
       this.db = await openSqlite(this.sqlitePath);
+      const busyTimeoutMs = process.env.PAM_SQLITE_BUSY_TIMEOUT_MS ? Number(process.env.PAM_SQLITE_BUSY_TIMEOUT_MS) : 5000;
+      if (Number.isFinite(busyTimeoutMs) && busyTimeoutMs > 0) {
+        this.db.exec(`pragma busy_timeout = ${busyTimeoutMs}`);
+      }
       this.db.exec("pragma journal_mode = wal");
       this.db.exec("pragma foreign_keys = on");
     }
@@ -69,6 +111,9 @@ export class SqliteMeshStoreBackend implements PamStoreBackend {
     const db = await this.database();
     db.exec(`
       create table if not exists schema_meta (key text primary key, value text not null);
+      -- Compatibility/deprecation layer: state_snapshots remains the v1 full-state source for
+      -- loadState(), export/rollback, and not-yet-normalized MeshState categories. Do not remove
+      -- until all reads can reconstruct state from normalized tables and migration export is table-backed.
       create table if not exists state_snapshots (id integer primary key check (id = 1), raw_json text not null, updated_at text not null);
       create table if not exists mesh_events (event_id text primary key, event_type text not null, generated_at text, raw_json text not null);
       create table if not exists pam_execution_events (event_id text primary key, event_type text not null, timestamp text not null, program_run_id text, node_run_id text, run_id text, task_id text, invocation_id text, entry_id text, raw_json text not null);
@@ -83,6 +128,7 @@ export class SqliteMeshStoreBackend implements PamStoreBackend {
       create table if not exists background_invocations (background_id text primary key, invocation_id text, run_id text, task_id text, agent_id text, status text not null, updated_at text, raw_json text not null);
       create table if not exists attention_items (item_id text primary key, severity text not null, severity_rank integer not null, status text not null, kind text not null, title text not null, summary text, updated_at text, raw_json text not null);
       create table if not exists completion_refs (ref_type text not null, ref_id text not null, label text not null, primary key (ref_type, ref_id));
+      create table if not exists migration_runs (migration_id text primary key, source_state_sha256 text, source_events_sha256 text, started_at text not null, completed_at text, status text not null, report_json text);
       create index if not exists idx_runs_status_updated on runs(status, updated_at desc);
       create index if not exists idx_tasks_run_status_updated on tasks(run_id, status, updated_at desc);
       create index if not exists idx_invocations_run_status_updated on invocations(run_id, status, updated_at desc);
@@ -105,6 +151,8 @@ export class SqliteMeshStoreBackend implements PamStoreBackend {
   }
 
   async loadState(): Promise<MeshState> {
+    // Compatibility/deprecation note: loadState is snapshot-backed in v1. Prefer native
+    // projection queries for hot paths and migrate this to normalized reconstruction later.
     await this.init();
     const row = (await this.database()).prepare("select raw_json from state_snapshots where id = 1").get();
     return normalizeState(row ? JSON.parse(row.raw_json) : emptyMeshState());
@@ -141,7 +189,18 @@ export class SqliteMeshStoreBackend implements PamStoreBackend {
     } catch (error) { db.exec("rollback"); throw error; }
   }
 
-  async updateState<T>(label: string, fn: (state: MeshState) => Promise<T> | T): Promise<T> { void label; const run = this.updateQueue.then(async () => { const state = await this.loadState(); const result = await fn(state); await this.saveState(state); return result; }); this.updateQueue = run.then(() => undefined, () => undefined); return run; }
+  async updateState<T>(label: string, fn: (state: MeshState) => Promise<T> | T): Promise<T> { 
+    const run = this.updateQueue.then(async () => {
+      return this.measureOperation(`updateState(${label})`, async () => {
+        const state = await this.loadState();
+        const result = await fn(state);
+        await this.saveState(state);
+        return result;
+      });
+    });
+    this.updateQueue = run.then(() => undefined, () => undefined);
+    return run;
+  }
 
   async appendMeshEvent(event: MeshEvent): Promise<void> { await this.init(); (await this.database()).prepare("insert or replace into mesh_events(event_id,event_type,generated_at,raw_json) values (?,?,?,?)").run(event.eventId, event.eventType, event.generatedAt, JSON.stringify(event)); }
   async readMeshEvents(filter: MeshEventFilter = {}): Promise<MeshEvent[]> { await this.init(); const where = filter.eventType ? "where event_type = ?" : ""; const limit = filter.limit === undefined ? "" : `limit ${Number(filter.limit)}`; const rows = (await this.database()).prepare(`select raw_json from mesh_events ${where} order by rowid ${limit}`).all(...(filter.eventType ? [filter.eventType] : [])); return rows.map(row => JSON.parse(row.raw_json)); }
@@ -215,6 +274,160 @@ export class SqliteMeshStoreBackend implements PamStoreBackend {
   async listAttentionItems(options: { includeResolved?: boolean; limit?: number } = {}): Promise<AttentionItem[]> { await this.init(); const where = options.includeResolved ? "" : "where status != 'resolved'"; const limit = options.limit === undefined ? "" : `limit ${Number(options.limit)}`; return (await this.database()).prepare(`select raw_json from attention_items ${where} order by severity_rank desc, updated_at desc ${limit}`).all().map(row => JSON.parse(row.raw_json)); }
   async listCompletionRefs(options: { limit?: number } = {}): Promise<CompletionRef[]> { await this.init(); const limit = options.limit === undefined ? "" : `limit ${Number(options.limit)}`; return (await this.database()).prepare(`select ref_id as id, ref_type as type, label from completion_refs order by ref_type, ref_id ${limit}`).all(); }
 
+  async getHealth(): Promise<import("./backend").PamStoreBackendHealth> {
+    try {
+      await this.init();
+      const db = await this.database();
+      const schemaVersion = db.prepare("select value from schema_meta where key = 'schemaVersion'").get()?.value;
+      const journalMode = db.prepare("pragma journal_mode").get()?.journal_mode;
+      const busyTimeoutResult = db.prepare("pragma busy_timeout").get();
+      const busyTimeoutMs = busyTimeoutResult?.timeout ? Number(busyTimeoutResult.timeout) : undefined;
+      const counts = await this.getIndexedCounts();
+      return {
+        backend: "sqlite",
+        initialized: true,
+        schemaVersion: schemaVersion ?? "unknown",
+        sqlitePath: this.sqlitePath,
+        walEnabled: journalMode === "wal",
+        busyTimeoutMs,
+        runtimeCounts: {
+          runs: counts.runs,
+          tasks: counts.tasks,
+          invocations: counts.invocations,
+          backgroundInvocations: counts.backgroundInvocations,
+          meshEvents: counts.meshEvents
+        }
+      };
+    } catch (error) {
+      return {
+        backend: "sqlite",
+        initialized: false,
+        error: error instanceof Error ? error.message : String(error)
+      };
+    }
+  }
+
+  /**
+   * Upsert a single run row into the runs table.
+   * Updates state_snapshots to keep compatibility.
+   */
+  async upsertRun(run: import("../../types").MeshRun): Promise<void> {
+    await this.init();
+    const db = await this.database();
+    db.exec("begin immediate");
+    try {
+      db.prepare("insert or replace into runs(run_id,status,updated_at,raw_json) values (?,?,?,?)").run(
+        run.runId,
+        run.status,
+        run.updatedAt,
+        JSON.stringify(run)
+      );
+      // Refresh state_snapshots for compatibility
+      const state = await this.loadState();
+      state.runs[run.runId] = run;
+      db.prepare("insert or replace into state_snapshots(id, raw_json, updated_at) values (1, ?, ?)").run(
+        JSON.stringify(state),
+        (new Date()).toISOString()
+      );
+      db.exec("commit");
+    } catch (error) {
+      db.exec("rollback");
+      throw error;
+    }
+  }
+
+  /**
+   * Upsert a single task row into the tasks table.
+   * Updates state_snapshots to keep compatibility.
+   */
+  async upsertTask(task: import("../../types").MeshTask): Promise<void> {
+    await this.init();
+    const db = await this.database();
+    db.exec("begin immediate");
+    try {
+      db.prepare("insert or replace into tasks(task_id,run_id,agent_id,status,updated_at,raw_json) values (?,?,?,?,?,?)").run(
+        task.taskId,
+        task.runId,
+        task.agentId,
+        task.status,
+        task.updatedAt,
+        JSON.stringify(task)
+      );
+      // Refresh state_snapshots for compatibility
+      const state = await this.loadState();
+      state.tasks[task.taskId] = task;
+      db.prepare("insert or replace into state_snapshots(id, raw_json, updated_at) values (1, ?, ?)").run(
+        JSON.stringify(state),
+        (new Date()).toISOString()
+      );
+      db.exec("commit");
+    } catch (error) {
+      db.exec("rollback");
+      throw error;
+    }
+  }
+
+  /**
+   * Upsert a single invocation row.
+   */
+  async upsertInvocation(inv: import("../../types").AgentInvocation): Promise<void> {
+    await this.init();
+    const db = await this.database();
+    db.exec("begin immediate");
+    try {
+      db.prepare("insert or replace into invocations(invocation_id,run_id,task_id,agent_id,status,updated_at,raw_json) values (?,?,?,?,?,?,?)").run(
+        inv.invocationId,
+        inv.runId,
+        inv.taskId,
+        inv.targetAgentId,
+        inv.status,
+        inv.updatedAt,
+        JSON.stringify(inv)
+      );
+      const state = await this.loadState();
+      state.invocations[inv.invocationId] = inv;
+      db.prepare("insert or replace into state_snapshots(id, raw_json, updated_at) values (1, ?, ?)").run(
+        JSON.stringify(state),
+        (new Date()).toISOString()
+      );
+      db.exec("commit");
+    } catch (error) {
+      db.exec("rollback");
+      throw error;
+    }
+  }
+
+  /**
+   * Upsert a single background invocation row.
+   */
+  async upsertBackgroundInvocation(bg: import("../../types").BackgroundInvocation): Promise<void> {
+    await this.init();
+    const db = await this.database();
+    db.exec("begin immediate");
+    try {
+      db.prepare("insert or replace into background_invocations(background_id,invocation_id,run_id,task_id,agent_id,status,updated_at,raw_json) values (?,?,?,?,?,?,?,?)").run(
+        bg.backgroundId,
+        bg.invocationId,
+        bg.runId,
+        bg.taskId,
+        bg.agentId,
+        bg.status,
+        bg.updatedAt,
+        JSON.stringify(bg)
+      );
+      const state = await this.loadState();
+      state.backgroundInvocations[bg.backgroundId] = bg;
+      db.prepare("insert or replace into state_snapshots(id, raw_json, updated_at) values (1, ?, ?)").run(
+        JSON.stringify(state),
+        (new Date()).toISOString()
+      );
+      db.exec("commit");
+    } catch (error) {
+      db.exec("rollback");
+      throw error;
+    }
+  }
+
   async importJsonStoreIfEmpty(statePath = join(isAbsolute(this.root) ? this.root : join(this.cwd, this.root), "state.json")): Promise<boolean> {
     await this.init();
     const hasRows = (await this.database()).prepare("select count(*) as count from runs").get()?.count || (await this.database()).prepare("select count(*) as count from tasks").get()?.count;
@@ -223,5 +436,60 @@ export class SqliteMeshStoreBackend implements PamStoreBackend {
     if (!text.trim()) return false;
     await this.saveState(normalizeState(JSON.parse(text)));
     return true;
+  }
+
+  /**
+   * Record a migration run for idempotency and audit
+   */
+  async recordMigrationRun(options: {
+    migrationId: string;
+    sourceStateSha256?: string;
+    sourceEventsSha256?: string;
+    status: "pending" | "completed" | "failed";
+    reportJson?: Record<string, unknown>;
+  }): Promise<void> {
+    await this.init();
+    const db = await this.database();
+    const now_ts = new Date().toISOString();
+    const completedAt = options.status === "pending" ? null : now_ts;
+    db.prepare(
+      "insert or replace into migration_runs (migration_id, source_state_sha256, source_events_sha256, started_at, completed_at, status, report_json) values (?, ?, ?, ?, ?, ?, ?)"
+    ).run(
+      options.migrationId,
+      options.sourceStateSha256 ?? null,
+      options.sourceEventsSha256 ?? null,
+      options.status === "pending" ? now_ts : new Date().toISOString(),
+      completedAt,
+      options.status,
+      options.reportJson ? JSON.stringify(options.reportJson) : null
+    );
+  }
+
+  /**
+   * Get migration run history
+   */
+  async getMigrationHistory(limit: number = 100): Promise<Array<{
+    migrationId: string;
+    sourceStateSha256?: string;
+    sourceEventsSha256?: string;
+    startedAt: string;
+    completedAt?: string;
+    status: string;
+  }>> {
+    await this.init();
+    const db = await this.database();
+    return db
+      .prepare(
+        "select migration_id, source_state_sha256, source_events_sha256, started_at, completed_at, status from migration_runs order by started_at desc limit ?"
+      )
+      .all(limit)
+      .map(row => ({
+        migrationId: row.migration_id,
+        sourceStateSha256: row.source_state_sha256 ?? undefined,
+        sourceEventsSha256: row.source_events_sha256 ?? undefined,
+        startedAt: row.started_at,
+        completedAt: row.completed_at ?? undefined,
+        status: row.status
+      }));
   }
 }

@@ -11,7 +11,7 @@ import { id, inferMimeType, now, REDACTED, sha256File } from "./storeCore";
 
 function deriveRunStatus(tasks: MeshTask[]): MeshRun["status"] { if (tasks.some(t => t.status === "blocked")) return "blocked"; if (tasks.some(t => t.status === "failed")) return "failed"; if (tasks.some(t => t.status === "cancelled")) return "cancelled"; if (tasks.some(t => t.status === "running")) return "running"; if (tasks.some(t => t.status === "queued")) return "open"; return tasks.length ? "succeeded" : "open"; }
 
-type CreateAgentArgs = { agentId?: string; role: string; cwd?: string; sessionDir?: string; sessionPath?: string; sessionId?: string; sessionRoot?: string; model?: string; profile?: string; systemPrompt?: string; maxDepth?: number; importMetadata?: AgentImportMetadata; executionPolicy?: ExecutionPolicy };
+type CreateAgentArgs = { agentId?: string; role: string; cwd?: string; sessionPath?: string; sessionId?: string; sessionRoot?: string; model?: string; profile?: string; systemPrompt?: string; maxDepth?: number; importMetadata?: AgentImportMetadata; executionPolicy?: ExecutionPolicy };
 type CreateTaskArgs = { agentId: string; prompt: string; runId?: string; parentTaskId?: string; attachmentIds?: string[]; executionPolicy?: ExecutionPolicy };
 
 function objectRecord(value: unknown): Record<string, unknown> { return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : {}; }
@@ -44,8 +44,8 @@ export class RuntimeRepo {
       if (existing) return existing;
       const at = now();
       const agentId = args.agentId ?? id("agent");
-      const sessionRoot = args.sessionRoot ?? args.sessionDir;
-      const session: AgentSessionRef = { sessionId: args.sessionId ?? agentId, sessionPath: args.sessionPath, sessionRoot, sessionDir: args.sessionDir ?? sessionRoot ?? "", bindingStatus: args.sessionPath || args.sessionId ? "sdk-bound" : "missing", interactable: Boolean(args.sessionPath || args.sessionId) };
+      const sessionRoot = args.sessionRoot;
+      const session: AgentSessionRef = { sessionId: args.sessionId ?? agentId, sessionPath: args.sessionPath, sessionRoot, bindingStatus: args.sessionPath || args.sessionId ? "sdk-bound" : "missing", interactable: Boolean(args.sessionPath || args.sessionId) };
       const agent: AgentRecord = { agentId, role: args.role, status: "enabled", session, cwd: args.cwd ?? this.store.cwd, model: args.model, profile: args.profile, systemPrompt: args.systemPrompt, maxDepth: args.maxDepth ?? 3, remainingDepth: args.maxDepth ?? 3, createdAt: at, updatedAt: at, importMetadata: args.importMetadata, executionPolicy: args.executionPolicy };
       state.agents[agentId] = agent;
       return agent;
@@ -72,8 +72,8 @@ export class RuntimeRepo {
         return existing;
       }
       const agentId = args.agentId ?? id("agent");
-      const sessionRoot = args.sessionRoot ?? args.sessionDir;
-      const session: AgentSessionRef = { sessionId: args.sessionId ?? agentId, sessionPath: args.sessionPath, sessionRoot, sessionDir: args.sessionDir ?? sessionRoot ?? "", bindingStatus: args.sessionPath || args.sessionId ? "sdk-bound" : "missing", interactable: Boolean(args.sessionPath || args.sessionId) };
+      const sessionRoot = args.sessionRoot;
+      const session: AgentSessionRef = { sessionId: args.sessionId ?? agentId, sessionPath: args.sessionPath, sessionRoot, bindingStatus: args.sessionPath || args.sessionId ? "sdk-bound" : "missing", interactable: Boolean(args.sessionPath || args.sessionId) };
       const agent: AgentRecord = { agentId, role: args.role, status: "enabled", session, cwd: args.cwd ?? this.store.cwd, model: args.model, profile: args.profile, systemPrompt: args.systemPrompt, maxDepth: args.maxDepth ?? 3, remainingDepth: args.maxDepth ?? 3, createdAt: at, updatedAt: at, importMetadata: args.importMetadata, executionPolicy: args.executionPolicy };
       state.agents[agentId] = agent;
       return agent;

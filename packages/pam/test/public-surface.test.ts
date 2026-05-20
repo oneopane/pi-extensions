@@ -65,12 +65,9 @@ describe("typed public extension surface", () => {
 
   test("unknown semantic role names fail clearly instead of auto-creating known roles", async () => {
     const store = await tempStore();
-    const result = await callAgentService(serviceContext(store), { agent: "worker", task: "should not auto-create", mode: "dry-run" });
-    expect(result.status).toBe("failed");
-    expect(result.redactedLogs.stderrExcerpt).toContain("Unknown agent: worker");
+    await expect(callAgentService(serviceContext(store), { agent: "worker", task: "should not auto-create", mode: "dry-run" })).rejects.toThrow("No typed agent definition is registered");
     const state = await store.load();
     expect(state.agents["pam-agent-worker"]).toBeUndefined();
-    expect(Object.keys(state.agents).some(id => id.startsWith("pam-unknown-agent-worker"))).toBe(true);
   });
 
   test("canonical PAM command map dispatches attention monitor diff and run projection paths", async () => {
@@ -122,8 +119,6 @@ describe("typed public extension surface", () => {
       await pamHandler("help fb iteration", ctx);
       await specs["pam:schema"].handler(`--artifact ${handoffPath} --definition handoff`, ctx);
       await specs["pam:fb:annotate"].handler("shortcut trailing annotation", ctx);
-      await pamHandler("annotate top-level trailing annotation", ctx);
-      await specs["pam:protocol"].handler("shortcut-topic shortcut protocol note", ctx);
       await pamHandler("fb list --n 20", ctx);
 
       expect(sent.some(message => message.customType === "pam-object-projection" && message.details?.projection?.ref?.type === "attentionItem")).toBe(true);
@@ -133,7 +128,7 @@ describe("typed public extension surface", () => {
       expect(notifications.some(message => message.includes("Usage: /pam inbox"))).toBe(true);
       expect(notifications.some(message => message.includes("Usage: /pam fb iteration"))).toBe(true);
       expect(notifications.some(message => message.includes("Schema validation passed"))).toBe(true);
-      expect(notifications.some(message => message.includes("selftest note") && message.includes("protocol words") && message.includes("trailing annotation words") && message.includes("shortcut trailing annotation") && message.includes("top-level trailing annotation") && message.includes("shortcut protocol note"))).toBe(true);
+      expect(notifications.some(message => message.includes("selftest note") && message.includes("protocol words") && message.includes("trailing annotation words") && message.includes("shortcut trailing annotation"))).toBe(true);
       expect(sent.some(message => message.customType === "pam-object-projection" && message.details?.projection?.ref?.type === "run")).toBe(true);
     } finally {
       if (previousStoreDir === undefined) delete process.env.PAM_STORE_DIR;

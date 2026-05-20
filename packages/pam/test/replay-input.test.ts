@@ -59,7 +59,7 @@ describe("PAM replay input snapshots", () => {
     const agent = await repo.ensureOrUpdateAgentRecord({ agentId: "composite-1", role: "composite", cwd: store.cwd, systemPrompt: "Composite", executionPolicy: { dispatchBackend: "sdk" } }) as AgentRecord;
     const task = await repo.createTaskAndRun({ agentId: agent.agentId, prompt: "Composite prompt" }) as MeshTask;
     const request = { agent: agent.agentId, task: "Composite prompt", compositeInput: { task: "compose" } } as PamRunAgentRequest & { compositeInput: unknown };
-    const manifest = await createInvocationManifest(store, { invocationId: "inv-composite", request, task, agent, executionPolicy: { dispatchBackend: "sdk" }, resolvedPolicy: { policyId: "legacy-default", policyHash: "hash", executionPolicy: { dispatchBackend: "sdk" }, availableTools: [], manifestSnapshot: {}, limits: {} as any } as any });
+    const manifest = await createInvocationManifest(store, { invocationId: "inv-composite", request, task, agent, executionPolicy: { dispatchBackend: "sdk" }, resolvedPolicy: { policyId: "default", policyHash: "hash", executionPolicy: { dispatchBackend: "sdk" }, availableTools: [], manifestSnapshot: {}, limits: {} as any } as any });
     const snapshot = JSON.parse(await readFile(manifest.replayInputRef!.path, "utf8"));
     expect(snapshot.replayMode).toBe("composite-input");
     expect(snapshot.compositeInput).toEqual({ task: "compose" });

@@ -19,9 +19,7 @@ const canonicalRefs: PamObjectRef[] = [
   { type: "budgetLedger", id: "budget-abc" },
   { type: "contextHandle", id: "context-abc" },
   { type: "observation", id: "obs-abc" },
-  { type: "agentSessionBinding", id: "binding-abc" },
-  { type: "loopRun", id: "loop-abc" },
-  { type: "recursiveWorkspace", id: "workspace-abc" }
+  { type: "agentSessionBinding", id: "binding-abc" }
 ];
 
 const aliases: Array<[string, PamObjectRef]> = [
@@ -42,9 +40,7 @@ const aliases: Array<[string, PamObjectRef]> = [
   ["budget:budget-abc", { type: "budgetLedger", id: "budget-abc" }],
   ["ch:context-abc", { type: "contextHandle", id: "context-abc" }],
   ["obs:obs-abc", { type: "observation", id: "obs-abc" }],
-  ["asb:binding-abc", { type: "agentSessionBinding", id: "binding-abc" }],
-  ["lr:loop-abc", { type: "loopRun", id: "loop-abc" }],
-  ["rw:workspace-abc", { type: "recursiveWorkspace", id: "workspace-abc" }]
+  ["asb:binding-abc", { type: "agentSessionBinding", id: "binding-abc" }]
 ];
 
 describe("PAM object references", () => {

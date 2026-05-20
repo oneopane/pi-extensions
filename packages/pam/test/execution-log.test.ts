@@ -99,17 +99,4 @@ describe("PAM execution event log foundation", () => {
     expect(events[0].entryRef?.entryId).toBe("entry-1");
   });
 
-  test("Pi session log remains compatible with legacy appendEntry adapters", async () => {
-    const session = new FakeSession();
-    const log = new PiSessionExecutionLog({
-      appendHost: { appendEntry: (customType, data) => session.appendCustomEntry(customType, data) },
-      session
-    });
-
-    await log.append("pam.checkpoint.created", { checkpointId: "checkpoint-legacy" }, { eventId: "evt-legacy" });
-
-    expect(session.entries).toHaveLength(1);
-    expect(session.entries[0].customType).toBe("pam.checkpoint.created");
-    expect((await log.read()).map(event => event.eventId)).toEqual(["evt-legacy"]);
-  });
 });
