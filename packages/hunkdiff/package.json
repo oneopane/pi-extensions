@@ -7,7 +7,8 @@
   "keywords": ["pi-package", "hunk", "diff", "code-review"],
   "files": ["pi-extension", "skills", "docs", "README.md", "CHANGELOG.md"],
   "scripts": {
-    "test": "bun test test"
+    "test": "bun test test",
+    "coverage": "bun test --coverage test"
   },
   "dependencies": {
     "@earendil-works/pi-ai": "0.74.1",

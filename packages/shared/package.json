@@ -3,6 +3,9 @@
   "private": true,
   "type": "module",
   "version": "0.0.0",
+  "scripts": {
+    "coverage": "bun test --coverage test"
+  },
   "exports": {
     ".": "./src/index.ts",
     "./improvement": "./src/improvement/index.ts",
