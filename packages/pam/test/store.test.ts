@@ -9,6 +9,22 @@ import { migrateJsonStoreToSqlite, checkMigrationStatus, createMigrationBackup, 
 import { RuntimeRepo } from "../src/core/storage/runtimeRepo";
 import { getPamStore } from "../src/registerSupport";
 import { now } from "../src/core/storage/storeCore";
+import { createMeshEvent } from "../src/core/storage/eventLog";
+import type { MeshEvent, MeshRun, MeshTask } from "../src/types";
+
+function testRun(runId: string, overrides: Partial<MeshRun> = {}): MeshRun {
+  const at = now();
+  return { runId, status: "open", rootTaskIds: [], createdAt: at, updatedAt: at, ...overrides };
+}
+
+function testTask(taskId: string, runId: string, overrides: Partial<MeshTask> = {}): MeshTask {
+  const at = now();
+  return { taskId, runId, agentId: "agent-1", prompt: "test", status: "queued", depth: 0, remainingDepth: 0, createdAt: at, updatedAt: at, ...overrides };
+}
+
+function testEvent(cwd: string, eventType: string, extra: Partial<MeshEvent> = {}): MeshEvent {
+  return createMeshEvent(cwd, eventType, extra);
+}
 
 async function tempStore() { const root = await mkdtemp(join(tmpdir(), "pam-store-test-")); return new MeshStore(join(root, "store"), root); }
 async function tempJsonStore() { const root = await mkdtemp(join(tmpdir(), "pam-store-test-")); const storeRoot = join(root, "store"); return new MeshStore(storeRoot, root, new JsonMeshStoreBackend(storeRoot, root)); }
@@ -317,7 +333,8 @@ describe("mesh store durability", () => {
     const jsonStore = new MeshStore(join(root, "store"), root, new JsonMeshStoreBackend(join(root, "store"), root));
     await jsonStore.update("seed", state => { state.agents["a"] = { agentId: "a", role: "assistant", status: "enabled", createdAt: now(), updatedAt: now() } as any; });
 
-    const sqliteStore = new MeshStore(join(root, "store"), root, new SqliteMeshStoreBackend(join(root, "store")));
+    const sqliteBackend = new SqliteMeshStoreBackend(join(root, "store"), root);
+    const sqliteStore = new MeshStore(join(root, "store"), root, sqliteBackend);
     await sqliteStore.update("init", state => state);
 
     const backupDir = join(root, "backup");
@@ -329,7 +346,7 @@ describe("mesh store durability", () => {
     });
 
     expect(report.ok).toBe(true);
-    const migrationHistory = await (sqliteStore.backend as any).getMigrationHistory();
+    const migrationHistory = await sqliteBackend.getMigrationHistory();
     expect(migrationHistory.length).toBeGreaterThan(0);
     expect(migrationHistory[0].status).toMatch(/completed|failed/);
   });
@@ -343,7 +360,7 @@ describe("mesh store durability", () => {
     const sqliteStore = new MeshStore(join(root, "store"), root, new SqliteMeshStoreBackend(join(root, "store")));
     // Migrate JSON to SQLite to ensure data is there
     await migrateJsonStoreToSqlite({ root: join(root, "store"), cwd: root, verify: true });
-    await sqliteStore.appendEvent({ eventId: "ev-1", eventType: "test.exported", generatedAt: now(), inputs: [], outputs: [], redaction: { policyId: "none", applied: false, redactedFields: [] } });
+    await sqliteStore.appendEvent(testEvent(root, "test.exported", { eventId: "ev-1" }));
 
     const exportDir = join(root, "export");
     const { statePath, eventsPath, manifest } = await exportSqliteToJson({
@@ -360,18 +377,13 @@ describe("mesh store durability", () => {
 
   test("upsertRun and upsertTask work on SQLite backend", async () => {
     const root = await mkdtemp(join(tmpdir(), "pam-upsert-test-"));
-    const sqliteStore = new MeshStore(join(root, "store"), root, new SqliteMeshStoreBackend(join(root, "store")));
+    const sqliteBackend = new SqliteMeshStoreBackend(join(root, "store"), root);
+    const sqliteStore = new MeshStore(join(root, "store"), root, sqliteBackend);
     await sqliteStore.init();
 
     // Create a run via upsert
-    const run: any = {
-      runId: "run-1",
-      status: "open",
-      rootTaskIds: [],
-      createdAt: now(),
-      updatedAt: now()
-    };
-    await (sqliteStore.backend as any).upsertRun(run);
+    const run = testRun("run-1");
+    await sqliteBackend.upsertRun(run);
 
     // Verify it was inserted
     const loadedState = await sqliteStore.load();
@@ -379,19 +391,8 @@ describe("mesh store durability", () => {
     expect(loadedState.runs["run-1"].status).toBe("open");
 
     // Create a task via upsert
-    const task: any = {
-      taskId: "task-1",
-      runId: "run-1",
-      agentId: "agent-1",
-      prompt: "test",
-      status: "queued",
-      depth: 0,
-      remainingDepth: 3,
-      createdAt: now(),
-      updatedAt: now(),
-      attachmentIds: []
-    };
-    await (sqliteStore.backend as any).upsertTask(task);
+    const task = testTask("task-1", "run-1", { remainingDepth: 3, attachmentIds: [] });
+    await sqliteBackend.upsertTask(task);
 
     // Verify it was inserted
     const loadedState2 = await sqliteStore.load();
@@ -400,7 +401,7 @@ describe("mesh store durability", () => {
 
     // Upsert with update
     task.status = "running";
-    await (sqliteStore.backend as any).upsertTask(task);
+    await sqliteBackend.upsertTask(task);
 
     const loadedState3 = await sqliteStore.load();
     expect(loadedState3.tasks["task-1"].status).toBe("running");
@@ -408,17 +409,12 @@ describe("mesh store durability", () => {
 
   test("JSON backend upsertRun/upsertTask delegate to updateState", async () => {
     const root = await mkdtemp(join(tmpdir(), "pam-json-upsert-test-"));
-    const jsonStore = new MeshStore(join(root, "store"), root, new JsonMeshStoreBackend(join(root, "store"), root));
+    const jsonBackend = new JsonMeshStoreBackend(join(root, "store"), root);
+    const jsonStore = new MeshStore(join(root, "store"), root, jsonBackend);
     await jsonStore.init();
 
-    const run: any = {
-      runId: "run-1",
-      status: "open",
-      rootTaskIds: [],
-      createdAt: now(),
-      updatedAt: now()
-    };
-    await (jsonStore.backend as any).upsertRun(run);
+    const run = testRun("run-1");
+    await jsonBackend.upsertRun(run);
 
     const loadedState = await jsonStore.load();
     expect(loadedState.runs["run-1"]).toBeDefined();
@@ -501,13 +497,7 @@ describe("mesh store durability", () => {
         // Simulate some async work
         await new Promise(resolve => setTimeout(resolve, Math.random() * 10));
         // Create a run in each update
-        const run: MeshRun = {
-          runId: `run-concurrent-${i}`,
-          status: "open",
-          context: { timestamp: Date.now() },
-          events: [],
-          children: []
-        };
+        const run = testRun(`run-concurrent-${i}`);
         state.runs[run.runId] = run;
         return run;
       })
@@ -534,19 +524,19 @@ describe("mesh store durability", () => {
     const p1 = store.update("first", async (state) => {
       updateOrder.push("first-start");
       await new Promise(resolve => setTimeout(resolve, 10));
-      state.runs["order-1"] = { runId: "order-1", status: "open", context: {}, events: [], children: [] };
+      state.runs["order-1"] = testRun("order-1");
       updateOrder.push("first-end");
     });
 
     const p2 = store.update("second", async (state) => {
       updateOrder.push("second-start");
-      state.runs["order-2"] = { runId: "order-2", status: "open", context: {}, events: [], children: [] };
+      state.runs["order-2"] = testRun("order-2");
       updateOrder.push("second-end");
     });
 
     const p3 = store.update("third", async (state) => {
       updateOrder.push("third-start");
-      state.runs["order-3"] = { runId: "order-3", status: "open", context: {}, events: [], children: [] };
+      state.runs["order-3"] = testRun("order-3");
       updateOrder.push("third-end");
     });
 
@@ -576,12 +566,12 @@ describe("mesh store durability", () => {
 
     // Update store1
     await store1.update("store1-update", (state) => {
-      state.runs["store1-run"] = { runId: "store1-run", status: "open", context: {}, events: [], children: [] };
+      state.runs["store1-run"] = testRun("store1-run");
     });
 
     // Update store2
     await store2.update("store2-update", (state) => {
-      state.runs["store2-run"] = { runId: "store2-run", status: "open", context: {}, events: [], children: [] };
+      state.runs["store2-run"] = testRun("store2-run");
     });
 
     // Verify isolation
@@ -604,13 +594,7 @@ describe("mesh store durability", () => {
 
     // Apply identical operations to both stores
     const runId = "compat-run-1";
-    const run: MeshRun = {
-      runId,
-      status: "open",
-      context: { timestamp: Date.now() },
-      events: [],
-      children: []
-    };
+    const run = testRun(runId);
 
     await jsonStore.update("add-run", (state) => {
       state.runs[runId] = run;
@@ -621,14 +605,11 @@ describe("mesh store durability", () => {
     });
 
     // Add an event to both
-    const event: MeshEvent = {
+    const event = testEvent(root, "test.event", {
       eventId: "ev-1",
-      eventType: "test.event",
-      generatedAt: Date.now(),
       inputs: [{ message: "test" }],
-      outputs: [{ result: "success" }],
-      redaction: { policyId: "none", applied: false, redactedFields: [] }
-    };
+      outputs: [{ result: "success" }]
+    });
 
     await jsonStore.appendEvent(event);
     await sqliteStore.appendEvent(event);
@@ -660,41 +641,21 @@ describe("mesh store durability", () => {
     const taskId = "migration-task-1";
     
     await jsonStore.update("seed-data", (state) => {
-      state.runs[runId] = {
-        runId,
-        status: "open",
-        context: { timestamp: Date.now() },
-        events: [],
-        children: [taskId]
-      };
-      
-      state.tasks[taskId] = {
-        taskId,
-        status: "pending",
-        context: { timestamp: Date.now() },
-        events: [],
-        children: []
-      };
+      state.runs[runId] = testRun(runId, { rootTaskIds: [taskId] });
+      state.tasks[taskId] = testTask(taskId, runId, { agentId: "test-agent", prompt: "migrate this task", remainingDepth: 3 });
 
       // Add an agent
       state.agents["test-agent"] = {
         agentId: "test-agent",
         role: "assistant",
         status: "enabled",
-        createdAt: Date.now(),
-        updatedAt: Date.now()
+        createdAt: now(),
+        updatedAt: now()
       } as any;
     });
 
     // Record an event
-    await jsonStore.appendEvent({
-      eventId: "test-event-1",
-      eventType: "run.created",
-      generatedAt: Date.now(),
-      inputs: [{ runId }],
-      outputs: [],
-      redaction: { policyId: "none", applied: false, redactedFields: [] }
-    });
+    await jsonStore.appendEvent(testEvent(root, "run.created", { eventId: "test-event-1", inputs: [{ runId }] }));
 
     // Capture JSON state before migration
     const jsonStateBefore = await jsonStore.load();
@@ -741,13 +702,7 @@ describe("mesh store durability", () => {
     await jsonStore.init();
 
     await jsonStore.update("seed", (state) => {
-      state.runs["run-1"] = {
-        runId: "run-1",
-        status: "open",
-        context: {},
-        events: [],
-        children: []
-      };
+      state.runs["run-1"] = testRun("run-1");
     });
 
     // First migration
@@ -786,13 +741,7 @@ describe("mesh store durability", () => {
     await originalStore.init();
 
     await originalStore.update("seed", (state) => {
-      state.runs["export-run-1"] = {
-        runId: "export-run-1",
-        status: "open",
-        context: { timestamp: 123456 },
-        events: [],
-        children: []
-      };
+      state.runs["export-run-1"] = testRun("export-run-1", { createdAt: "2026-05-17T00:00:00.000Z", updatedAt: "2026-05-17T00:00:00.000Z" });
     });
 
     const originalState = await originalStore.load();
