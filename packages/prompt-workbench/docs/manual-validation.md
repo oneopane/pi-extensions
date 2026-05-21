@@ -2,6 +2,15 @@
 
 Use this checklist inside an interactive Pi session after `/reload`.
 
+## Automation map
+
+Default automated coverage now handles the non-real-model preflight and structured-output fixture cases below:
+
+- `packages/prompt-workbench/test/model-preflight.test.ts` verifies `/prompt:improve`-style generation fails before model streaming when no active model is selected.
+- `packages/prompt-workbench/test/model-generation.test.ts` and `packages/prompt-workbench/test/model-structured-output.test.ts` cover unsupported structured-output APIs, synthesized artifact drafts, sanitization of malformed `contextUsageClaims`, missing structured tool calls, and preview/export preparation-boundary behavior with controlled model seams.
+
+Keep the remaining interactive checklist for TUI command discovery, overlays, shortcuts, clipboard/export ergonomics, recipe-pack behavior in a live session, and the opt-in Codex real-provider canary. Do not run the Codex canary in default tests or CI; use the manual `real-canaries` workflow or an explicitly gated local run with credentials.
+
 ## Reload and core command discovery
 
 1. Run `/reload` with no external recipe pack installed.
@@ -35,12 +44,14 @@ Then type `/prompt:` and confirm these recipe-generated commands are available:
 
 ## Structured-output checks
 
-1. Use a supported structured-output model API such as `anthropic-messages` or `openai-completions`.
-2. Run `/prompt:improve make this a read-only investigation prompt`.
-3. Confirm generation succeeds through the structured output channel and the manifest/diagnostics, when visible, show forced tool choice and no assistant-text fallback.
+1. Use `openai-codex-responses` for Prompt Workbench structured-output validation.
+2. Enable `PROMPT_WORKBENCH_DEBUG_STRUCTURED_OUTPUT=1`, run `/prompt:improve make this a read-only investigation prompt`, and confirm debug `payload_after.tool_choice` is `{ "type": "function", "name": "prompt_workbench_output" }`.
+3. Confirm debug `final_message` contains an actual `prompt_workbench_output` tool call and generation succeeds through the structured output channel. Manifest/debug metadata should include adapter id `openai-codex-responses`, strategy `payload_hook_named_tool_choice`, capture method, tool-call count, and no assistant-text fallback use.
 4. With a controlled/mock output that calls `prompt_workbench_output` with only `improvedPrompt`, confirm generation succeeds and records `artifact-draft-synthesized`.
-5. Switch to an unsupported structured-output API such as `openai-responses` and confirm Prompt Workbench fails before the model call with a forced tool-choice support error.
-6. Confirm the prepared prompt is shown for preview/export only and is not submitted or executed.
+5. With a controlled/mock output whose `artifactDraft.contextUsageClaims` is a string array, confirm generation preserves valid artifact siblings (objective, deliverable, acceptance criteria, verification, assumptions, ambiguities, open questions, final prompt candidate), drops/sanitizes only `contextUsageClaims`, and records the sanitized path in manifest/debug metadata without a scary UI warning.
+6. With a controlled/mock Codex output that omits `prompt_workbench_output`, confirm generation fails as structured output with `missing-structured-tool-call` rather than using plain assistant text as a prompt artifact.
+7. Switch to an unsupported structured-output API such as `openai-responses`, `anthropic-messages`, or `openai-completions` and confirm Prompt Workbench fails before the model call with `Prompt Workbench structured output currently supports OpenAI Codex Responses only.`
+8. Confirm the prepared prompt is shown for preview/export only and is not submitted or executed.
 
 ## Quick prompt improvement
 

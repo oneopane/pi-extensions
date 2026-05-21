@@ -21,6 +21,11 @@ import { generateAndShowPreviewInOverlay, showPreview } from "./ui/preview-overl
 import { notifyError } from "./ui/common";
 
 const EMPTY_TEMPLATES = new Map<string, PromptTemplate>();
+const INTERNAL_SANITIZATION_DIAGNOSTIC_CODES = new Set(["artifact-field-dropped", "artifact-item-dropped"]);
+
+function isUserVisibleDiagnostic(diagnostic: { code: string }): boolean {
+  return !INTERNAL_SANITIZATION_DIAGNOSTIC_CODES.has(diagnostic.code);
+}
 
 async function generateIntoState(pi: ExtensionAPI, ctx: ExtensionCommandContext, state: ReturnType<typeof createRecipeWorkbenchState>, onStreamUpdate?: () => void): Promise<void> {
   const contextSources = state.options.contextPolicy === "raw-plus-session-tail"
@@ -103,7 +108,9 @@ async function generateIntoState(pi: ExtensionAPI, ctx: ExtensionCommandContext,
       state.generationManifest = result.manifest;
     }
     if (ctx.hasUI) {
-      const warning = [...parsedResult.diagnostics, ...complianceDiagnostics, ...artifact.lint.diagnostics.map(diagnostic => ({ severity: diagnostic.severity === "warning" || diagnostic.severity === "info" ? "warning" as const : "error" as const, code: diagnostic.code, message: diagnostic.message }))].find(diagnostic => diagnostic.severity === "warning");
+      const warning = [...parsedResult.diagnostics, ...complianceDiagnostics, ...artifact.lint.diagnostics.map(diagnostic => ({ severity: diagnostic.severity === "warning" || diagnostic.severity === "info" ? "warning" as const : "error" as const, code: diagnostic.code, message: diagnostic.message }))]
+        .filter(isUserVisibleDiagnostic)
+        .find(diagnostic => diagnostic.severity === "warning");
       if (warning) ctx.ui.notify(`Prompt output warning: ${warning.message}`, "warning");
     }
     updateDraft(state, artifact.renderedPrompt.text, parsedResult.output);

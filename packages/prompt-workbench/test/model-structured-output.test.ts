@@ -30,6 +30,67 @@ describe("prompt workbench structured-output tool extraction", () => {
     expect(result.diagnostics.filter(diagnostic => diagnostic.severity === "error")).toHaveLength(0);
   });
 
+  test("preserves observed Codex artifact fields while dropping malformed context usage claims", () => {
+    const improvedPrompt = "You are helping summarize a software repository for a technical audience.";
+    const result = extractPromptWorkbenchStructuredOutput({
+      content: [
+        {
+          type: "toolCall",
+          name: PROMPT_WORKBENCH_OUTPUT_TOOL_NAME,
+          arguments: {
+            artifactDraft: {
+              schemaVersion: "prompt.artifactDraft.v1",
+              intent: { type: "repository_summary_prompt", target: "Pi" },
+              objective: "Create a clear prompt that asks Pi to summarize a software repository, covering architecture, key files, risks, and suggested next steps.",
+              deliverable: { kind: "prompt", format: "markdown", description: "A direct prompt for repository summarization." },
+              acceptanceCriteria: [
+                { text: "The summary includes architecture, key files, risks, and suggested next steps." },
+                "The prompt tells the downstream model not to invent missing repository details.",
+              ],
+              verification: ["Check that each requested summary section is present."],
+              assumptions: ["The user will provide repository context separately."],
+              ambiguities: [{ text: "No target audience was specified.", blocking: false }],
+              openQuestions: [{ question: "Who is the intended audience for the repository summary?", blocking: false }],
+              contextUsageClaims: [
+                "Used raw capture as the sole source of task intent.",
+                "No external context was used.",
+              ],
+              finalPromptCandidate: improvedPrompt,
+            },
+            improvedPrompt,
+          },
+        },
+      ],
+    });
+
+    expect(result.output?.improvedPrompt).toBe(improvedPrompt);
+    expect(result.output?.artifactDraft?.objective).toContain("summarize a software repository");
+    expect(result.output?.artifactDraft?.deliverable).toMatchObject({ kind: "prompt" });
+    expect(result.output?.artifactDraft?.acceptanceCriteria).toHaveLength(2);
+    expect(result.output?.artifactDraft?.verification).toHaveLength(1);
+    expect(result.output?.artifactDraft?.assumptions).toHaveLength(1);
+    expect(result.output?.artifactDraft?.ambiguities).toHaveLength(1);
+    expect(result.output?.artifactDraft?.openQuestions).toHaveLength(1);
+    expect(result.output?.artifactDraft?.contextUsageClaims).toBeUndefined();
+    expect(result.output?.artifactDraft?.finalPromptCandidate).toBe(improvedPrompt);
+    expect(result.diagnostics.some(diagnostic => diagnostic.code === "artifact-draft-synthesized")).toBe(false);
+  });
+
+  test("synthesizes improvedPrompt from artifactDraft when top-level improvedPrompt is omitted", () => {
+    const { extractPromptWorkbenchStructuredOutput } = require("../model") as typeof import("../model");
+    const result = extractPromptWorkbenchStructuredOutput({
+      content: [{
+        type: "toolCall",
+        name: "prompt_workbench_output",
+        arguments: { artifactDraft: { schemaVersion: "prompt.artifactDraft.v1", finalPromptCandidate: "Final from draft" } },
+      }],
+    });
+
+    expect(result.output?.improvedPrompt).toBe("Final from draft");
+    expect(result.output?.artifactDraft?.finalPromptCandidate).toBe("Final from draft");
+    expect(result.diagnostics.some(diagnostic => diagnostic.code === "improved-prompt-synthesized")).toBe(true);
+  });
+
   test("reports missing or invalid structured tool calls", () => {
     const missing = extractPromptWorkbenchStructuredOutput({ content: [{ type: "text", text: "<improved_prompt>x</improved_prompt>" }] });
     expect(missing.output).toBeUndefined();
@@ -42,13 +103,26 @@ describe("prompt workbench structured-output tool extraction", () => {
     expect(invalid.diagnostics.some(diagnostic => diagnostic.code === "empty-structured-field")).toBe(true);
   });
 
-  test("rejects malformed artifact draft while preserving useful diagnostics", () => {
+  test("drops malformed optional artifact fields without minimal synthesis", () => {
     const result = extractPromptWorkbenchStructuredOutput({
       content: [{ type: "toolCall", name: PROMPT_WORKBENCH_OUTPUT_TOOL_NAME, arguments: { improvedPrompt: "ok", artifactDraft: { acceptanceCriteria: "bad" } } }],
     });
 
-    expect(result.output).toBeUndefined();
-    expect(result.diagnostics.some(diagnostic => diagnostic.code === "invalid-artifact-draft-field")).toBe(true);
+    expect(result.output?.improvedPrompt).toBe("ok");
+    expect(result.output?.artifactDraft).toEqual({});
+    expect(result.diagnostics.some(diagnostic => diagnostic.code === "artifact-field-dropped" && diagnostic.path === "$.acceptanceCriteria")).toBe(true);
+    expect(result.diagnostics.some(diagnostic => diagnostic.code === "artifact-draft-synthesized")).toBe(false);
+  });
+
+  test("synthesizes a minimal draft when artifactDraft root is unusable but improvedPrompt is valid", () => {
+    const result = extractPromptWorkbenchStructuredOutput({
+      content: [{ type: "toolCall", name: PROMPT_WORKBENCH_OUTPUT_TOOL_NAME, arguments: { improvedPrompt: "ok", artifactDraft: "bad" } }],
+    });
+
+    expect(result.output?.improvedPrompt).toBe("ok");
+    expect(result.output?.artifactDraft?.finalPromptCandidate).toBe("ok");
+    expect(result.diagnostics.some(diagnostic => diagnostic.code === "invalid-artifact-draft")).toBe(true);
+    expect(result.diagnostics.some(diagnostic => diagnostic.code === "artifact-draft-synthesized")).toBe(true);
   });
 
   test("uses the last duplicate structured tool call and records a warning", () => {

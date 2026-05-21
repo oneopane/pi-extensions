@@ -20,8 +20,15 @@ export type WorkbenchGenerationManifestInput = {
   providerToolChoiceMode?: string;
   captureMethod?: string;
   forcedToolChoiceMode?: string;
+  adapterId?: string;
+  adapterStrategy?: string;
+  adapterConfidence?: string;
+  toolCallsFound?: number;
+  selectedToolCallIndex?: number;
   assistantTextFallbackAttempted?: boolean;
+  assistantTextFallbackUsed?: boolean;
   synthesized?: boolean;
+  sanitizedArtifactFields?: string[];
   structuredOutputWarnings?: string[];
   fallbackReason?: string;
   parserMode?: string;
@@ -57,8 +64,15 @@ export function createWorkbenchGenerationManifest(input: WorkbenchGenerationMani
       ...(input.providerToolChoiceMode ? { providerToolChoiceMode: input.providerToolChoiceMode } : {}),
       ...(input.captureMethod ? { captureMethod: input.captureMethod } : {}),
       ...(input.forcedToolChoiceMode ? { forcedToolChoiceMode: input.forcedToolChoiceMode } : {}),
+      ...(input.adapterId ? { adapterId: input.adapterId } : {}),
+      ...(input.adapterStrategy ? { adapterStrategy: input.adapterStrategy } : {}),
+      ...(input.adapterConfidence ? { adapterConfidence: input.adapterConfidence } : {}),
+      ...(input.toolCallsFound !== undefined ? { toolCallsFound: input.toolCallsFound } : {}),
+      ...(input.selectedToolCallIndex !== undefined ? { selectedToolCallIndex: input.selectedToolCallIndex } : {}),
       ...(input.assistantTextFallbackAttempted !== undefined ? { assistantTextFallbackAttempted: input.assistantTextFallbackAttempted } : {}),
+      ...(input.assistantTextFallbackUsed !== undefined ? { assistantTextFallbackUsed: input.assistantTextFallbackUsed } : {}),
       ...(input.synthesized !== undefined ? { synthesized: input.synthesized } : {}),
+      ...(input.sanitizedArtifactFields?.length ? { sanitizedArtifactFields: input.sanitizedArtifactFields } : {}),
       ...(input.structuredOutputWarnings ? { structuredOutputWarnings: input.structuredOutputWarnings } : {}),
     },
     ...(input.fallbackReason ? { fallbackReason: input.fallbackReason } : {}),

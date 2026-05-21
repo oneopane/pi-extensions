@@ -207,8 +207,15 @@ export type WorkbenchGenerationManifest = {
     providerToolChoiceMode?: string;
     captureMethod?: string;
     forcedToolChoiceMode?: string;
+    adapterId?: string;
+    adapterStrategy?: string;
+    adapterConfidence?: string;
+    toolCallsFound?: number;
+    selectedToolCallIndex?: number;
     assistantTextFallbackAttempted?: boolean;
+    assistantTextFallbackUsed?: boolean;
     synthesized?: boolean;
+    sanitizedArtifactFields?: string[];
     structuredOutputWarnings?: string[];
   };
   fallbackReason?: string;

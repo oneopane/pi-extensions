@@ -36,6 +36,29 @@ describe("prompt workbench artifact flow", () => {
     expect(artifact.finalPromptSha256).toBe(artifact.renderedPrompt.sha256);
   });
 
+  test("accepts sanitized structured drafts with malformed optional context usage claims", () => {
+    const extraction = extractPromptArtifactDraft({
+      structuredOutput: {
+        improvedPrompt: "# Prompt\nSummarize the repo.",
+        artifactDraft: {
+          objective: "Create a repository summary prompt.",
+          deliverable: { kind: "prompt" },
+          acceptanceCriteria: ["Includes architecture and risks."],
+          contextUsageClaims: ["Used raw capture as the sole source of task intent."] as any,
+          finalPromptCandidate: "# Prompt\nSummarize the repo.",
+        },
+      },
+      rawText: "raw fallback should not be used",
+    });
+
+    expect(extraction.outputChannel).toBe("structuredOutputChannel");
+    expect(extraction.draft?.objective).toBe("Create a repository summary prompt.");
+    expect(extraction.draft?.acceptanceCriteria).toEqual(["Includes architecture and risks."]);
+    expect(extraction.draft?.contextUsageClaims).toBeUndefined();
+    expect(extraction.diagnostics.some(diagnostic => diagnostic.code === "artifact-item-dropped" && diagnostic.path === "$.contextUsageClaims[0]")).toBe(true);
+    expect(extraction.diagnostics.some(diagnostic => diagnostic.code === "structured-artifact-draft-invalid")).toBe(false);
+  });
+
   test("parses prompt_artifact_json fallback before improved_prompt fallback", () => {
     const extraction = extractPromptArtifactDraft({
       rawText: `<prompt_artifact_json>{"objective":"Review safely","finalPromptCandidate":"# Review\\nRead only.","deliverable":{"kind":"review"}}</prompt_artifact_json><improved_prompt>legacy</improved_prompt>`,

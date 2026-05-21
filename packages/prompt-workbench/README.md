@@ -27,7 +27,9 @@ Session persistence uses Pi `custom` entries for compact artifact manifests. Pi'
 
 Prompt Workbench prefers the provider-level `prompt_workbench_output` structured output channel. The channel is side-effect-free and is used only to capture the final prepared prompt/artifact; fallback-parsed text is never executed as a tool.
 
-Structured generation currently requires model APIs with forced tool-choice support. Unsupported APIs fail early with a clear model/API error instead of silently falling back. If the model returns `improvedPrompt` without `artifactDraft`, Workbench synthesizes a minimal draft from that prompt and records an `artifact-draft-synthesized` diagnostic/manifest flag. Assistant-text JSON fallback remains disabled on the strict structured path; legacy XML/text fallback is retained only for compatibility when structured output is not used or a text fallback is explicitly selected after tool setup failure.
+Structured generation is currently Codex-first: Prompt Workbench enables structured output only for the `openai-codex-responses` API through a small shared adapter that forces Codex Responses payloads to use `tool_choice: { type: "function", name: "prompt_workbench_output" }`. Other APIs fail before the model call with a clear Codex-only support error instead of silently falling back.
+
+If the model returns `improvedPrompt` without `artifactDraft`, or supplies a root-unusable draft, Workbench synthesizes a minimal draft from that prompt and records an `artifact-draft-synthesized` diagnostic/manifest flag. Malformed optional nested artifact fields are sanitized more permissively: invalid optional fields/items such as `artifactDraft.contextUsageClaims: string[]` are dropped while valid siblings like objective, deliverable, acceptance criteria, verification, assumptions, ambiguities, open questions, and final prompt candidate are preserved. Sanitized paths are recorded in debug/manifest metadata without noisy UI warnings. Assistant-text JSON fallback remains disabled on the strict structured path; legacy XML/text fallback is retained only when structured output is not used.
 
 ## Artifact, target profiles, and export semantics
 
