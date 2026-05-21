@@ -16,6 +16,7 @@
     },
     "packages/hunkdiff": {
       "name": "@oneopane/hunkdiff",
+      "version": "0.0.0",
       "dependencies": {
         "@earendil-works/pi-ai": "0.74.1",
         "@earendil-works/pi-coding-agent": "0.74.1",
@@ -48,6 +49,7 @@
         "@earendil-works/pi-tui": "0.74.1",
         "@oneopane/shared": "workspace:*",
         "typebox": "^1.1.24",
+        "typescript": "^5.8.3",
         "zod": "^4.4.3",
       },
     },
