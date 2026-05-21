@@ -48,7 +48,7 @@ bun run test
 bun run test:local-gate
 ```
 
-`test:local-gate` is the local deterministic CI replacement. It runs typecheck, package tests, deterministic Pi CLI/RPC smokes, and generated artifact hygiene without real model credentials.
+`test:local-gate` is the canonical local deterministic gate for this repository. Hosted CI is intentionally not required; use this command before larger handoffs. It runs typecheck, package tests, deterministic Pi CLI/RPC smokes, and generated artifact hygiene without real model credentials.
 
 ### 4. Package commands
 
@@ -60,6 +60,11 @@ bun run test:pam
 bun run test:prompt-workbench
 bun run test:hunkdiff
 bun run test:dummy-model
+
+# Process-level deterministic smokes that require pi on PATH
+bun run test:pi-rpc
+bun run test:dummy-model:cli
+bun run test:improvement-kit:rpc
 ```
 
 
@@ -154,7 +159,22 @@ Special case for hunkdiff:
 - Prompt Workbench Codex structured-output canary.
 - PAM real SDK event smoke.
 
-### 11. Generated artifact hygiene
+### 11. Coverage reporting
+
+Coverage scripts are local reporting helpers. They run Bun tests with `--coverage` so you can inspect which files and lines were exercised; they do not enforce thresholds.
+
+```bash
+bun run coverage
+bun run coverage:shared
+bun run coverage:dummy-model
+bun run coverage:hunkdiff
+bun run coverage:improvement-kit
+bun run coverage:prompt-workbench
+```
+
+PAM coverage is intentionally omitted from the aggregate for now because its suite is larger and more integration-heavy; add a dedicated `coverage:pam` only if that report becomes useful.
+
+### 12. Generated artifact hygiene
 
 List ignored/unwanted generated paths:
 
@@ -172,7 +192,7 @@ Prefer `LOG_DIR="$(mktemp -d)"` for Pilotty/manual smokes. Check hygiene with:
 bash scripts/check-generated-artifacts.sh
 ```
 
-### 12. Validation matrix
+### 13. Validation matrix
 
 | Change type | Minimum validation |
 |---|---|
@@ -184,7 +204,7 @@ bash scripts/check-generated-artifacts.sh
 | Dummy model | dummy-model tests + `typecheck:dummy-model` |
 | Cross-package API | affected packages + maybe `typecheck:src` |
 
-### 13. What to report after testing
+### 14. What to report after testing
 
 - Commands run.
 - Pass/fail result.

@@ -42,6 +42,7 @@
     "test": "bun run test:shared && bun run test:prompt-workbench && bun run test:improvement-kit && bun run test:pam && bun run test:hunkdiff && bun run test:dummy-model",
     "test:shared": "cd packages/shared && bun test test",
     "test:improvement-kit": "cd packages/improvement-kit && bun test test",
+    "test:improvement-kit:rpc": "cd packages/improvement-kit && PI_IMPROVEMENT_KIT_RPC_SMOKE=1 bun test test/rpc-commands.test.ts",
     "test:pam": "cd packages/pam && bun test test",
     "test:prompt-workbench": "cd packages/prompt-workbench && bun test test",
     "test:pi-rpc": "cd packages/shared && PI_RPC_EXTENSION_SMOKE=1 bun test test/pi-rpc-smoke.test.ts",
@@ -51,6 +52,12 @@
     "test:hunkdiff": "cd packages/hunkdiff && bun test test",
     "typecheck:dummy-model": "tsc -p packages/dummy-model/tsconfig.json",
     "test:dummy-model": "cd packages/dummy-model && bun test test",
-    "test:dummy-model:cli": "cd packages/dummy-model && PI_DUMMY_MODEL_CLI_SMOKE=1 bun test test/cli-smoke.test.ts"
+    "test:dummy-model:cli": "cd packages/dummy-model && PI_DUMMY_MODEL_CLI_SMOKE=1 bun test test/cli-smoke.test.ts",
+    "coverage": "bun run coverage:shared && bun run coverage:dummy-model && bun run coverage:hunkdiff && bun run coverage:improvement-kit && bun run coverage:prompt-workbench",
+    "coverage:shared": "cd packages/shared && bun test --coverage test",
+    "coverage:dummy-model": "cd packages/dummy-model && bun test --coverage test",
+    "coverage:hunkdiff": "cd packages/hunkdiff && bun test --coverage test",
+    "coverage:improvement-kit": "cd packages/improvement-kit && bun test --coverage test",
+    "coverage:prompt-workbench": "cd packages/prompt-workbench && bun test --coverage test"
   }
 }

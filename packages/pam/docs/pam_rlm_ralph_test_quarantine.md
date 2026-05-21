@@ -47,6 +47,12 @@ Full test suite must be green by final hardening before implementation is consid
 |---|---|---|---|---|---|
 | _none yet_ | | | | | |
 
+## Stabilization note — 2026-05-20
+
+The repository-wide testing improvements review identified stale PAM test failures in these clusters: `test/store.test.ts` type drift/private backend access, invocation manifest fixtures missing typed agent definitions, durable `ProgramRun`/`NodeRun` projection fixtures, attention derivation expectations, and projection/search/completion fixture drift.
+
+Current status: these clusters have been rewritten/fixed rather than quarantined or deleted. `bun run typecheck:test:pam` and `bun run test:pam` are expected to pass. No known PAM tests are quarantined under this policy.
+
 ## Notes
 
 - Prefer rewriting tests around the new event-sourced architecture over patching obsolete assertions.

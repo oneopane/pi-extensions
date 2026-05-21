@@ -36,13 +36,13 @@ bun run typecheck
 bun run test
 ```
 
-Run the local deterministic gate used in place of hosted CI:
+Run the local deterministic gate:
 
 ```bash
 bun run test:local-gate
 ```
 
-The local gate runs typecheck, package tests, deterministic Pi CLI/RPC smokes, and generated artifact hygiene. It does not use real model credentials.
+The local gate is the canonical repository gate; hosted CI is intentionally not required. It runs typecheck, package tests, deterministic Pi CLI/RPC smokes, and generated artifact hygiene. It does not use real model credentials.
 
 The default test matrix covers:
 
@@ -72,6 +72,9 @@ bun run test:pi-rpc
 
 # Exercise dummy/rulebot through real Pi JSON/RPC, including abort behavior.
 bun run test:dummy-model:cli
+
+# Spawn Pi RPC with Improvement Kit and verify /fb and /form discovery.
+bun run test:improvement-kit:rpc
 ```
 
 Optional local Pilotty smokes:
@@ -79,6 +82,17 @@ Optional local Pilotty smokes:
 ```bash
 LOG_DIR="$(mktemp -d)" bash scripts/dummy-model-pilotty-smoke.sh
 LOG_DIR="$(mktemp -d)" bash scripts/pi-extensions-pilotty-e2e.sh
+```
+
+Coverage reports are available locally without thresholds:
+
+```bash
+bun run coverage
+bun run coverage:shared
+bun run coverage:dummy-model
+bun run coverage:hunkdiff
+bun run coverage:improvement-kit
+bun run coverage:prompt-workbench
 ```
 
 Real-model canaries are opt-in only and should not be part of the default gate.
