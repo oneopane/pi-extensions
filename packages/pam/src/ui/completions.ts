@@ -8,6 +8,7 @@ import { executionLogForContext } from "../services/context";
 import { buildDurableExecutionIndex } from "../kernel";
 import { PAM_TOP_LEVEL_COMMANDS } from "./commandMetadata";
 import { listProgramsService } from "../services/programs";
+import { formatLoopCompletionDescription, listPamLoopRunsFromIndex } from "./loopWatchModel";
 
 export interface AutocompleteItem {
   value: string;
@@ -37,10 +38,11 @@ interface CompletionCache {
   messages: AutocompleteItem[];
   tasks: AutocompleteItem[];
   artifacts: AutocompleteItem[];
+  loops: AutocompleteItem[];
   updatedAt?: string;
 }
 
-const cache: CompletionCache = { refs: [], agents: [], prompts: [], policies: [], programs: [], manifests: [], runs: [], invocations: [], revisions: [], messages: [], tasks: [], artifacts: [] };
+const cache: CompletionCache = { refs: [], agents: [], prompts: [], policies: [], programs: [], manifests: [], runs: [], invocations: [], revisions: [], messages: [], tasks: [], artifacts: [], loops: [] };
 
 function uniqueSorted<T extends { value: string; label: string }>(items: T[]): T[] {
   const seen = new Set<string>();
@@ -105,12 +107,13 @@ export async function refreshPamCompletionCache(ctx: ServiceContext): Promise<Co
   cache.messages = uniqueSorted(Object.values(state.agentMessages ?? {}).map((message: any) => ({ value: message.messageId, label: message.messageId, description: `${message.status}${message.subject ? ` · ${message.subject}` : ""}` })));
   cache.tasks = uniqueSorted(Object.values(state.tasks ?? {}).map((task: any) => ({ value: task.taskId, label: `task:${task.taskId}`, description: `${task.status ?? "task"}${task.agentId ? ` · ${task.agentId}` : ""}` })));
   cache.artifacts = uniqueSorted(Object.values(state.artifacts ?? {}).map((artifact: any) => ({ value: artifact.artifactId, label: `artifact:${artifact.artifactId}`, description: artifact.artifactType ?? artifact.mimeType ?? "artifact" })));
+  cache.loops = listPamLoopRunsFromIndex(durable, { limit: 30, includeCompleted: true }).map(loop => ({ value: loop.ref, label: loop.ref, description: formatLoopCompletionDescription(loop) }));
   cache.updatedAt = new Date().toISOString();
-  return { refs: [...cache.refs], agents: [...cache.agents], prompts: [...cache.prompts], policies: [...cache.policies], programs: [...cache.programs], manifests: [...cache.manifests], runs: [...cache.runs], invocations: [...cache.invocations], revisions: [...cache.revisions], messages: [...cache.messages], tasks: [...cache.tasks], artifacts: [...cache.artifacts], updatedAt: cache.updatedAt };
+  return { refs: [...cache.refs], agents: [...cache.agents], prompts: [...cache.prompts], policies: [...cache.policies], programs: [...cache.programs], manifests: [...cache.manifests], runs: [...cache.runs], invocations: [...cache.invocations], revisions: [...cache.revisions], messages: [...cache.messages], tasks: [...cache.tasks], artifacts: [...cache.artifacts], loops: [...cache.loops], updatedAt: cache.updatedAt };
 }
 
 export function getPamCompletionCache(): CompletionCache {
-  return { refs: [...cache.refs], agents: [...cache.agents], prompts: [...cache.prompts], policies: [...cache.policies], programs: [...cache.programs], manifests: [...cache.manifests], runs: [...cache.runs], invocations: [...cache.invocations], revisions: [...cache.revisions], messages: [...cache.messages], tasks: [...cache.tasks], artifacts: [...cache.artifacts], updatedAt: cache.updatedAt };
+  return { refs: [...cache.refs], agents: [...cache.agents], prompts: [...cache.prompts], policies: [...cache.policies], programs: [...cache.programs], manifests: [...cache.manifests], runs: [...cache.runs], invocations: [...cache.invocations], revisions: [...cache.revisions], messages: [...cache.messages], tasks: [...cache.tasks], artifacts: [...cache.artifacts], loops: [...cache.loops], updatedAt: cache.updatedAt };
 }
 
 function completeCandidates(candidates: AutocompleteItem[], currentToken: string): AutocompleteItem[] | null {
@@ -195,6 +198,13 @@ export function getPamArgumentCompletions(argumentPrefix: string): AutocompleteI
     if (current.startsWith("--")) return withPrefix(prefixTokens, flagItems(["--run"]), current);
     return withPrefix(prefixTokens, [...activeWorkRefs(), ...flagItems(["--run"])], current);
   }
+  if (subcommand === "loop") {
+    const action = tokens[1];
+    if (!action || (tokens.length === 2 && !endsWithSpace)) return withPrefix(prefixTokens, values([["watch", "Watch a pamLoop ProgramRun transcript"], ["list", "List active/recent pamLoop ProgramRuns"]]), current);
+    if (action === "watch") return withPrefix(prefixTokens, cache.loops, current);
+    if (action === "list" && current.startsWith("--")) return withPrefix(prefixTokens, flagItems(["--limit"]), current);
+    return null;
+  }
 
   if (subcommand === "help") {
     const topic = tokens[1];
@@ -208,11 +218,12 @@ export function getPamArgumentCompletions(argumentPrefix: string): AutocompleteI
       artifact: [["link", "Link artifact metadata"], ["excerpt", "Read bounded excerpt"]],
       schema: [["validate", "Validate schema/artifact/definition"]],
       policy: [["explain", "Explain policy"], ["list", "List policies"]],
-      inbox: [["read", "Read a message"], ["ack", "Acknowledge a message"]]
+      inbox: [["read", "Read a message"], ["ack", "Acknowledge a message"]],
+      loop: [["watch", "Watch a pamLoop ProgramRun transcript"], ["list", "List active/recent pamLoop ProgramRuns"]]
     };
     if ((topic === "registry" || topic === "reg") && tokens[2] === "show") return withPrefix(prefixTokens, values([["agent", "Show a typed agent"], ["prompt", "Show a prompt"], ["policy", "Show a policy"]]), current);
     if (topic && helpGroups[topic] && (endsWithSpace || tokens.length > 2)) return withPrefix(prefixTokens, values(helpGroups[topic]), current);
-    return withPrefix(prefixTokens, values(["fb", "feedback", "registry", "run", "refs", "audit", "artifact", "schema", "policy", "inbox", "interrupt", "resume", ...PAM_TOP_LEVEL_COMMANDS.map(c => c.name)]), current);
+    return withPrefix(prefixTokens, values(["fb", "feedback", "registry", "run", "refs", "audit", "artifact", "schema", "policy", "inbox", "loop", "interrupt", "resume", ...PAM_TOP_LEVEL_COMMANDS.map(c => c.name)]), current);
   }
 
   if (subcommand === "diff") return withPrefix(prefixTokens, cache.refs.filter(entry => entry.ref.type === "manifest" || entry.ref.type === "revision"), current);

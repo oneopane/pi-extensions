@@ -21,6 +21,9 @@ import { attentionProjectionService } from "./services/projections";
 import { loadInvocationManifestService } from "./services/manifests";
 import { getPamArgumentCompletions, getPamCompletionCache, refreshPamCompletionCache } from "./ui/completions";
 import { openPamDashboardModal } from "./ui/dashboardView";
+import { openPamLoopPicker, formatLoopPickerText } from "./ui/loopPickerView";
+import { openPamLoopWatcher } from "./ui/loopWatcherView";
+import { listPamLoopRuns } from "./ui/loopWatchModel";
 import { openPamManualModal } from "./ui/manualView";
 import { formatPamCommandHelp, PAM_TOP_LEVEL_COMMANDS, pamCommandByName, pamCommandDescription } from "./ui/commandMetadata";
 import { pamFlowFacadeService } from "./facade/flowFacade";
@@ -277,6 +280,26 @@ export function registerUi(pi: ExtensionAPI): void {
   async function handleDispatch(args: unknown, ctx: any): Promise<void> { const parts = commandParts(args); const dryRunValue = value(parts, "dry-run"); const result = await dispatchService(serviceContext(store()), { taskId: value(parts, "task"), dryRun: parts.includes("--dry-run") && dryRunValue !== "false", timeoutMs: Number(value(parts, "timeout-ms", "0")) || undefined }); const summary = result as any; notify(ctx, `Dispatch ${summary.status ?? summary.exitCode ?? "complete"}: ${summary.summary ?? summary.outputRef ?? "complete"}`, summary.status === "failed" || summary.exitCode === 1 ? "error" : "success"); await refreshCompletionCache(); }
   async function handleArtifact(args: unknown, ctx: any): Promise<void> { const parts = commandParts(args); const sub = parts[0] ?? "link"; const rest = parts.slice(1); if (sub === "excerpt") { const result = await readArtifactExcerptService(serviceContext(store()), { path: value(rest, "path") ?? nonFlags(rest)[0], artifactId: value(rest, "id"), maxBytes: Number(value(rest, "max-bytes", "0")) || undefined, verifySha256: value(rest, "sha256") ?? value(rest, "verify-sha256") }); notify(ctx, result.excerpt ?? `Artifact ${result.path} is ${result.policyDecision}; metadata only.`, "info"); return; } if (sub !== "link") { notify(ctx, "Usage: /pam artifact link --path path [--type type] | /pam artifact excerpt --path path [--max-bytes n] [--sha256 hash]", "error"); return; } const path = value(rest, "path") ?? nonFlags(rest)[0]; if (!path) { notify(ctx, "Usage: /pam artifact link --path path [--type type]", "error"); return; } const result = await linkArtifactService(serviceContext(store()), { path, artifactId: value(rest, "id"), artifactType: value(rest, "type"), mimeType: value(rest, "mime") }); notify(ctx, `Artifact linked: ${result.artifactId} ${result.policyDecision ?? "allowed"}`, "success"); await refreshCompletionCache(); }
   async function handleDashboard(_args: unknown, ctx: any): Promise<void> { const serviceCtx = serviceContextForPi(ctx); const snapshot = await refreshPamUi(ctx, serviceCtx); await openPamDashboardModal(pi, ctx, serviceCtx, snapshot, () => refreshPamUi(ctx, serviceCtx)); }
+  async function handleLoop(args: unknown, ctx: any): Promise<void> {
+    const parts = commandParts(args);
+    const sub = parts[0];
+    const serviceCtx = serviceContextForPi(ctx);
+    if (!sub) { await openPamLoopPicker(pi, ctx, serviceCtx); return; }
+    if (sub === "list") {
+      const loops = await listPamLoopRuns(serviceCtx, { limit: Number(value(parts.slice(1), "limit", "30")), includeCompleted: true });
+      notify(ctx, formatLoopPickerText(loops), loops.length ? "info" : "warning");
+      return;
+    }
+    if (sub === "watch") {
+      const raw = nonFlags(parts.slice(1))[0];
+      const ref = raw ? parsePamObjectRef(raw) : undefined;
+      const programRunId = ref?.type === "programRun" ? ref.id : raw?.replace(/^programRun:/, "");
+      if (!programRunId) { notify(ctx, "Usage: /pam loop watch programRun:<id> (or /pam loop watch <id>)", "error"); return; }
+      await openPamLoopWatcher(pi, ctx, serviceCtx, programRunId);
+      return;
+    }
+    notify(ctx, "Usage: /pam loop | /pam loop list [--limit n] | /pam loop watch programRun:<id>", "error");
+  }
   async function handleManual(_args: unknown, ctx: any): Promise<void> { await openPamManualModal(ctx); }
   async function handleSchema(args: unknown, ctx: any): Promise<void> { const parts = commandParts(args); const sub = parts[0] ?? "validate"; const directFlags = sub.startsWith("--"); const rest = sub === "validate" ? parts.slice(1) : parts; if (sub !== "validate" && !directFlags) { notify(ctx, "Usage: /pam schema validate [--schema path] [--artifact path] [--definition name]", "error"); return; } const result = await validateSchemaService(serviceContext(store()), { schemaPath: value(rest, "schema"), artifactPath: value(rest, "artifact"), definition: value(rest, "definition") }); notify(ctx, result.ok ? `Schema validation passed: ${result.schemaPath}` : `Schema validation failed:\n${result.errors.join("\n")}`, result.ok ? "success" : "error"); }
   function filterRegistryRows<T extends { id?: string; description?: string }>(rows: T[], query?: string): T[] { if (!query) return rows; const q = query.toLowerCase(); return rows.filter(row => String(row.id ?? "").toLowerCase().includes(q) || String(row.description ?? "").toLowerCase().includes(q)); }
@@ -528,6 +551,7 @@ export function registerUi(pi: ExtensionAPI): void {
     if (group === "artifact") return handleArtifact(rest, ctx);
     if (group === "schema") return handleSchema(rest, ctx);
     if (group === "dashboard") return handleDashboard(rest, ctx);
+    if (group === "loop") return handleLoop(rest, ctx);
     if (group === "manual") return handleManual(rest, ctx);
     if (group === "audit") return handleAudit(rest, ctx);
     if (group === "registry" || group === "reg") return handleRegistry(rest, ctx);
@@ -556,6 +580,7 @@ export function registerUi(pi: ExtensionAPI): void {
   pi.registerCommand("pam:artifact", { description: pamCommandDescription("pam:artifact", "Link an artifact or read a safe bounded excerpt."), handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleArtifact(args, ctx)) });
   pi.registerCommand("pam:schema", { description: pamCommandDescription("pam:schema", "Validate a PAM schema, artifact, or orchestration definition."), handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleSchema(args, ctx)) });
   pi.registerCommand("pam:dashboard", { description: pamCommandDescription("pam:dashboard", "Open the PAM dashboard modal."), handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleDashboard(args, ctx)) });
+  pi.registerCommand("pam:loop", { description: pamCommandDescription("pam:loop", "Find and watch active/recent PAM loops."), getArgumentCompletions: getPamArgumentCompletions, handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleLoop(args, ctx)) });
   pi.registerCommand("pam:manual", { description: pamCommandDescription("pam:manual", "Open the PAM user manual."), handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleManual(args, ctx)) });
   pi.registerCommand("pam:audit", { description: pamCommandDescription("pam:audit", "Generate session/run audit artifacts, gate checks, or operations reports."), handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleAudit(args, ctx)) });
   pi.registerCommand("pam:open", { description: pamCommandDescription("pam:open", "Open the inspector for any PAM object ref."), handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleInspect(args, ctx)) });

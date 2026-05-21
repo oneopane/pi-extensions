@@ -9,13 +9,16 @@ import { executePamObjectAction } from "../services/actions";
 import { openPamObjectInspector } from "./inspectView";
 import { openLineageView } from "./lineageView";
 import { openPamManualModal } from "./manualView";
+import { openPamLoopWatcher } from "./loopWatcherView";
+import { formatLoopCompletionDescription, listPamLoopRuns } from "./loopWatchModel";
 import { openPolicyTraceView } from "./policyTraceView";
 import { openTimelineView } from "./timelineView";
 import { openTopologyView } from "./topologyView";
 
-type DashboardSectionId = "overview" | "attention" | "runs" | "queue" | "failures" | "annotations" | "manual";
+type DashboardSectionId = "overview" | "activeWork" | "attention" | "runs" | "queue" | "failures" | "annotations" | "manual";
 type DashboardAction =
   | { kind: "inspect"; ref: PamObjectRef }
+  | { kind: "watch-loop"; ref: PamObjectRef }
   | { kind: "manual" }
   | { kind: "timeline"; ref: PamObjectRef }
   | { kind: "topology"; ref: PamObjectRef }
@@ -27,17 +30,19 @@ interface DashboardRow {
   label: string;
   detail?: string;
   ref?: PamObjectRef;
-  action?: "manual";
+  action?: "manual" | "watch-loop";
   muted?: boolean;
 }
 
 interface DashboardData {
   snapshot: any;
+  activeWork: DashboardRow[];
   runs: DashboardRow[];
 }
 
 const SECTIONS: Array<{ id: DashboardSectionId; label: string }> = [
   { id: "overview", label: "Overview" },
+  { id: "activeWork", label: "Active Work" },
   { id: "attention", label: "Attention" },
   { id: "runs", label: "Runs" },
   { id: "queue", label: "Queue" },
@@ -70,8 +75,15 @@ function parseRef(value?: string): PamObjectRef | undefined { return value ? par
 
 async function loadDashboardData(serviceCtx: ServiceContext, snapshot: any): Promise<DashboardData> {
   const runProjections = await listPamObjects(serviceCtx, "run", { limit: 10 }).catch(() => []);
+  const loops = await listPamLoopRuns(serviceCtx, { limit: 10, includeCompleted: true }).catch(() => []);
   return {
     snapshot,
+    activeWork: loops.map(loop => ({
+      label: `${statusMark(loop.status)} loop ${loop.ref}`,
+      detail: formatLoopCompletionDescription(loop),
+      ref: { type: "programRun" as const, id: loop.programRunId },
+      action: "watch-loop" as const
+    })),
     runs: runProjections.map(projection => ({
       label: `${statusMark(projection.status)} ${formatPamObjectRef(projection.ref)} · ${projection.title}`,
       detail: projection.status,
@@ -162,6 +174,7 @@ export class PamDashboardModal implements Component {
 
   private rowsFor(section = this.currentSection()): DashboardRow[] {
     if (section === "overview") return overviewRows(this.data.snapshot);
+    if (section === "activeWork") return this.data.activeWork?.length ? this.data.activeWork : [{ label: "No active or recent PAM loops found.", muted: true }];
     if (section === "attention") return attentionRows(this.data.snapshot);
     if (section === "runs") return this.data.runs.length ? this.data.runs : [{ label: "No runs yet.", muted: true }];
     if (section === "queue") return queueRows(this.data.snapshot);
@@ -194,6 +207,7 @@ export class PamDashboardModal implements Component {
     const row = this.rowsFor()[this.selected];
     if (!row) return;
     if (row.action === "manual" && kind === "inspect") return this.done({ kind: "manual" });
+    if (row.action === "watch-loop" && kind === "inspect" && row.ref) return this.done({ kind: "watch-loop", ref: row.ref });
     if (row.ref) return this.done({ kind, ref: row.ref } as DashboardAction);
   }
 
@@ -316,6 +330,7 @@ export class PamDashboardModal implements Component {
     }
     else if (row.action === "manual") out.push("Press Enter or m to open manual.");
     else out.push("No PAM ref for this row.");
+    if (row?.action === "watch-loop") out.push("Enter opens loop watcher.");
     return out.map(line => fit(line, width));
   }
 
@@ -410,7 +425,8 @@ export async function openPamDashboardModal(
         continue;
       }
     }
-    if (action?.kind === "inspect") await openPamObjectInspector(pi, ctx, serviceCtx, action.ref, { emitMessage: false });
+    if (action?.kind === "watch-loop") await openPamLoopWatcher(pi, ctx, serviceCtx, action.ref.id);
+    else if (action?.kind === "inspect") await openPamObjectInspector(pi, ctx, serviceCtx, action.ref, { emitMessage: false });
     else if (action?.kind === "timeline") await openTimelineView(pi, ctx, serviceCtx, action.ref);
     else if (action?.kind === "topology") await openTopologyView(pi, ctx, serviceCtx, action.ref);
     else if (action?.kind === "lineage") await openLineageView(pi, ctx, serviceCtx, action.ref);

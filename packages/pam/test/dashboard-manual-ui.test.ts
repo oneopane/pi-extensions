@@ -34,6 +34,7 @@ function expectWithinWidth(lines: string[], width: number) {
 function dashboardData() {
   return {
     snapshot: { backend: "sdk", store: "test", counts: { runs: 1, runsByStatus: { open: 1 }, tasksByStatus: { queued: 1 } }, queue: { inbox: 1, outbox: 0, nextTaskId: "task-1", runningTaskIds: [] }, attention: { open: 0, acknowledged: 0, critical: 0, error: 0, warn: 0, items: [] }, gateState: { status: "none" }, annotations: [], recentFailures: [], activeRun: { runId: "run-1", status: "open" } },
+    activeWork: [{ label: "~ loop programRun:loop-1", detail: "running · 2/5 · repair", ref: { type: "programRun", id: "loop-1" }, action: "watch-loop" }],
     runs: [{ label: "~ run:run-1 · test run", detail: "open", ref: { type: "run", id: "run-1" } }]
   };
 }
@@ -113,6 +114,16 @@ describe("PAM dashboard/manual modal UI", () => {
     expect(nextScroll).toBeGreaterThanOrEqual(initialScroll);
     component.handleInput("[");
     expect((component as any).scroll).not.toBe(nextScroll);
+  });
+
+  test("dashboard active work loop rows open watcher", () => {
+    let action: any;
+    const component = new PamDashboardModal(dashboardData() as any, { requestRender() {} }, theme, next => { action = next; }, async () => dashboardData() as any);
+    component.handleInput("\t");
+    expect(component.render(100).join("\n")).toContain("Active Work");
+    expect(component.render(100).join("\n")).toContain("programRun:loop-1");
+    component.handleInput("\r");
+    expect(action).toEqual({ kind: "watch-loop", ref: { type: "programRun", id: "loop-1" } });
   });
 
   test("dashboard selected object shortcuts return safe action kinds", () => {

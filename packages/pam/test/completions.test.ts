@@ -35,6 +35,10 @@ describe("PAM UI completions", () => {
     await log.append("pam.program_run.started", { programRunId: "program-1", programId: "std.ralph.loop" }, { eventId: "evt-program", causality: { programRunId: "program-1" } });
     await log.append("pam.flow.node_started", { programRunId: "program-1", nodeRunId: "node-1", nodeId: "iteration:0", nodeType: "std.ralph.iteration" }, { eventId: "evt-node", causality: { programRunId: "program-1", nodeRunId: "node-1" } });
     await log.append("pam.checkpoint.created", { programRunId: "program-1", nodeRunId: "node-1", checkpointId: "checkpoint-1" }, { eventId: "evt-checkpoint", causality: { programRunId: "program-1", nodeRunId: "node-1" } });
+    await log.append("pam.program_run.started", { programRunId: "loop-run-1", programId: "std.loop" }, { eventId: "evt-loop-program", timestamp: "2026-01-01T00:00:00.000Z", causality: { programRunId: "loop-run-1" } });
+    await log.append("pam.flow.node_started", { programRunId: "loop-run-1", nodeRunId: "loop-node-1", nodeId: "loop:0", nodeType: "loop.iteration" }, { eventId: "evt-loop-node", timestamp: "2026-01-01T00:00:01.000Z", causality: { programRunId: "loop-run-1", nodeRunId: "loop-node-1" } });
+    await log.append("pam.loop.iteration_started", { programRunId: "loop-run-1", nodeRunId: "loop-node-1", nodeId: "loop:0", iteration: 0, maxIterations: 4 }, { eventId: "evt-loop-start", timestamp: "2026-01-01T00:00:02.000Z", causality: { programRunId: "loop-run-1", nodeRunId: "loop-node-1" } });
+    await log.append("pam.loop.iteration_completed", { programRunId: "loop-run-1", nodeRunId: "loop-node-1", nodeId: "loop:0", iteration: 0, status: "succeeded", loopKind: "pamLoop", summary: "loop work" }, { eventId: "evt-loop-complete", timestamp: "2026-01-01T00:00:03.000Z", causality: { programRunId: "loop-run-1", nodeRunId: "loop-node-1" } });
     await refreshPamCompletionCache(serviceContext(store));
 
     expect(getPamArgumentCompletions("att")?.some(item => item.value === "attention")).toBe(true);
@@ -80,6 +84,11 @@ describe("PAM UI completions", () => {
     expect(getPamArgumentCompletions("inbox ")?.some(item => item.value === "inbox read")).toBe(true);
     expect(getPamArgumentCompletions("dispatch --task ")?.some(item => item.value === "dispatch --task task-1")).toBe(true);
     expect(getPamArgumentCompletions("schema --")?.some(item => item.value === "schema --definition")).toBe(true);
+    expect(getPamArgumentCompletions("loop ")?.some(item => item.value === "loop watch")).toBe(true);
+    const loopWatch = getPamArgumentCompletions("loop watch ");
+    expect(loopWatch?.[0]?.value).toBe("loop watch programRun:loop-run-1");
+    expect(loopWatch?.[0]?.description).toContain("running · 1/4");
+    expect(getPamArgumentCompletions("help loop ")?.some(item => item.value === "help loop watch")).toBe(true);
   });
 
   test("mutation tools refresh completion cache after artifact changes", async () => {
