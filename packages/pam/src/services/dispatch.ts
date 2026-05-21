@@ -70,11 +70,11 @@ async function spawnAgentDetached(ctx: ServiceContext, request: PamSpawnAgentReq
 const BACKGROUND_TERMINAL_STATUSES = new Set(["succeeded", "failed", "blocked", "cancelled"]);
 
 function requireBackgroundLookup(request: PamAgentStatusRequest): void {
-  if (!request.backgroundId && !request.invocationId && !request.runId) throw new Error("pam_agent_status requires one of backgroundId, invocationId, or runId");
+  if (!request.backgroundId && !request.invocationId && !request.runId && !request.taskId) throw new Error("pam_agent_status requires one of backgroundId, invocationId, runId, or taskId");
 }
 
 function lookupDescription(request: PamAgentStatusRequest): string {
-  return request.backgroundId ? `backgroundId=${request.backgroundId}` : request.invocationId ? `invocationId=${request.invocationId}` : `runId=${request.runId}`;
+  return request.backgroundId ? `backgroundId=${request.backgroundId}` : request.invocationId ? `invocationId=${request.invocationId}` : request.taskId ? `taskId=${request.taskId}` : `runId=${request.runId}`;
 }
 
 async function readBackgroundResult(resultRef: string, maxResultBytes?: number): Promise<{ result: PamCallAgentResult; finalResponse?: string; structuredOutput?: PamCallAgentResult["structuredOutput"]; resultTruncated?: boolean }> {
@@ -207,7 +207,9 @@ async function awaitAgentDetached(ctx: ServiceContext, request: PamAwaitAgentReq
   const timeoutMs = Math.max(0, request.timeoutMs ?? 600_000);
   const pollIntervalMs = Math.max(25, Math.min(request.pollIntervalMs ?? 100, 5_000));
   const deadline = Date.now() + timeoutMs;
+  const owner = new DetachedQueueOwner(ctx);
   for (;;) {
+    await owner.consumePendingHandoffs();
     const status = await agentStatusDetached(ctx, { ...request, includeResult: true });
     if (BACKGROUND_TERMINAL_STATUSES.has(status.status)) {
       let result: PamCallAgentResult | undefined;
@@ -230,7 +232,7 @@ export class TransitionalDetachedExecutor implements PamExecutor {
   constructor(private readonly ctx: ServiceContext, private readonly options: { interrupt?: InterruptAgentServiceOptions } = {}) {}
   submit(request: PamSpawnAgentRequest): Promise<PamSpawnAgentResult> { return spawnAgentDetached(this.ctx, request); }
   async status(request: PamAgentStatusRequest): Promise<PamAgentStatusResult> { await new DetachedQueueOwner(this.ctx).consumePendingHandoffs(); return agentStatusDetached(this.ctx, request); }
-  async await(request: PamAwaitAgentRequest): Promise<PamAwaitAgentResult> { await new DetachedQueueOwner(this.ctx).consumePendingHandoffs(); return awaitAgentDetached(this.ctx, request); }
+  async await(request: PamAwaitAgentRequest): Promise<PamAwaitAgentResult> { return awaitAgentDetached(this.ctx, request); }
   interrupt(request: PamInterruptAgentRequest): Promise<PamInterruptAgentResult> { return interruptAgentDetached(this.ctx, request, this.options.interrupt); }
   resume(request: PamResumeAgentRequest): Promise<PamResumeAgentResult> { return resumeAgentDetached(this.ctx, request); }
 }

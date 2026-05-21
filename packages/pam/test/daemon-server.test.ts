@@ -43,9 +43,17 @@ describe("PAM daemon server executor routing", () => {
       expect(resumed.resumedFromBackgroundId).toBe(spawned.backgroundId);
       expect(resumed.finalResponse).toContain("pam.fake_sdk_dispatch");
 
-      const awaited = await client.await({ backgroundId: spawned.backgroundId, timeoutMs: 5000, pollIntervalMs: 50 });
+      const awaited = await client.await({ backgroundId: spawned.backgroundId, timeoutMs: 5000, pollIntervalMs: 50, includeResult: true });
       expect(awaited.timedOut).toBe(false);
       expect(awaited.status).toBe("succeeded");
+      expect(awaited.result).toBeDefined();
+      expect(awaited.structuredOutput?.output).toEqual({ summary: "ok" });
+
+      const terminalFirst = await client.await({ backgroundId: spawned.backgroundId, timeoutMs: 5000, pollIntervalMs: 50, includeResult: true });
+      expect(terminalFirst.timedOut).toBe(false);
+      expect(terminalFirst.status).toBe("succeeded");
+      expect(terminalFirst.result).toBeDefined();
+      expect(terminalFirst.structuredOutput?.output).toEqual({ summary: "ok" });
       const activeAfterAwait = await readActiveSessionRegistry(store);
       expect(activeAfterAwait.byBackgroundId[spawned.backgroundId]).toBeUndefined();
     } finally {

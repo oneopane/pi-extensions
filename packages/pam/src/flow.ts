@@ -407,9 +407,10 @@ class FlowRuntimeImpl implements FlowRuntime {
     try {
       const raw = await awaitAgentService(serviceContext(this.store, { executionLog: this.executionLog }), { ...lookup, ...options, includeResult: true });
       const status: FlowCallStatus = raw.timedOut ? "timeout" : raw.status === "succeeded" ? "succeeded" : raw.status as FlowCallStatus;
-      const output = status === "succeeded" ? (raw.structuredOutput?.output as TOutput | undefined) : undefined;
+      const structuredOutput = raw.result?.structuredOutput ?? raw.structuredOutput;
+      const output = status === "succeeded" ? (structuredOutput?.output as TOutput | undefined) : undefined;
       const error = status === "succeeded" ? undefined : { kind: raw.timedOut ? "timeout" : status, message: raw.error ?? raw.summary, retryable: raw.timedOut || status === "failed" };
-      const result: FlowAwaitResult<TOutput> = { status, output, error, timedOut: raw.timedOut, invocationId: raw.invocationId, runId: raw.runId, taskId: raw.taskId, backgroundId: raw.backgroundId, traceRef: raw.resultRef ?? raw.invocationId, session: raw.session, manifestRef: raw.manifestRef, finalResponse: raw.finalResponse, structuredOutput: raw.structuredOutput, raw };
+      const result: FlowAwaitResult<TOutput> = { status, output, error, timedOut: raw.timedOut, invocationId: raw.invocationId, runId: raw.runId, taskId: raw.taskId, backgroundId: raw.backgroundId, traceRef: raw.resultRef ?? raw.invocationId, session: raw.session, manifestRef: raw.manifestRef, finalResponse: raw.finalResponse, structuredOutput, raw };
       await this.finishNodeRun(nodeRunId, status, { nodeId: `await:${raw.backgroundId}`, nodeType: "await", invocationId: raw.invocationId, runId: raw.runId, taskId: raw.taskId, backgroundId: raw.backgroundId, output: asJson(result), error: error?.message });
       await this.finishProgramRun(status, { invocationId: raw.invocationId, backgroundId: raw.backgroundId, output: asJson(output) });
       return result;

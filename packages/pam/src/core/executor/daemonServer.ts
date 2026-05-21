@@ -104,6 +104,7 @@ async function dispatch(ctx: ServiceContext, method: PamDaemonMethod, request: a
     if (TERMINAL_BACKGROUND_STATUSES.has(first.status)) {
       await active.release({ workerId, backgroundId: first.backgroundId }).catch(() => undefined);
       notifyBackgroundTerminal(first.backgroundId);
+      if (request.includeResult !== false) return executor.await({ ...request, backgroundId: first.backgroundId, timeoutMs: 0 });
       return { ...first, timedOut: false };
     }
     const fallbackAwait = executor.await({ ...request, backgroundId: background.backgroundId });

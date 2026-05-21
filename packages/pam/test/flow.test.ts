@@ -31,9 +31,9 @@ async function setup(id = "flow-agent") {
   expect(snapshot.errors).toEqual([]);
   return { root, store, flow: createFlow({ store }) };
 }
-const envKeys = ["PAM_FAKE_SDK_DISPATCH", "PAM_FAKE_STRUCTURED_OUTPUT_JSON", "PAM_FAKE_STRUCTURED_OUTPUT_MODE"] as const;
+const envKeys = ["PAM_FAKE_SDK_DISPATCH", "PAM_FAKE_STRUCTURED_OUTPUT_JSON", "PAM_FAKE_STRUCTURED_OUTPUT_MODE", "PAM_EXECUTOR"] as const;
 const oldEnv: Record<string, string | undefined> = {};
-beforeEach(() => { for (const key of envKeys) oldEnv[key] = process.env[key]; process.env.PAM_FAKE_SDK_DISPATCH = "1"; process.env.PAM_FAKE_STRUCTURED_OUTPUT_JSON = JSON.stringify({ summary: "ok" }); delete process.env.PAM_FAKE_STRUCTURED_OUTPUT_MODE; });
+beforeEach(() => { for (const key of envKeys) oldEnv[key] = process.env[key]; process.env.PAM_FAKE_SDK_DISPATCH = "1"; process.env.PAM_FAKE_STRUCTURED_OUTPUT_JSON = JSON.stringify({ summary: "ok" }); process.env.PAM_EXECUTOR = "detached"; delete process.env.PAM_FAKE_STRUCTURED_OUTPUT_MODE; });
 afterEach(() => { for (const key of envKeys) { if (oldEnv[key] === undefined) delete process.env[key]; else process.env[key] = oldEnv[key]; } });
 
 describe("flow.call execution objects", () => {

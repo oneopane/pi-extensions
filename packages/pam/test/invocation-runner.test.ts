@@ -13,12 +13,13 @@ import { ensureTypedAgentFixture } from "./helpers";
 
 async function tempStore() { const root = await mkdtemp(join(tmpdir(), "pam-invocation-runner-test-")); return new MeshStore(join(root, "store"), root); }
 
-const envKeys = ["PAM_FAKE_SDK_DISPATCH", "PAM_FAKE_STRUCTURED_OUTPUT_JSON", "PAM_BACKGROUND_HANDOFF_ONLY"] as const;
+const envKeys = ["PAM_FAKE_SDK_DISPATCH", "PAM_FAKE_STRUCTURED_OUTPUT_JSON", "PAM_BACKGROUND_HANDOFF_ONLY", "PAM_EXECUTOR"] as const;
 const oldEnv: Record<string, string | undefined> = {};
 beforeEach(() => {
   for (const key of envKeys) oldEnv[key] = process.env[key];
   process.env.PAM_FAKE_SDK_DISPATCH = "1";
   process.env.PAM_FAKE_STRUCTURED_OUTPUT_JSON = JSON.stringify({ summary: "ok" });
+  process.env.PAM_EXECUTOR = "detached";
 });
 afterEach(() => { for (const key of envKeys) { if (oldEnv[key] === undefined) delete process.env[key]; else process.env[key] = oldEnv[key]; } });
 
@@ -98,6 +99,7 @@ describe("InvocationRunner prepared invocation seam", () => {
     expect(result.status).toBe("succeeded");
     expect(result.queuePolicy).toBe("enqueue");
     expect(result.finalResponse).toContain("pam.fake_sdk_dispatch");
+    expect(result.structuredOutput?.output).toEqual({ summary: "ok" });
     const state = await store.load();
     const backgrounds = Object.values(state.backgroundInvocations ?? {}).filter(bg => bg.invocationId === result.invocationId);
     expect(backgrounds).toHaveLength(1);
@@ -140,6 +142,7 @@ describe("InvocationRunner prepared invocation seam", () => {
     const events = await store.readEvents({ eventType: "pam.background_invocation.completed" });
     const event = events.find(event => (event.outputs?.[0] as any)?.backgroundId === background.backgroundId);
     expect((event?.outputs?.[0] as any)?.ownerMediated).toBe(true);
+    expect((event?.outputs?.[0] as any)?.resultRef).toBeTruthy();
     const handoffPath = (event?.outputs?.[0] as any)?.handoffPath;
     expect(handoffPath).toContain("background-invocations/handoffs");
     expect(existsSync(handoffPath)).toBe(true);
@@ -280,20 +283,48 @@ describe("InvocationRunner prepared invocation seam", () => {
     expect((await repo.getInvocation(prepared.invocationId))?.status).toBe("failed");
   });
 
-  test("agentStatusService reconciles terminal invocation state into background state", async () => {
+  test("agentStatusService keeps fresh terminal child without resultRef running", async () => {
     const store = await tempStore();
     const repo = new RuntimeRepo(store);
     await ensureTypedAgentFixture(store, { agentId: "terminal-agent", role: "test" });
     const prepared = await new InvocationRunner(store).prepareInvocation({ agent: "terminal-agent", task: "terminal" });
-    const background = await repo.createBackgroundInvocation({ invocationId: prepared.invocationId, runId: prepared.task.runId, taskId: prepared.task.taskId, agentId: prepared.agent.agentId, status: "running", session: prepared.agent.session, manifestRef: prepared.manifest.manifestRef });
-    await repo.finalizeTask(prepared.task.taskId, "succeeded");
-    await repo.finalizeInvocation(prepared.invocationId, "succeeded", { manifestRef: prepared.manifest.manifestRef });
+    const recent = new Date().toISOString();
+    const background = await repo.createBackgroundInvocation({ invocationId: prepared.invocationId, runId: prepared.task.runId, taskId: prepared.task.taskId, agentId: prepared.agent.agentId, status: "running", runnerPid: process.pid, runnerKind: "detached", runnerStartedAt: recent, lastHeartbeatAt: recent, session: prepared.agent.session, manifestRef: prepared.manifest.manifestRef });
+    await repo.finalizeTask(prepared.task.taskId, "succeeded", { structuredOutput: { status: "succeeded", output: { summary: "ok" }, repairAttempts: 0 } });
+    await repo.finalizeInvocation(prepared.invocationId, "succeeded", { manifestRef: prepared.manifest.manifestRef, structuredOutput: { status: "succeeded", output: { summary: "ok" }, repairAttempts: 0 } });
 
     const status = await agentStatusService(serviceContext(store), { backgroundId: background.backgroundId });
+    const awaited = await awaitAgentService(serviceContext(store), { backgroundId: background.backgroundId, timeoutMs: 1, pollIntervalMs: 25 });
 
-    expect(status.status).toBe("succeeded");
-    expect(status.reconciled).toBe(true);
-    expect(status.reconcileReason).toBe("durable-terminal");
+    expect(status.status).toBe("running");
+    expect(status.reconciled).toBe(false);
+    expect(awaited.timedOut).toBe(true);
+    expect(awaited.status).toBe("running");
+    expect(awaited.result).toBeUndefined();
+    expect((await repo.getBackgroundInvocation(background.backgroundId))?.status).toBe("running");
+  });
+
+  test("agentStatusService recovers stale terminal invocation state into background state", async () => {
+    const store = await tempStore();
+    const repo = new RuntimeRepo(store);
+    await ensureTypedAgentFixture(store, { agentId: "terminal-recovery-agent", role: "test" });
+    const prepared = await new InvocationRunner(store).prepareInvocation({ agent: "terminal-recovery-agent", task: "terminal recovery" });
+    const structuredOutput = { status: "succeeded" as const, output: { summary: "ok" }, repairAttempts: 0 };
+    const background = await repo.createBackgroundInvocation({ invocationId: prepared.invocationId, runId: prepared.task.runId, taskId: prepared.task.taskId, agentId: prepared.agent.agentId, status: "running", pid: 99999999, runnerPid: 99999999, runnerKind: "detached", runnerStartedAt: "2026-01-01T00:00:00.000Z", lastHeartbeatAt: "2026-01-01T00:00:00.000Z", session: prepared.agent.session, manifestRef: prepared.manifest.manifestRef });
+    await repo.finalizeTask(prepared.task.taskId, "succeeded", { structuredOutput });
+    await repo.finalizeInvocation(prepared.invocationId, "succeeded", { manifestRef: prepared.manifest.manifestRef, structuredOutput, result: { finalResponse: "recovered ok", structuredOutput, manifestRef: prepared.manifest.manifestRef } as any });
+
+    const awaited = await awaitAgentService(serviceContext(store), { backgroundId: background.backgroundId, timeoutMs: 5000, includeResult: true });
+
+    expect(awaited.status).toBe("succeeded");
+    expect(awaited.timedOut).toBe(false);
+    expect(awaited.reconciled).toBe(true);
+    expect(awaited.reconcileReason).toBe("durable-terminal-recovered");
+    expect(awaited.resultRef).toBeTruthy();
+    expect(awaited.result).toBeDefined();
+    expect(awaited.structuredOutput?.output).toEqual({ summary: "ok" });
+    expect(awaited.result?.structuredOutput?.output).toEqual({ summary: "ok" });
+    expect(existsSync(awaited.resultRef!)).toBe(true);
     expect((await repo.getBackgroundInvocation(background.backgroundId))?.status).toBe("succeeded");
   });
 
