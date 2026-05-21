@@ -11,7 +11,10 @@ import type {
   DurableTimelineEvent,
   NodeRunProjection,
   ObservationEnvelopeProjection,
-  ProgramRunProjection
+  ProgramRunProjection,
+  WorklistItemProjection,
+  WorklistItemProjectionStatus,
+  WorklistProjection
 } from "./types";
 
 function payload(event: PamExecutionEvent): Record<string, unknown> {
@@ -82,6 +85,9 @@ export function createEmptyDurableExecutionIndex(events: PamExecutionEvent[] = [
     budgetLedgersById: new Map(),
     budgetBySubtree: new Map(),
     observationsById: new Map(),
+    worklistsById: new Map(),
+    worklistItemsById: new Map(),
+    worklistItemsByRun: new Map(),
     objectsByRef: new Map(),
     timelineByRef: new Map()
   };
@@ -331,6 +337,148 @@ function addPrimitiveTimeline(index: DurableExecutionIndex, event: PamExecutionE
   if (nId) setTimeline(index, ref("nodeRun", nId), event);
 }
 
+function worklistItemKey(worklistId: string, itemId: string): string { return `${worklistId}:${itemId}`; }
+function worklistItemRef(worklistId: string, itemId: string): string { return `worklistItem:${worklistId}:${itemId}`; }
+function stringList(value: unknown): string[] { return Array.isArray(value) ? [...new Set(value.filter(Boolean).map(String))] : []; }
+function worklistStatus(value: unknown): WorklistItemProjectionStatus | undefined {
+  return value === "pending" || value === "running" || value === "completed" || value === "failed" || value === "skipped" || value === "blocked" || value === "cancelled" || value === "paused" || value === "output_invalid" || value === "timeout" ? value : undefined;
+}
+function worklistStatusRank(status: WorklistItemProjectionStatus): number {
+  if (status === "pending") return 1;
+  if (status === "running") return 2;
+  if (status === "skipped") return 3;
+  if (status === "completed") return 4;
+  return 5;
+}
+function ensureWorklist(index: DurableExecutionIndex, event: PamExecutionEvent, worklistId: string, runId: string): WorklistProjection {
+  const p = payload(event);
+  const existing = index.worklistsById.get(worklistId);
+  if (existing) return existing;
+  const worklist: WorklistProjection = {
+    worklistId,
+    programRunId: runId,
+    label: str(p.label),
+    strategy: str(p.strategy),
+    profile: str(p.profile),
+    createdAt: event.timestamp,
+    updatedAt: event.timestamp,
+    rootItemIds: [],
+    itemIds: [],
+    frontierItemIds: [],
+    runningItemIds: [],
+    completedItemIds: [],
+    failedItemIds: [],
+    skippedItemIds: [],
+    metadata: json(p.metadata),
+    lastEventId: event.eventId
+  };
+  index.worklistsById.set(worklistId, worklist);
+  return worklist;
+}
+function ensureWorklistItem(index: DurableExecutionIndex, event: PamExecutionEvent, worklist: WorklistProjection, itemId: string): WorklistItemProjection {
+  const p = payload(event);
+  const key = worklistItemKey(worklist.worklistId, itemId);
+  const existing = index.worklistItemsById.get(key);
+  if (existing) return existing;
+  const item: WorklistItemProjection = {
+    worklistId: worklist.worklistId,
+    itemId,
+    programRunId: worklist.programRunId,
+    parentItemId: str(p.parentItemId),
+    depth: num(p.depth) ?? 0,
+    ordinal: num(p.ordinal) ?? worklist.itemIds.length,
+    status: worklistStatus(p.status) ?? "pending",
+    summary: str(p.summary),
+    payload: json(p.payload),
+    priority: num(p.priority),
+    nodeRunId: nodeRunId(event) ?? str(p.nodeRunId),
+    profileNodeRunId: str(p.profileNodeRunId),
+    contextHandleId: str(p.contextHandleId),
+    sessionBindingId: str(p.sessionBindingId),
+    childItemIds: stringList(p.childItemIds),
+    refs: stringList(p.refs),
+    artifactRefs: stringList(p.artifactRefs),
+    contextRefs: stringList(p.contextRefs),
+    rawOutputRefs: stringList(p.rawOutputRefs),
+    error: str(p.error) ?? str(p.reason),
+    enqueuedAt: event.timestamp,
+    startedAt: event.eventType === "pam.worklist.item_started" ? event.timestamp : undefined,
+    completedAt: event.eventType === "pam.worklist.item_completed" || event.eventType === "pam.worklist.item_failed" || event.eventType === "pam.worklist.item_skipped" ? event.timestamp : undefined,
+    updatedAt: event.timestamp,
+    metadata: json(p.metadata),
+    lastEventId: event.eventId
+  };
+  index.worklistItemsById.set(key, item);
+  pushUnique(worklist.itemIds, itemId);
+  if (!item.parentItemId) pushUnique(worklist.rootItemIds, itemId);
+  return item;
+}
+function updateWorklistGroups(index: DurableExecutionIndex, worklist: WorklistProjection): void {
+  const items = worklist.itemIds.map(itemId => index.worklistItemsById.get(worklistItemKey(worklist.worklistId, itemId))).filter(Boolean) as WorklistItemProjection[];
+  worklist.frontierItemIds = items.filter(item => item.status === "pending").map(item => item.itemId);
+  worklist.runningItemIds = items.filter(item => item.status === "running").map(item => item.itemId);
+  worklist.completedItemIds = items.filter(item => item.status === "completed").map(item => item.itemId);
+  worklist.failedItemIds = items.filter(item => item.status === "failed" || item.status === "blocked" || item.status === "cancelled" || item.status === "paused" || item.status === "output_invalid" || item.status === "timeout").map(item => item.itemId);
+  worklist.skippedItemIds = items.filter(item => item.status === "skipped").map(item => item.itemId);
+  if (worklist.runningItemIds.length) worklist.status = "running";
+  else if (worklist.frontierItemIds.length) worklist.status = "pending";
+  else if (worklist.failedItemIds.length) worklist.status = "failed";
+  else if (worklist.completedItemIds.length || worklist.skippedItemIds.length || worklist.itemIds.length) worklist.status = "completed";
+}
+function addWorklist(index: DurableExecutionIndex, event: PamExecutionEvent): void {
+  const p = payload(event);
+  const runId = programRunId(event);
+  const worklistId = str(p.worklistId);
+  if (!runId || !worklistId) return;
+  const worklist = ensureWorklist(index, event, worklistId, runId);
+  worklist.programRunId = runId;
+  worklist.label = str(p.label) ?? worklist.label;
+  worklist.strategy = str(p.strategy) ?? worklist.strategy;
+  worklist.profile = str(p.profile) ?? worklist.profile;
+  worklist.metadata = json(p.metadata) ?? worklist.metadata;
+  worklist.updatedAt = event.timestamp;
+  worklist.lastEventId = event.eventId;
+
+  const itemId = str(p.itemId);
+  if (itemId) {
+    const item = ensureWorklistItem(index, event, worklist, itemId);
+    item.parentItemId = str(p.parentItemId) ?? item.parentItemId;
+    item.depth = num(p.depth) ?? item.depth;
+    item.ordinal = num(p.ordinal) ?? item.ordinal;
+    item.summary = str(p.summary) ?? item.summary;
+    item.payload = json(p.payload) ?? item.payload;
+    item.priority = num(p.priority) ?? item.priority;
+    item.nodeRunId = nodeRunId(event) ?? str(p.nodeRunId) ?? item.nodeRunId;
+    item.profileNodeRunId = str(p.profileNodeRunId) ?? item.profileNodeRunId;
+    item.contextHandleId = str(p.contextHandleId) ?? item.contextHandleId;
+    item.sessionBindingId = str(p.sessionBindingId) ?? item.sessionBindingId;
+    if (Array.isArray(p.childItemIds)) item.childItemIds = stringList(p.childItemIds);
+    if (Array.isArray(p.refs)) item.refs = stringList(p.refs);
+    if (Array.isArray(p.artifactRefs)) item.artifactRefs = stringList(p.artifactRefs);
+    if (Array.isArray(p.contextRefs)) item.contextRefs = stringList(p.contextRefs);
+    if (Array.isArray(p.rawOutputRefs)) item.rawOutputRefs = stringList(p.rawOutputRefs);
+    item.error = str(p.error) ?? str(p.reason) ?? item.error;
+    item.metadata = json(p.metadata) ?? item.metadata;
+    const nextStatus = worklistStatus(p.status) ?? (event.eventType === "pam.worklist.item_enqueued" ? "pending" : event.eventType === "pam.worklist.item_started" ? "running" : event.eventType === "pam.worklist.item_completed" ? "completed" : event.eventType === "pam.worklist.item_failed" ? "failed" : event.eventType === "pam.worklist.item_skipped" ? "skipped" : item.status);
+    if (event.timestamp > item.updatedAt || worklistStatusRank(nextStatus) >= worklistStatusRank(item.status)) item.status = nextStatus;
+    if (event.eventType === "pam.worklist.item_enqueued") item.enqueuedAt = item.enqueuedAt || event.timestamp;
+    if (event.eventType === "pam.worklist.item_started") item.startedAt = event.timestamp;
+    if (event.eventType === "pam.worklist.item_completed" || event.eventType === "pam.worklist.item_failed" || event.eventType === "pam.worklist.item_skipped") item.completedAt = event.timestamp;
+    item.updatedAt = event.timestamp;
+    item.lastEventId = event.eventId;
+    pushUnique(worklist.itemIds, item.itemId);
+    if (!item.parentItemId) pushUnique(worklist.rootItemIds, item.itemId);
+    addObject(index, worklistItemRef(worklist.worklistId, item.itemId), item);
+    setTimeline(index, worklistItemRef(worklist.worklistId, item.itemId), event);
+  }
+  updateWorklistGroups(index, worklist);
+  ensureProgramRun(index, event, runId);
+  addObject(index, ref("worklist", worklistId), worklist);
+  setTimeline(index, ref("programRun", runId), event);
+  setTimeline(index, ref("worklist", worklistId), event);
+  if (nodeRunId(event)) setTimeline(index, ref("nodeRun", nodeRunId(event)!), event);
+}
+
 function programDescendants(index: DurableExecutionIndex, programRunId: string): Set<string> {
   const ids = new Set<string>([programRunId]);
   let changed = true;
@@ -373,6 +521,7 @@ export function buildDurableExecutionIndex(events: Iterable<PamExecutionEvent>):
     else if (event.eventType.startsWith("pam.context_handle.")) addContext(index, event);
     else if (event.eventType === "pam.observation.created") addObservation(index, event);
     else if (event.eventType === "pam.agent_session.selected") addSessionBinding(index, event);
+    else if (event.eventType.startsWith("pam.worklist.")) addWorklist(index, event);
     else if (event.eventType === "pam.branch.evaluated" || event.eventType === "pam.loop.iteration_started" || event.eventType === "pam.loop.iteration_completed") addPrimitiveTimeline(index, event);
     else if (event.eventType === "pam.action.requested" || event.eventType === "pam.action.completed" || event.eventType === "pam.action.failed" || event.eventType === "pam.attention.created" || event.eventType === "pam.attention.acknowledged" || event.eventType === "pam.attention.resolved") addActionOrAttention(index, event);
     else if (event.eventType === "pam.relation.recorded") addRelation(index, event);
@@ -382,6 +531,11 @@ export function buildDurableExecutionIndex(events: Iterable<PamExecutionEvent>):
     const list = index.nodeRunsByProgramRun.get(node.programRunId) ?? [];
     if (!list.some(existing => existing.nodeRunId === node.nodeRunId)) list.push(node);
     index.nodeRunsByProgramRun.set(node.programRunId, list.sort((a, b) => a.startedAt.localeCompare(b.startedAt) || a.nodeRunId.localeCompare(b.nodeRunId)));
+  }
+  for (const item of index.worklistItemsById.values()) {
+    const list = index.worklistItemsByRun.get(item.programRunId) ?? [];
+    if (!list.some(existing => existing.worklistId === item.worklistId && existing.itemId === item.itemId)) list.push(item);
+    index.worklistItemsByRun.set(item.programRunId, list.sort((a, b) => a.enqueuedAt.localeCompare(b.enqueuedAt) || a.depth - b.depth || a.ordinal - b.ordinal || a.itemId.localeCompare(b.itemId)));
   }
   return index;
 }

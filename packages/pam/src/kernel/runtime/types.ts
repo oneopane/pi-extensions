@@ -3,6 +3,56 @@ import type { PamExecutionEvent } from "../events";
 
 export type DurableRunStatus = "queued" | "running" | "succeeded" | "failed" | "paused" | "cancelled" | "exhausted" | "output_invalid";
 export type DurableNodeStatus = "running" | "succeeded" | "failed" | "cancelled";
+export type WorklistItemProjectionStatus = "pending" | "running" | "completed" | "failed" | "skipped" | "blocked" | "cancelled" | "paused" | "output_invalid" | "timeout";
+
+export interface WorklistProjection {
+  worklistId: string;
+  programRunId: string;
+  label?: string;
+  strategy?: string;
+  profile?: string;
+  status?: string;
+  createdAt: string;
+  updatedAt: string;
+  rootItemIds: string[];
+  itemIds: string[];
+  frontierItemIds: string[];
+  runningItemIds: string[];
+  completedItemIds: string[];
+  failedItemIds: string[];
+  skippedItemIds: string[];
+  metadata?: Json;
+  lastEventId: string;
+}
+
+export interface WorklistItemProjection {
+  worklistId: string;
+  itemId: string;
+  programRunId: string;
+  parentItemId?: string;
+  depth: number;
+  ordinal: number;
+  status: WorklistItemProjectionStatus;
+  summary?: string;
+  payload?: Json;
+  priority?: number;
+  nodeRunId?: string;
+  profileNodeRunId?: string;
+  contextHandleId?: string;
+  sessionBindingId?: string;
+  childItemIds: string[];
+  refs: string[];
+  artifactRefs: string[];
+  contextRefs: string[];
+  rawOutputRefs: string[];
+  error?: string;
+  enqueuedAt: string;
+  startedAt?: string;
+  completedAt?: string;
+  updatedAt: string;
+  metadata?: Json;
+  lastEventId: string;
+}
 
 export interface ProgramRunProjection {
   programRunId: string;
@@ -157,6 +207,9 @@ export interface DurableExecutionIndex {
   budgetLedgersById: Map<string, BudgetLedgerProjection>;
   budgetBySubtree: Map<string, BudgetLedgerProjection>;
   observationsById: Map<string, ObservationEnvelopeProjection>;
+  worklistsById: Map<string, WorklistProjection>;
+  worklistItemsById: Map<string, WorklistItemProjection>;
+  worklistItemsByRun: Map<string, WorklistItemProjection[]>;
   objectsByRef: Map<string, unknown>;
   timelineByRef: Map<string, DurableTimelineEvent[]>;
 }
