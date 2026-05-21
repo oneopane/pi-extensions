@@ -170,9 +170,11 @@ improvementGuidance: |
 
 ## Interactive UI
 
-`/prompt:improve` opens a Markdown preview overlay. Keys: Enter accepts into the editor without submitting, `e` edits, `r` regenerates, `a` adds a correction note, `p` changes prompt shape when legacy templates are available, `o` edits options, `c` copies, `s` edits/refines sections, and Esc cancels. Arrow keys, Page Up/Down, Home/End, and mouse wheel input scroll long prompts.
+`/prompt:improve` opens a review overlay with the final prompt as the primary content. Artifact status, lint/target compatibility, context counts, and other diagnostics appear in an inspector; press `d` to toggle the full artifact/details view. The primary Enter action is labeled for its actual effect: `Insert` for editor insertion or `Copy` when final behavior is copy-only. Other keys: `e` edits, `r` regenerates, `a` adds a revision note, `p` changes prompt shape when legacy templates are available, `o` edits output settings, `c` copies, `s` edits/refines sections, and Esc cancels or backs out of details. Arrow keys, Page Up/Down, Home/End, and mouse wheel input scroll long prompts.
 
-`/prompt:workbench` opens an overlay showing raw capture, prompt shape, options, context, and correction notes before generation. Keys: Enter/`g` generates, `r` edits raw capture, `t` changes prompt shape when legacy templates are available, `o` edits options, `x` edits context, `n` edits correction notes, and Esc cancels.
+`/prompt:workbench` opens a responsive multi-panel prepare overlay before generation. Wide terminals show Source, Output settings, Context, and Revision notes panels together; narrower terminals collapse to two-column or single-panel focus. Keys: `Tab`/`Shift+Tab` changes panels, arrows/Home/End move the active row, Enter edits/selects the row, and `g` generates. Power shortcuts remain: `r` edits raw capture, `p`/`t` changes prompt shape when legacy templates are available, `o` opens output settings, `c`/`x` opens context, `a`/`n` edits revision notes, and Esc cancels.
+
+Enum settings in the custom overlay open a direct picker instead of cycling blindly; use arrows/Home/End, Enter to select, and Esc to cancel. Boolean settings toggle directly. Context starts with intent presets (`Raw notes only`, `Raw notes + recent conversation`, `Raw notes + last assistant response`, `Custom`) and keeps the advanced source controls below them. Manual snippets and advanced limits are preserved when switching presets.
 
 ## Legacy templates
 

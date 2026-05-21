@@ -1,6 +1,6 @@
 # Prompt Workbench Multi-Panel UI RFC
 
-Status: draft design, documentation only.
+Status: implemented in `packages/prompt-workbench` (review overlay, multi-panel prepare overlay, direct setting pickers, context presets, tests, and docs).
 
 ## Executive summary
 
@@ -38,6 +38,13 @@ Implement the redesign in three phases:
 - `packages/prompt-workbench/README.md` says Prompt Workbench may render, preview, copy, insert after explicit action, export inert artifacts, and persist compact metadata only.
 - Existing tests in `packages/prompt-workbench/test/preview-output.test.ts` assert prompt-only insertion and no `sendUserMessage` usage.
 - Pi TUI components must return lines no wider than the provided `width`, handle invalidation, and call `tui.requestRender()` after state changes.
+
+## Implementation notes
+
+- The implemented prepare breakpoints are slightly narrower than the RFC sketch: wide starts around 112 columns, medium around 84 columns, and narrower views use single-panel focus. This matched the existing overlay min-width constraints while keeping lines width-safe.
+- The first implementation kept the existing lightweight inline editor for source/notes/manual snippets rather than replacing it with a new focusable editor component.
+- Context preset state remains derived UI state, not persisted data. Selecting `Raw notes + last assistant response` sets `contextPolicy: "custom"`, enables/creates the last-assistant source, disables session-tail when present, and preserves manual snippets.
+- Preview-integrated export/feedback remains a future optional phase; existing `/prompt:export` and `/prompt:feedback` commands are unchanged.
 
 ## Non-goals
 

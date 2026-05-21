@@ -56,9 +56,11 @@ Then type `/prompt:` and confirm these recipe-generated commands are available:
 ## Quick prompt improvement
 
 1. Run `/prompt:improve make a script for this actually only investigate no edits`.
-2. Confirm a Markdown preview overlay appears after generation.
-3. Use arrows/Page Down to scroll if needed, then press Enter to accept.
-4. Confirm the editor is replaced with the improved prompt and the prompt is not submitted automatically.
+2. Confirm the review overlay appears after generation with `FINAL PROMPT` as the primary content.
+3. Confirm the inspector shows compact artifact/lint/target/context status without putting artifact internals before the prompt.
+4. Press `d` and confirm artifact/details diagnostics appear; press Esc or `d` to return to the prompt-first view.
+5. Use arrows/Page Down to scroll if needed, then press Enter to Insert (or Copy if final behavior is copy-only).
+6. Confirm the editor is replaced with the improved prompt, or clipboard is updated for copy-only, and the prompt is not submitted automatically.
 
 ## Editor capture
 
@@ -79,21 +81,25 @@ Requires the current preset recipe pack from above.
 ## Workbench
 
 1. Run `/prompt:workbench rough implementation notes`.
-2. Confirm the workbench overlay shows raw capture, prompt shape, options, context, and correction-note summaries.
-3. Press `o` and change verbosity or final behavior.
-4. Press `x` and toggle context, enable last-assistant-message, or add a manual snippet.
-5. Press `n`, add/edit/remove correction notes separated with `---`.
-6. Press Enter/`g` to generate and confirm the preview reflects the chosen options/context/notes.
+2. Confirm the prepare overlay shows Source, Output settings, Context, and Revision notes panels. On a narrow terminal, confirm single-column focus is usable and panel tabs are visible.
+3. Press `Tab` and `Shift+Tab` to move between panels; press arrows/Home/End to move within the active panel.
+4. In Output settings, press Enter on an enum row such as Verbosity or Final behavior and confirm a direct picker opens. Use arrows to select a value, Enter to apply it, and Esc to cancel without changing it. Confirm boolean rows still toggle directly.
+5. In Context, confirm intent presets appear before advanced knobs: Raw notes only, Raw notes + recent conversation, Raw notes + last assistant response, and Custom. Select each relevant preset and confirm manual snippets/advanced limits are not deleted.
+6. Press `c`/`x` and confirm the fallback/advanced context picker still exposes session tail, last assistant, max chars/messages, tool summaries, and manual snippet controls.
+7. Press `a`/`n`, add/edit/remove revision notes separated with `---`.
+8. Press `g` to generate from any active panel and confirm the preview reflects the chosen options/context/notes.
 
 ## Preview actions
 
-1. From preview, press `e`; edit and accept.
-2. From preview, press `a`, add `Actually make this read-only`, and confirm regeneration reflects it.
-3. From preview, press `o` and confirm changed options affect regeneration.
-4. From preview, press `s`, remove a section, then accept.
-5. From preview, press `s`, refine a section with a correction note, and confirm regeneration scopes the change to that section.
-6. From preview, press `c` and confirm clipboard copy through Pi's clipboard helper.
-7. From preview, press Esc and confirm the editor is unchanged.
+1. From preview, confirm Enter is labeled `Insert` or `Copy` according to final behavior and never says submit/run.
+2. Press `d`; confirm artifact diagnostics/details are available but are not the default view.
+3. Press `e`; edit and accept.
+4. Press `a`, add `Actually make this read-only`, and confirm regeneration reflects it.
+5. Press `o` and confirm changed output settings affect regeneration.
+6. Press `s`, remove a section, then accept.
+7. Press `s`, refine a section with a revision note, and confirm regeneration scopes the change to that section.
+8. Press `c` and confirm clipboard copy through Pi's clipboard helper.
+9. Press Esc and confirm the editor is unchanged.
 
 ## Refine
 
