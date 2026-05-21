@@ -15,6 +15,7 @@
     "./pi": "./src/pi/index.ts",
     "./pi/session-index": "./src/pi/session-index/index.ts",
     "./prompt": "./src/prompt/index.ts",
+    "./prompt/context": "./src/prompt/context/index.ts",
     "./structured-output": "./src/structured-output/index.ts"
   },
   "dependencies": {

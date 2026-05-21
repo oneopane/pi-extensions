@@ -14,3 +14,5 @@ export * from "./recipe-types";
 export * from "./recipe-parser";
 export * from "./recipe-renderer";
 export * from "./eval";
+export * from "./pi-template";
+export * from "./context";
