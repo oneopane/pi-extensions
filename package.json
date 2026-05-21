@@ -17,7 +17,9 @@
       "./packages/improvement-kit/index.ts",
       "./packages/pam/index.ts",
       "./packages/prompt-workbench/index.ts",
-      "./packages/hunkdiff/pi-extension/index.ts"
+      "./packages/hunkdiff/pi-extension/index.ts",
+      "./packages/handoff/index.ts",
+      "./packages/logseq/index.ts"
     ],
     "skills": [
       "./packages/hunkdiff/skills"
@@ -28,18 +30,18 @@
   },
   "scripts": {
     "typecheck": "bun run typecheck:src && bun run typecheck:test",
-    "typecheck:src": "bun run typecheck:improvement-kit && bun run typecheck:pam && bun run typecheck:prompt-workbench && bun run typecheck:shared && bun run typecheck:hunkdiff && bun run typecheck:dummy-model",
+    "typecheck:src": "bun run typecheck:improvement-kit && bun run typecheck:pam && bun run typecheck:prompt-workbench && bun run typecheck:shared && bun run typecheck:hunkdiff && bun run typecheck:handoff && bun run typecheck:dummy-model && bun run typecheck:logseq",
     "typecheck:shared": "tsc -p packages/shared/tsconfig.json",
     "typecheck:improvement-kit": "tsc -p packages/improvement-kit/tsconfig.json",
     "typecheck:pam": "tsc -p packages/pam/tsconfig.json",
     "typecheck:prompt-workbench": "tsc -p packages/prompt-workbench/tsconfig.json",
-    "typecheck:test": "bun run typecheck:test:shared && bun run typecheck:test:prompt-workbench && bun run typecheck:test:improvement-kit && bun run typecheck:test:pam && bun run typecheck:test:hunkdiff && bun run typecheck:test:dummy-model",
+    "typecheck:test": "bun run typecheck:test:shared && bun run typecheck:test:prompt-workbench && bun run typecheck:test:improvement-kit && bun run typecheck:test:pam && bun run typecheck:test:hunkdiff && bun run typecheck:test:handoff && bun run typecheck:test:dummy-model && bun run typecheck:test:logseq",
     "typecheck:test:shared": "tsc -p packages/shared/tsconfig.test.json",
     "typecheck:test:improvement-kit": "tsc -p packages/improvement-kit/tsconfig.test.json",
     "typecheck:test:pam": "tsc -p packages/pam/tsconfig.test.json",
     "typecheck:test:prompt-workbench": "tsc -p packages/prompt-workbench/tsconfig.test.json",
     "typecheck:test:dummy-model": "tsc -p packages/dummy-model/tsconfig.test.json",
-    "test": "bun run test:shared && bun run test:prompt-workbench && bun run test:improvement-kit && bun run test:pam && bun run test:hunkdiff && bun run test:dummy-model",
+    "test": "bun run test:shared && bun run test:prompt-workbench && bun run test:improvement-kit && bun run test:pam && bun run test:hunkdiff && bun run test:handoff && bun run test:dummy-model && bun run test:logseq",
     "test:shared": "cd packages/shared && bun test test",
     "test:improvement-kit": "cd packages/improvement-kit && bun test test",
     "test:improvement-kit:rpc": "cd packages/improvement-kit && PI_IMPROVEMENT_KIT_RPC_SMOKE=1 bun test test/rpc-commands.test.ts",
@@ -50,14 +52,21 @@
     "typecheck:hunkdiff": "tsc -p packages/hunkdiff/tsconfig.json",
     "typecheck:test:hunkdiff": "tsc -p packages/hunkdiff/tsconfig.test.json",
     "test:hunkdiff": "cd packages/hunkdiff && bun test test",
+    "typecheck:handoff": "tsc -p packages/handoff/tsconfig.json",
+    "typecheck:test:handoff": "tsc -p packages/handoff/tsconfig.test.json",
+    "test:handoff": "cd packages/handoff && bun test test",
     "typecheck:dummy-model": "tsc -p packages/dummy-model/tsconfig.json",
     "test:dummy-model": "cd packages/dummy-model && bun test test",
     "test:dummy-model:cli": "cd packages/dummy-model && PI_DUMMY_MODEL_CLI_SMOKE=1 bun test test/cli-smoke.test.ts",
-    "coverage": "bun run coverage:shared && bun run coverage:dummy-model && bun run coverage:hunkdiff && bun run coverage:improvement-kit && bun run coverage:prompt-workbench",
+    "coverage": "bun run coverage:shared && bun run coverage:dummy-model && bun run coverage:hunkdiff && bun run coverage:handoff && bun run coverage:improvement-kit && bun run coverage:prompt-workbench",
     "coverage:shared": "cd packages/shared && bun test --coverage test",
     "coverage:dummy-model": "cd packages/dummy-model && bun test --coverage test",
     "coverage:hunkdiff": "cd packages/hunkdiff && bun test --coverage test",
+    "coverage:handoff": "cd packages/handoff && bun test --coverage test",
     "coverage:improvement-kit": "cd packages/improvement-kit && bun test --coverage test",
-    "coverage:prompt-workbench": "cd packages/prompt-workbench && bun test --coverage test"
+    "coverage:prompt-workbench": "cd packages/prompt-workbench && bun test --coverage test",
+    "typecheck:logseq": "tsc -p packages/logseq/tsconfig.json",
+    "typecheck:test:logseq": "tsc -p packages/logseq/tsconfig.test.json",
+    "test:logseq": "cd packages/logseq && bun test test"
   }
 }

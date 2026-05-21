@@ -6,6 +6,8 @@ Personal Pi extension workspace and local Pi package for:
 - `@oneopane/persistent-agent-mesh`
 - `@oneopane/prompt-workbench`
 - `@oneopane/hunkdiff`
+- `@oneopane/handoff`
+- `@oneopane/logseq`
 - `@oneopane/shared`
 
 The root `package.json` is the Pi package manifest. It loads only user-facing extension entrypoints:
@@ -14,8 +16,26 @@ The root `package.json` is the Pi package manifest. It loads only user-facing ex
 - `./packages/pam/index.ts`
 - `./packages/prompt-workbench/index.ts`
 - `./packages/hunkdiff/pi-extension/index.ts`
+- `./packages/handoff/index.ts`
+- `./packages/logseq/index.ts`
 
 `packages/shared` is a headless shared package and is not listed as a Pi extension. `packages/dummy-model` is test-only and must be loaded explicitly in deterministic E2E tests.
+
+## Handoff commands
+
+The Handoff extension adds editable, variant-aware session transfer commands:
+
+```bash
+/handoff <variant> <goal>
+/handoff:rfc <goal>
+/handoff:implementation <goal>
+/handoff:research <goal>
+/handoff:debug <goal>
+/handoff:review <goal>
+/handoff:test <goal>
+```
+
+By default, a command generates a self-contained prompt, opens a linked new session, and places the prompt in the editor for review. Add `--send` to submit it to the new session immediately, or `--no-edit` to skip the edit step.
 
 ## Local development install
 
@@ -51,6 +71,7 @@ The default test matrix covers:
 - `packages/improvement-kit` unit tests
 - `packages/pam` unit tests
 - `packages/hunkdiff` unit and deterministic dummy-model E2E tests
+- `packages/handoff` unit tests
 - `packages/dummy-model` unit tests
 
 Package-scoped commands are also available:
@@ -61,6 +82,8 @@ bun run test:prompt-workbench
 bun run test:improvement-kit
 bun run test:pam
 bun run test:hunkdiff
+bun run test:handoff
+bun run test:logseq
 bun run test:dummy-model
 ```
 

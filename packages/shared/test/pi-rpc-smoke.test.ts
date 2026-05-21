@@ -20,10 +20,13 @@ describe("Pi RPC extension smoke", () => {
       const commandNames = response.data.commands.map((command: any) => command.name);
       expect(commandNames).toContain("prompt:improve");
       expect(commandNames).toContain("prompt:workbench");
+      expect(commandNames).toContain("handoff");
+      expect(commandNames).toContain("handoff:rfc");
       expect(commandNames.some((name: string) => name.startsWith("clarify:"))).toBe(false);
+      expect(commandNames).toContain("logseq");
     } finally {
       rpc.close();
       await isolated.cleanup();
     }
-  });
+  }, 10_000);
 });

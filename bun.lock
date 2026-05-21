@@ -14,6 +14,14 @@
         "typebox": "^1.1.24",
       },
     },
+    "packages/handoff": {
+      "name": "@oneopane/handoff",
+      "version": "0.0.0",
+      "dependencies": {
+        "@earendil-works/pi-ai": "0.74.1",
+        "@earendil-works/pi-coding-agent": "0.74.1",
+      },
+    },
     "packages/hunkdiff": {
       "name": "@oneopane/hunkdiff",
       "version": "0.0.0",
@@ -37,6 +45,18 @@
         "@oneopane/shared": "workspace:*",
         "typebox": "^1.1.24",
         "zod": "^4.4.3",
+      },
+    },
+    "packages/logseq": {
+      "name": "@oneopane/logseq",
+      "version": "0.0.0",
+      "dependencies": {
+        "@earendil-works/pi-ai": "0.74.1",
+        "@earendil-works/pi-coding-agent": "0.74.1",
+      },
+      "peerDependencies": {
+        "@earendil-works/pi-ai": "*",
+        "@earendil-works/pi-coding-agent": "*",
       },
     },
     "packages/pam": {
@@ -224,9 +244,13 @@
 
     "@nodable/entities": ["@nodable/entities@2.1.0", "", {}, "sha512-nyT7T3nbMyBI/lvr6L5TyWbFJAI9FTgVRakNoBqCD+PmID8DzFrrNdLLtHMwMszOtqZa8PAOV24ZqDnQrhQINA=="],
 
+    "@oneopane/handoff": ["@oneopane/handoff@workspace:packages/handoff"],
+
     "@oneopane/hunkdiff": ["@oneopane/hunkdiff@workspace:packages/hunkdiff"],
 
     "@oneopane/improvement-kit": ["@oneopane/improvement-kit@workspace:packages/improvement-kit"],
+
+    "@oneopane/logseq": ["@oneopane/logseq@workspace:packages/logseq"],
 
     "@oneopane/persistent-agent-mesh": ["@oneopane/persistent-agent-mesh@workspace:packages/pam"],
 

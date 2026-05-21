@@ -12,6 +12,7 @@
   - `packages/pam/index.ts`
   - `packages/prompt-workbench/index.ts`
   - `packages/hunkdiff/pi-extension/index.ts`
+  - `packages/handoff/index.ts`
 - Non-loaded support packages:
   - `packages/shared`
   - `packages/dummy-model`
@@ -37,6 +38,7 @@ Before editing:
 | `pam` | Durable typed agent runtime/orchestration | `packages/pam/AGENTS.md` |
 | `prompt-workbench` | Prompt preparation and artifact generation | `packages/prompt-workbench/AGENTS.md` |
 | `hunkdiff` | Hunk live-review Pi integration | `packages/hunkdiff/AGENTS.md` |
+| `handoff` | Variant-aware handoff prompt/session extension | `packages/handoff/AGENTS.md` |
 | `dummy-model` | Deterministic provider/model test harness | `packages/dummy-model/AGENTS.md` |
 
 ### 4. Architectural boundaries
@@ -70,6 +72,12 @@ Before editing:
 
 - Use session tools.
 - Do not launch interactive Hunk from agents.
+
+#### Handoff owns session-transfer ergonomics
+
+- Generate variant-aware handoff prompts and start fresh linked sessions.
+- Do not implement downstream tasks from the handoff command itself.
+- Keep Prompt Workbench prompt-preparation and PAM orchestration boundaries intact.
 
 #### Dummy model is test-only/support
 

@@ -32,8 +32,10 @@ describe("Pi package extension loading", () => {
 
       expect(result.errors).toEqual([]);
       expect(loaded).toEqual([
+        "packages/handoff/index.ts",
         "packages/hunkdiff/pi-extension/index.ts",
         "packages/improvement-kit/index.ts",
+        "packages/logseq/index.ts",
         "packages/pam/index.ts",
         "packages/prompt-workbench/index.ts",
       ]);

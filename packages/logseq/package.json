@@ -1,0 +1,22 @@
+{
+  "name": "@oneopane/logseq",
+  "private": true,
+  "type": "module",
+  "version": "0.0.0",
+  "description": "Pi extension for safe filesystem-backed Logseq graph tools.",
+  "keywords": ["pi-package", "pi-extension", "logseq", "notes"],
+  "scripts": {
+    "test": "bun test test"
+  },
+  "pi": {
+    "extensions": ["./index.ts"]
+  },
+  "dependencies": {
+    "@earendil-works/pi-ai": "0.74.1",
+    "@earendil-works/pi-coding-agent": "0.74.1"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*"
+  }
+}

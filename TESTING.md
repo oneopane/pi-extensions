@@ -59,6 +59,8 @@ bun run test:improvement-kit
 bun run test:pam
 bun run test:prompt-workbench
 bun run test:hunkdiff
+bun run test:handoff
+bun run test:logseq
 bun run test:dummy-model
 
 # Process-level deterministic smokes that require pi on PATH
@@ -74,6 +76,8 @@ bun run typecheck:improvement-kit
 bun run typecheck:pam
 bun run typecheck:prompt-workbench
 bun run typecheck:hunkdiff
+bun run typecheck:handoff
+bun run typecheck:logseq
 bun run typecheck:dummy-model
 ```
 
@@ -201,6 +205,8 @@ bash scripts/check-generated-artifacts.sh
 | PAM runtime/storage | targeted PAM tests + `typecheck:pam` |
 | Prompt Workbench artifact/recipe | targeted tests + `typecheck:prompt-workbench` |
 | Hunkdiff tool/schema | hunkdiff tests + `typecheck:hunkdiff` |
+| Handoff command/prompt/session logic | handoff tests + `typecheck:handoff` |
+| Logseq filesystem graph tool | logseq tests + `typecheck:logseq` |
 | Dummy model | dummy-model tests + `typecheck:dummy-model` |
 | Cross-package API | affected packages + maybe `typecheck:src` |
 
