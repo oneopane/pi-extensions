@@ -21,6 +21,9 @@
     ],
     "skills": [
       "./packages/hunkdiff/skills"
+    ],
+    "prompts": [
+      "./commands"
     ]
   },
   "scripts": {
