@@ -9,13 +9,14 @@ Use this skill when a user asks to run, debug, inspect, design, or govern PAM ag
 
 ## Operating principles
 
+- Prefer the compact PAM tools for normal work: `pam_run` for one agent/composite, `pam_flow` for multi-step orchestration or generated TypeScript workflows, `pam_jobs` for background status/await/interrupt/resume, `pam_registry`/`pam_registry_compact` for definitions, `pam_doctor` for diagnostics, and `pam_artifacts` for refs/audit/schema/session evidence. Use granular tools only when the user needs advanced exact control or debugging.
 - Choose the right abstraction before creating anything: typed agents are reusable persona/capability definitions with typed I/O; programs are orchestration logic such as loops, fanout, review/test cycles, Ralph-like iterations, or RLM workspaces.
 - Prefer durable programs/standard behaviors for custom iterative loops and orchestration. Do not create a temporary typed agent for one-off loop control unless the artifact is genuinely a reusable agent capability.
 - Prefer typed, role-neutral agents from the PAM registry when the task is to invoke or define an agent capability; do not invent semantic roles like `worker` unless the registry defines them.
 - Keep typed agent definitions distinct from durable agent instances/sessions: registry tools (`pam_list_agents`, `pam_show_agent`) describe schemas and defaults; `pam_agents` describes active session bindings. Keep both distinct from ProgramRun/NodeRun execution objects, which are inspected with refs like `programRun:<id>`.
 - Do not browse or enumerate all agents by default. If the user or workflow already names an agent, run that agent directly and inspect only the minimum schema/detail needed for validation or debugging.
-- Before running an unfamiliar or ambiguous agent, call `pam_reload_registry` or `/pam run` and inspect the agent schema/defaults; skip this for familiar, explicitly named agents when the input is already valid.
-- Use `pam_run_typed` for schema-validated subagent calls; use `pam_call_agent` only when durable normal-session behavior is required. For scout/fan-out/investigation work, prefer fresh invocations/sessions (`target: "new"` when using `pam_call_agent`) over implicit reuse.
+- Before running an unfamiliar or ambiguous agent, call `pam_registry_compact` (`action: "route"`/`"show"`) or `/pam route` and inspect the agent schema/defaults; skip this for familiar, explicitly named agents when the input is already valid.
+- Use `pam_run` for schema-validated single-target calls when possible. Use `pam_run_typed`/`pam_call_agent` only for advanced exact control; when using `pam_call_agent` for scout/fan-out/investigation work, prefer fresh invocations/sessions (`target: "new"`) over implicit reuse.
 - Use `/pam run [agent]` when a human-guided editor flow is better.
 - Keep live model/tool side effects explicit. For validation or dry-run checks, prefer `mode: "dry-run"` or a safe fixture.
 - Treat invocation manifests as execution witnesses: inspect them with `/pam manifest <id>` and explain policy with `/pam policy explain manifest:<id>` (legacy alias: `/pam explain-policy <ref>`).
@@ -30,7 +31,7 @@ Use this skill when a user asks to run, debug, inspect, design, or govern PAM ag
 1. If the agent is explicitly named and the input shape is known, run it directly; do not list all agents first.
 2. `pam_reload_registry` only if registry state may be stale, the agent is unfamiliar, or validation fails.
 3. `pam_show_agent` only when schema/defaults are needed to construct or debug the input.
-4. Use `pam_run_typed` with structured input, or `/pam run <agent>` for guided editing.
+4. Use `pam_run` with structured input, or `/pam run <agent>` for guided editing. Use `pam_run_typed` only when you need the granular typed tool explicitly. If `/pam run <text>` is freeform or ambiguous, route/clarify instead of treating the first word as a target.
 5. For independent scout/fan-out work that requires `pam_call_agent`, set `target: "new"` unless the user explicitly asks to reuse an existing session.
 6. Inspect the resulting run with `/pam inspect run:<runId>` and manifest with `/pam manifest <invocationId>`.
 
@@ -76,6 +77,6 @@ Use this skill when a user asks to run, debug, inspect, design, or govern PAM ag
 - `/pam policy explain <ref>` or legacy `/pam explain-policy <ref>` — policy trace
 - `/pam registry reload|agents|prompts|policies|show agent|show prompt|show policy|approve ...` — typed definition registry operations. Use `/pam registry reload` after adding trusted local definitions; use `/pam agents` and `/pam policies` as discovery aliases.
 - `/pam fb note|decision|list|annotate|find-session|think|protocol|iteration|oracle|parallel ...` — durable feedback and self-improvement records. Prefer this namespace over legacy `/pam improve`, `/pam annotate`, `/pam protocol`, `/pam session-find`, and `/pam think` aliases.
-- `/pam audit session|run|gates|report|live ...`, `/pam artifact link|excerpt ...`, and `/pam schema validate ...` — audit/artifact/schema surfaces with bounded artifact handling.
+- `pam_artifacts` for compact `read-ref`, `validate-ref`, `query-artifact`, `audit`, `schema-validate`, `session-search`, and `session-excerpt`; use `/pam audit ...`, `/pam artifact link|excerpt ...`, and `/pam schema validate ...` as granular advanced helpers.
 - `/pam latest [run|invocation|manifest]`, `/pam failures`, `/pam inbox [read|ack]`, `/pam interrupt <ref>`, `/pam resume <ref> <message>`, and `/pam doctor` — debugging/lifecycle helpers.
 - `/pam help [command]` — discover usage, flags, refs, examples, and aliases; useful topics include `refs`, `fb note`, `registry reload`, `audit gates`, `artifact excerpt`, `inbox read`, `interrupt`, and `resume`.

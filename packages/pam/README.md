@@ -185,6 +185,19 @@ const index = buildDurableExecutionIndex(await log.read({ eventTypePrefix: "pam.
 
 See `examples/flows/durable-behaviors.ts` and `docs/durable-behaviors.md` for kernel, Ralph-like loop, recursive loop, and RLM workspace examples.
 
+## Compact LLM-facing tools
+
+Prefer these tools for normal orchestration:
+
+- `pam_run` — run one typed/composite/durable agent, sync or background.
+- `pam_flow` — preview/run/draft constrained TypeScript workflows; natural language requires a configured compiler and preview/approval before run.
+- `pam_jobs` — list/status/await/interrupt/resume background work.
+- `pam_registry_compact` — route/list/show/reload/validate typed definitions.
+- `pam_doctor` — read-only setup/runtime diagnostics.
+- `pam_artifacts` — bounded refs, audits, schema checks, and session evidence.
+
+See `docs/compact-llm-api.md` and `docs/typescript-workflow-compiler.md`.
+
 ## Public tools
 
 Typed runtime tools:
@@ -197,7 +210,7 @@ Typed runtime tools:
 - `pam_create_agent`, `pam_edit_agent`, `pam_approve_agent_revision`
 - `pam_call_agent`, `pam_run_agent`, `pam_run_composite`
 
-Compatibility/convenience tools still available where useful:
+Granular compatibility/convenience tools remain available in full/advanced mode when exact control or debugging is needed:
 
 - `pam_run_parallel`, `pam_chain_agents`
 - `pam_send_message`, `pam_read_message`, `pam_ack_message`
@@ -226,7 +239,7 @@ Use explicit tools/services instead of generated prompt fragments:
 2. `pam_edit_agent` creates a draft revision for an existing agent.
 3. `pam_approve_agent_revision` activates a revision and makes it executable.
 
-Drafts are durable and inspectable but do not execute until approved.
+Drafts are durable saved revisions, inspectable by revision id, and do not execute as normal active agents until approved.
 
 ## Invocation manifests
 

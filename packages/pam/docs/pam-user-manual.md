@@ -577,7 +577,8 @@ Use tools when an agent/model or developer needs programmatic access rather than
 | Tool | Purpose | Important inputs | Notes |
 |---|---|---|---|
 | `pam_status` | Return PAM status, queue, run counts, optional recent events. | `includeEvents?: boolean` | First check before dispatch/debug. |
-| `pam_run_typed` | Run a typed or composite PAM agent with schema-validated input/output. | `agent`, `input`, optional `policy`, `model`, `timeoutMs`, `mode`, `context`, `artifacts` | Preferred typed subagent path. Model-backed agents must finish with `pam_final_output`. |
+| `pam_run` | Compact preferred path for running one typed/composite/durable PAM target, sync or background. | `target`, `input`, optional `inputMode`, `execution`, `policy`, `model`, `timeoutMs`, `context`, `artifacts` | Preferred normal subagent path; use `pam_jobs` for returned background handles. |
+| `pam_run_typed` | Advanced exact-control path for schema-validated typed/composite execution. | `agent`, `input`, optional `policy`, `model`, `timeoutMs`, `mode`, `context`, `artifacts` | Use when you specifically need the granular typed runtime surface. Model-backed agents must finish with `pam_final_output`. |
 | `pam_call_agent` | Call a durable PAM agent through normal Pi sessions and return final response. | agent/target parameters, prompt/input, timeout/session options | Records invocation/session/call-graph metadata. `target=fork` and enqueue-style flows remain deferred. |
 | `pam_run_show` | Show a run projection by ID. | `runId`, `live?: boolean` | Good for agents summarizing run status. |
 | `pam_registry` | Reload/list/show/validate typed agents, prompts, and policies. | `action`, optional `id`, `sourcePath`, roots | Use `action:"reload"` after adding `.pi/pam` definitions. |
@@ -588,7 +589,7 @@ Use tools when an agent/model or developer needs programmatic access rather than
 | `pam_artifact` | Link artifact metadata or read bounded excerpts. | `action: "link"|"excerpt"`, `path`, `artifactId`, `maxBytes`, `verifySha256` | Prefer refs/metadata over pasting sensitive contents. |
 | `pam_schema_validate` | Validate PAM JSON schemas/artifacts and orchestration documents. | `schemaPath`, `artifactPath`, `definition` | Use before handoff/audit where structured artifacts matter. |
 
-Related useful tools include `pam_reload_registry`, `pam_list_agents`, `pam_show_agent`, `pam_list_policies`, `pam_show_policy`, `pam_run_composite`, `pam_queue`, `pam_dispatch_task`, `pam_session_search`, and `pam_session_excerpt`.
+Related granular/full-mode tools include `pam_reload_registry`, `pam_list_agents`, `pam_show_agent`, `pam_list_policies`, `pam_show_policy`, `pam_run_composite`, `pam_queue`, `pam_dispatch_task`, `pam_session_search`, and `pam_session_excerpt`; prefer compact `pam_registry_compact`, `pam_jobs`, and `pam_artifacts` for normal use.
 
 ---
 
@@ -597,7 +598,7 @@ Related useful tools include `pam_reload_registry`, `pam_list_agents`, `pam_show
 1. Do not invent agent IDs. Use `pam_registry({"action":"list-agents"})` or `/pam browse agent`.
 2. Reload the registry after new local `.pi/pam` definitions are created.
 3. Inspect policies/manifests before claiming why a run failed.
-4. Prefer `pam_run_typed` for typed subagent calls and structured results.
+4. Prefer compact `pam_run` for typed subagent calls and structured results; use `pam_run_typed` only for advanced exact-control debugging.
 5. Use `/pam inspect`, `/pam timeline`, `/pam topology`, and `/pam lineage` to build evidence before summarizing.
 6. Treat draft revisions as non-executable until approved.
 7. If replay is disabled, say why and use a manual rerun path instead of implying deterministic continuation.
