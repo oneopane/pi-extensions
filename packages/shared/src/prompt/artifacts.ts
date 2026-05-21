@@ -295,6 +295,134 @@ export function validatePromptArtifactDraft(value: unknown): PromptArtifactDraft
   return { ok: !diagnostics.some(item => item.severity === "error" || item.severity === "blocking"), diagnostics, sanitizedDraft };
 }
 
+function dropArtifactField(draft: PromptArtifactDraft, key: string, diagnostics: LintDiagnostic[], message: string, path = `$.${key}`): void {
+  delete draft[key];
+  diagnostics.push(diag("warning", "artifact-field-dropped", message, path));
+}
+
+function artifactItemDropped(diagnostics: LintDiagnostic[], message: string, path: string): void {
+  diagnostics.push(diag("warning", "artifact-item-dropped", message, path));
+}
+
+function sanitizeStringField(draft: PromptArtifactDraft, key: string, diagnostics: LintDiagnostic[]): void {
+  const value = draft[key];
+  if (value !== undefined && typeof value !== "string") dropArtifactField(draft, key, diagnostics, `Dropped ${key} because it must be a string`);
+}
+
+function sanitizeRecordField(draft: PromptArtifactDraft, key: string, diagnostics: LintDiagnostic[]): void {
+  const value = draft[key];
+  if (value !== undefined && !isRecord(value)) dropArtifactField(draft, key, diagnostics, `Dropped ${key} because it must be an object`);
+}
+
+function sanitizeStringArrayField(draft: PromptArtifactDraft, key: string, diagnostics: LintDiagnostic[]): void {
+  const value = draft[key];
+  if (value === undefined) return;
+  if (!Array.isArray(value)) {
+    dropArtifactField(draft, key, diagnostics, `Dropped ${key} because it must be an array of strings`);
+    return;
+  }
+  const kept: string[] = [];
+  value.forEach((item, index) => {
+    if (typeof item === "string") kept.push(item);
+    else artifactItemDropped(diagnostics, `Dropped ${key}[${index}] because it must be a string`, `$.${key}[${index}]`);
+  });
+  draft[key] = kept;
+}
+
+function sanitizeStringOrObjectArrayField(draft: PromptArtifactDraft, key: string, textKeys: string[], diagnostics: LintDiagnostic[]): void {
+  const value = draft[key];
+  if (value === undefined) return;
+  if (!Array.isArray(value)) {
+    dropArtifactField(draft, key, diagnostics, `Dropped ${key} because it must be an array`);
+    return;
+  }
+  const kept: unknown[] = [];
+  value.forEach((item, index) => {
+    const path = `$.${key}[${index}]`;
+    if (typeof item === "string") {
+      kept.push(item);
+      return;
+    }
+    if (!isRecord(item)) {
+      artifactItemDropped(diagnostics, `Dropped ${key}[${index}] because it must be a string or object`, path);
+      return;
+    }
+    if (!textKeys.some(textKey => typeof item[textKey] === "string")) {
+      artifactItemDropped(diagnostics, `Dropped ${key}[${index}] because it must include ${textKeys.join(" or ")}`, path);
+      return;
+    }
+    kept.push(item);
+  });
+  draft[key] = kept as PromptArtifactDraft[typeof key];
+}
+
+function sanitizeContextUsageClaimsField(draft: PromptArtifactDraft, diagnostics: LintDiagnostic[]): void {
+  const value = draft.contextUsageClaims;
+  if (value === undefined) return;
+  if (!Array.isArray(value)) {
+    dropArtifactField(draft, "contextUsageClaims", diagnostics, "Dropped contextUsageClaims because it must be an array", "$.contextUsageClaims");
+    return;
+  }
+  const kept: ContextUsageClaim[] = [];
+  value.forEach((claim, index) => {
+    const path = `$.contextUsageClaims[${index}]`;
+    if (!isRecord(claim) || typeof claim.sourceId !== "string" || !Array.isArray(claim.usedFor)) {
+      artifactItemDropped(diagnostics, `${path} must include sourceId and usedFor[]`, path);
+      return;
+    }
+    const usedFor: string[] = [];
+    claim.usedFor.forEach((item, usedForIndex) => {
+      if (typeof item === "string") usedFor.push(item);
+      else artifactItemDropped(diagnostics, `Dropped ${path}.usedFor[${usedForIndex}] because it must be a string`, `${path}.usedFor[${usedForIndex}]`);
+    });
+    if (usedFor.length === 0) {
+      artifactItemDropped(diagnostics, `${path} must include at least one valid usedFor item`, path);
+      return;
+    }
+    const sanitizedClaim: ContextUsageClaim = { sourceId: claim.sourceId, usedFor };
+    if (claim.note !== undefined) {
+      if (typeof claim.note === "string") sanitizedClaim.note = claim.note;
+      else diagnostics.push(diag("warning", "artifact-field-dropped", `Dropped ${path}.note because it must be a string`, `${path}.note`));
+    }
+    kept.push(sanitizedClaim);
+  });
+  if (kept.length > 0) draft.contextUsageClaims = kept;
+  else delete draft.contextUsageClaims;
+}
+
+export function sanitizePromptArtifactDraft(value: unknown): PromptArtifactDraftValidationResult {
+  const diagnostics: LintDiagnostic[] = [];
+  if (!isRecord(value)) {
+    return { ok: false, diagnostics: [diag("error", "invalid-artifact-draft", "Prompt artifact draft must be an object", "$")] };
+  }
+
+  const sanitizedDraft: PromptArtifactDraft = { ...value } as PromptArtifactDraft;
+  for (const field of TRUSTED_MODEL_FIELDS) {
+    if (field in sanitizedDraft) {
+      delete sanitizedDraft[field];
+      diagnostics.push(diag("warning", "model-provided-trusted-field-ignored", `Model-provided trusted field '${field}' was ignored`, `$.${field}`));
+    }
+  }
+
+  sanitizeStringField(sanitizedDraft, "schemaVersion", diagnostics);
+  sanitizeRecordField(sanitizedDraft, "intent", diagnostics);
+  for (const key of ["objective", "background", "audience", "finalPromptCandidate", "improvedPrompt", "workbenchNotes", "changeSummary"]) {
+    sanitizeStringField(sanitizedDraft, key, diagnostics);
+  }
+  for (const key of ["constraints", "scope", "nonGoals"]) {
+    sanitizeStringArrayField(sanitizedDraft, key, diagnostics);
+  }
+  sanitizeRecordField(sanitizedDraft, "deliverable", diagnostics);
+  sanitizeStringOrObjectArrayField(sanitizedDraft, "acceptanceCriteria", ["text"], diagnostics);
+  sanitizeStringOrObjectArrayField(sanitizedDraft, "verification", ["text"], diagnostics);
+  sanitizeStringOrObjectArrayField(sanitizedDraft, "assumptions", ["text"], diagnostics);
+  sanitizeStringOrObjectArrayField(sanitizedDraft, "ambiguities", ["text"], diagnostics);
+  sanitizeStringOrObjectArrayField(sanitizedDraft, "openQuestions", ["question", "text"], diagnostics);
+  sanitizeContextUsageClaimsField(sanitizedDraft, diagnostics);
+
+  return { ok: true, diagnostics, sanitizedDraft };
+}
+
 function cleanLines(values: Array<string | undefined> | undefined): string[] {
   return (values ?? []).map(value => value?.trim() ?? "").filter(Boolean);
 }

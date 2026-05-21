@@ -11,6 +11,21 @@ export function getForcedToolChoiceForPiModel(model: { api?: string } | undefine
     case "google-generative-ai":
     case "google-vertex":
       return { supported: true, mode: "any_tool", providerOptions: { toolChoice: "any" } };
+    case "openai-codex-responses":
+      // pi-ai's Codex Responses provider currently defaults to `tool_choice: "auto"`
+      // and does not expose a first-class `toolChoice` option. It does expose
+      // `onPayload`, so force the named output-channel function at the payload
+      // boundary using the Responses API shape.
+      return {
+        supported: true,
+        mode: "named_tool",
+        providerOptions: {
+          onPayload(payload: unknown) {
+            if (payload && typeof payload === "object") (payload as { tool_choice?: unknown }).tool_choice = { type: "function", name: toolName };
+            return payload;
+          },
+        },
+      };
     case "openai-responses":
     case "azure-openai-responses":
       return { supported: false, mode: "unsupported", providerOptions: {}, reason: `Forced structured-output tool choice is not supported for ${model.api}` };

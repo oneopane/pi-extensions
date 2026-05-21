@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { z } from "zod";
-import { extractAssistantText, extractJsonCandidatesFromText, extractNamedToolPayloads, getForcedToolChoiceForPiModel, resolveStructuredOutput, validatorFromZod } from "../src/structured-output";
+import { codexResponsesStructuredOutputAdapter, extractAssistantText, extractJsonCandidatesFromText, extractNamedToolPayloads, getForcedToolChoiceForPiModel, resolveStructuredOutput, resolveStructuredOutputAdapter, validatorFromZod } from "../src/structured-output";
 
 const toolName = "final_output";
 
@@ -12,12 +12,65 @@ describe("structured-output tool choice", () => {
     expect(getForcedToolChoiceForPiModel({ api: "bedrock-converse-stream" }, toolName)).toMatchObject({ supported: true, mode: "named_tool", providerOptions: { toolChoice: { type: "tool", name: toolName } } });
     expect(getForcedToolChoiceForPiModel({ api: "google-generative-ai" }, toolName)).toMatchObject({ supported: true, mode: "any_tool", providerOptions: { toolChoice: "any" } });
     expect(getForcedToolChoiceForPiModel({ api: "google-vertex" }, toolName)).toMatchObject({ supported: true, mode: "any_tool", providerOptions: { toolChoice: "any" } });
+    const codex = getForcedToolChoiceForPiModel({ api: "openai-codex-responses" }, toolName);
+    expect(codex).toMatchObject({ supported: true, mode: "named_tool" });
+    const payload = { tool_choice: "auto" };
+    expect((codex.providerOptions?.onPayload as (payload: unknown) => unknown)(payload)).toBe(payload);
+    expect(payload.tool_choice).toEqual({ type: "function", name: toolName });
   });
 
-  test("marks response APIs and unknown APIs unsupported", () => {
+  test("marks non-Codex response APIs and unknown APIs unsupported", () => {
     expect(getForcedToolChoiceForPiModel({ api: "openai-responses" }, toolName).supported).toBe(false);
     expect(getForcedToolChoiceForPiModel({ api: "azure-openai-responses" }, toolName).supported).toBe(false);
     expect(getForcedToolChoiceForPiModel({ api: "unknown" }, toolName)).toMatchObject({ supported: false, mode: "unsupported", providerOptions: {} });
+  });
+});
+
+describe("structured-output adapters", () => {
+  test("matches Codex Responses and exposes verified metadata", () => {
+    expect(codexResponsesStructuredOutputAdapter.matches({ api: "openai-codex-responses" })).toBe(true);
+    expect(codexResponsesStructuredOutputAdapter.matches({ api: "openai-responses" })).toBe(false);
+    expect(codexResponsesStructuredOutputAdapter).toMatchObject({
+      id: "openai-codex-responses",
+      strategy: "payload_hook_named_tool_choice",
+      confidence: "verified",
+    });
+  });
+
+  test("forces Codex Responses named tool choice through onPayload", () => {
+    const { providerOptions } = codexResponsesStructuredOutputAdapter.buildProviderOptions({ toolName });
+    const onPayload = providerOptions.onPayload as (payload: unknown) => unknown;
+    const payload = { tool_choice: "auto" };
+
+    expect(onPayload(payload)).toBe(payload);
+    expect(payload.tool_choice).toEqual({ type: "function", name: toolName });
+    expect(onPayload("not-object")).toBe("not-object");
+  });
+
+  test("resolves Codex adapter with allowlist metadata", () => {
+    const result = resolveStructuredOutputAdapter({ api: "openai-codex-responses" }, { allowedAdapterIds: ["openai-codex-responses"] });
+
+    expect(result.ok).toBe(true);
+    if (result.ok) {
+      expect(result.adapter.id).toBe("openai-codex-responses");
+      expect(result.metadata).toEqual({
+        adapterId: "openai-codex-responses",
+        strategy: "payload_hook_named_tool_choice",
+        confidence: "verified",
+      });
+    }
+  });
+
+  test("reports unsupported or disallowed structured-output adapters", () => {
+    for (const api of ["openai-responses", "anthropic-messages", "unknown"]) {
+      const result = resolveStructuredOutputAdapter({ api }, { allowedAdapterIds: ["openai-codex-responses"] });
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.diagnostics[0]?.code).toBe("unsupported-structured-output-adapter");
+    }
+
+    const disallowed = resolveStructuredOutputAdapter({ api: "openai-codex-responses" }, { allowedAdapterIds: ["some-future-adapter"] });
+    expect(disallowed.ok).toBe(false);
+    if (disallowed.ok === false) expect(disallowed.failureKind).toBe("adapter_not_allowed");
   });
 });
 
