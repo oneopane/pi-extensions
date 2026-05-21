@@ -3,7 +3,7 @@
 PAM now has three layers for durable work:
 
 - **Kernel primitives** (`src/kernel/**`): execution events, durable logs, ProgramRun/NodeRun projections, checkpoints, budgets, context handles, observations, and runtime control services.
-- **Standard behaviors** (`src/std/**`, exported from `src/sdk/index.ts`): generic `pamLoop` reducers, Ralph-like profiles, recursive Ralph-like child loops, and RLM workspaces. These are ordinary durable programs, not privileged runtime modes.
+- **Standard behaviors** (`src/std/**`, exported from `src/sdk/index.ts`): generic `pamLoop` reducers, generic `pamWorklist` dynamic frontiers, Ralph-like profiles, recursive Ralph-like child loops, and RLM workspaces. These are ordinary durable programs, not privileged runtime modes.
 - **Userspace** (`examples/**`, project `.pi/pam/**` definitions): concrete agents, policies, prompts, and project-specific programs.
 
 ## Durable kernel primitive example
@@ -17,6 +17,12 @@ Use this style for low-level integrations that need direct control over event ID
 `pamLoopExample()` uses `pamLoop(...)` from the public SDK over `createFlow(...)`. The helper models the durable loop as typed input → state → work item → program input → program output → explicit reducer → final output. It delegates iteration execution to `flow.loop(...)`, so operators still see normal `ProgramRun`, `loop.iteration` `NodeRun`, budget, checkpoint, observation, topology, and timeline projections.
 
 Use `pamLoop(...)` for new iterative orchestration when the reducer/state/work-item shape is project-specific. Use optional schemas to validate input, state, work items, program inputs, program outputs, and final output at durable boundaries.
+
+## Generic pamWorklist example
+
+`pamWorklist(...)` models durable dynamic frontier work: seed items are recorded with explicit `pam.worklist.*` lifecycle events, each loop turn starts/completes/fails/skips one item, and item results can enqueue children. The combinator composes the worklist lifecycle primitive with the normal `pamLoop(...)` / `flow.loop(...)` turn driver, so operators can inspect ProgramRuns, loop iteration NodeRuns, worklist topology, observations, checkpoints, budgets, context handles, and timelines from the event log.
+
+Use `pamWorklist(...)` for decomposition, crawlers, search, or map-expand-reduce workflows where each item can change the future frontier. The canonical topology comes from `pam.worklist.created`, `pam.worklist.item_enqueued`, `pam.worklist.item_started`, `pam.worklist.item_completed`, `pam.worklist.item_failed`, and `pam.worklist.item_skipped`; observation metadata under `metadata.pamWorklist` is enrichment/fallback, not the source of truth.
 
 ## Ralph-like loop profile
 
@@ -36,9 +42,9 @@ Pause, resume, cancel, and checkpoint actions exposed by `/pam inspect programRu
 
 ## RLM workspace example
 
-`rlmWorkspaceExample()` uses `runRlmWorkspace()` to process a frontier of typed work items. Each item gets:
+`rlmWorkspaceExample()` uses `runRlmWorkspace()` to process a frontier of typed work items. RLM is now an opinionated profile over `pamWorklist(...)`: generic scheduling/topology is recorded by `pam.worklist.*` events while RLM-specific context/session/budget observations remain profile behavior. Each item gets:
 
-- a `std.rlm.step` NodeRun
+- generic worklist lifecycle events plus a compatibility `std.rlm.step` NodeRun
 - a fresh child session binding by default
 - a context handle and context-read budget event
 - frontier/completion observations
@@ -63,6 +69,7 @@ Prefer the public SDK exports for normal programs:
 ```ts
 import {
   pamLoop,
+  pamWorklist,
   runRalphLikeLoop,
   spawnRecursiveRalphChildLoop,
   runRlmWorkspace
@@ -80,7 +87,7 @@ Use kernel exports directly only when you are building a runtime integration, cu
 
 `executeFlowProgramIR()` validates structure, performs a lightweight output-schema typecheck for static `final` nodes, supports explicit policy checks (`allowedTargets`, `deniedTargets`, node-kind allow/deny lists, session-mode limits, node/loop/parallel bounds), and routes durable primitives through runtime services for control, budget, session binding, context handles, observations, branch decisions, and loop iteration events. Flow IR `send` uses a separate `executeSend` hook rather than `executeCall`; integrations should back that hook with `sendMessageService()` when durable inbox persistence is desired. Dynamic callback outputs from `call`, `send`, `context`, `map`, and `reduce` remain integration-provided values; callers that use Flow IR as a model-authored/generated-behavior boundary must validate those dynamic outputs at the callback/service boundary until full dataflow type inference is added.
 
-Current standard behavior exports include `pamLoop`, Ralph profile/compatibility helpers, recursive Ralph helpers, and `runRlmWorkspace`. They remain **trusted TypeScript callback APIs**, not model-authored code execution surfaces. `pam.std.rlm.mapReduceContext`, `pam.std.review.implementWithReview`, and `pam.std.debug.investigateFailure` are explicitly outside this MVP/export surface and remain planned behavior-library additions, not implemented exports.
+Current standard behavior exports include `pamLoop`, `pamWorklist`, Ralph profile/compatibility helpers, recursive Ralph helpers, and `runRlmWorkspace`. They remain **trusted TypeScript callback APIs**, not model-authored code execution surfaces. `flow.worklist(...)` and Flow IR `worklist` remain deferred; `pam.std.rlm.mapReduceContext`, `pam.std.review.implementWithReview`, and `pam.std.debug.investigateFailure` are explicitly outside this MVP/export surface and remain planned behavior-library additions, not implemented exports.
 
 First-class custom program UX is now available for the initial runtime slice. Use `/pam run program <id|--path path>`, `/pam registry programs`, `/pam registry show program <id>`, `/pam browse program`, `/pam monitor programRun:<id>`, and `/pam resume <ref> <message>`. The command layer includes schema-derived JSON input forms, generic ref picking, and a `/pam action` foundation. Hardened live pause/steer/jump-in continuation remains deferred; resume targets stored normal Pi sessions only when safe.
 
@@ -133,6 +140,6 @@ Durable object UI is projection-only. Views like `/pam inspect`, `/pam topology`
 
 ## Explicit deferrals
 
-The current durable slice records checkpoint/frontier state and resumes control state at safe boundaries, but full continuation entrypoints that reconstruct and continue Ralph/RLM work from checkpoints are deferred. The Flow IR executor is available as a validated and policy-checkable substrate for integrations, but `createFlow()` and all standard behaviors have not fully migrated to Flow IR lowering. RLM still accepts trusted TypeScript callbacks; a model-authored typed step DSL is deferred.
+The current durable slice records checkpoint/frontier state and resumes control state at safe boundaries, but full continuation entrypoints that reconstruct and continue Ralph/RLM/worklist work from checkpoints are deferred. The Flow IR executor is available as a validated and policy-checkable substrate for integrations, but `createFlow()` and all standard behaviors have not fully migrated to Flow IR lowering. RLM still accepts trusted TypeScript callbacks; a model-authored typed step DSL is deferred.
 
 Cross-session ProgramRun stitching across coordinator/worker/reviewer/tester Pi session files is explicitly outside this MVP. Current session binding events record session IDs/files/paths as durable metadata, and projectors expose those bindings, but no multi-session JSONL scanner/reconciler is shipped in this slice. Opt-in Pi `custom_message` emission for observation summaries is also deferred until the Pi session adapter can supply the required append/read/link metadata safely. Active steering of running ProgramRuns or invocations remains deferred; `/pam resume` is a stored-session follow-up path, not a live control injection.

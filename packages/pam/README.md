@@ -15,7 +15,7 @@ It provides:
 - enforceable invocation policies that affect actual Pi SDK tool configuration
 - terminating `pam_final_output` structured-output capture for typed model-backed agents
 - flow algebra: `call`, `chain`, `parallel`, `loop`, `thread`, and `fork`
-- standard durable behaviors for generic `pamLoop` reducers, Ralph-like profiles, recursive loops, and RLM workspaces
+- standard durable behaviors for generic `pamLoop` reducers, durable `pamWorklist` frontiers, Ralph-like profiles, recursive loops, and RLM workspaces
 - public execution objects limited to `.start()`, `exec.events`, `exec.result`, and `exec.cancel()`
 
 PAM core intentionally does **not** provide semantic roles, built-in `validate_work`, Markdown agents, or generated prompt-fragment APIs. Workflows and roles belong in user TypeScript agents/packages.
@@ -145,10 +145,10 @@ Cancellation is best-effort: PAM marks active durable records as cancelled and p
 
 ## Durable standard behavior examples
 
-Durable standard behaviors are exported from `src/sdk/index.ts` and lower to normal ProgramRun/NodeRun events. Prefer `pamLoop(...)` for generic iterative orchestration; Ralph remains a profile/compatibility layer.
+Durable standard behaviors are exported from `src/sdk/index.ts` and lower to normal ProgramRun/NodeRun events. Prefer `pamLoop(...)` for linear reducer loops and `pamWorklist(...)` for dynamic frontier/decomposition work; Ralph and RLM are profile/compatibility layers.
 
 ```ts
-import { createFlow, pamLoop, runRalphLikeLoop, runRlmWorkspace } from "../src/sdk";
+import { createFlow, pamLoop, pamWorklist, runRalphLikeLoop, runRlmWorkspace } from "../src/sdk";
 import { InMemoryPamExecutionLog, buildDurableExecutionIndex } from "../src/kernel";
 
 const log = new InMemoryPamExecutionLog();
@@ -163,6 +163,20 @@ await pamLoop({
   map: ({ item }) => ({ step: item }),
   run: ({ programInput }) => ({ status: "succeeded", output: programInput }),
   reduce: ({ state, result }) => ({ state: { queue: state.queue.slice(1), done: [...state.done, result.output.step] }, done: state.queue.length === 1 }),
+});
+
+await pamWorklist({
+  flow: createFlow({ executionLog: log, flowId: "example-pam-worklist" }),
+  input: { task: "Decompose docs work" },
+  worklistId: "docs-worklist",
+  maxItems: 3,
+  maxFanout: 2,
+  initialAccumulator: () => ({ processed: [] as string[] }),
+  seed: ({ input }) => ({ itemId: "root", item: { prompt: input.task } }),
+  map: ({ item }) => item.item,
+  run: ({ item }) => ({ status: "succeeded", output: { expand: item.depth === 0 } }),
+  expand: ({ result }) => ({ children: result.output?.expand ? [{ item: { prompt: "Update README" } }] : [] }),
+  reduce: ({ accumulator, item }) => ({ accumulator: { processed: [...accumulator.processed, item.itemId] } }),
 });
 
 await runRalphLikeLoop({
@@ -195,7 +209,7 @@ await runRlmWorkspace({
 const index = buildDurableExecutionIndex(await log.read({ eventTypePrefix: "pam." }));
 ```
 
-See `examples/flows/durable-behaviors.ts` and `docs/durable-behaviors.md` for kernel, Ralph-like loop, recursive loop, and RLM workspace examples.
+See `examples/flows/durable-behaviors.ts` and `docs/durable-behaviors.md` for kernel, pamLoop, pamWorklist, Ralph-like loop, recursive loop, and RLM workspace examples.
 
 ## Compact LLM-facing tools
 
