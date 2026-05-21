@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { buildDurableExecutionIndex, InMemoryPamExecutionLog } from "../src/kernel";
-import { projectRlmWorkspace, runRlmWorkspace } from "../src/std";
+import { projectPamWorklist, projectRlmWorkspace, runRlmWorkspace } from "../src/std";
 import * as sdk from "../src/sdk";
 
 describe("RLM workspace standard behavior", () => {
@@ -36,6 +36,9 @@ describe("RLM workspace standard behavior", () => {
     expect(index.sessionBindingsByRun.get("rlm-1")?.every(binding => binding.mode === "fresh" && binding.agentId === "researcher")).toBe(true);
     expect(index.budgetLedgersById.get("budget:rlm-1")?.used).toMatchObject({ rlmCalls: 3, rlmFanout: 2, contextReads: 3 });
     expect(index.observationsById.get("rlm-1:rlm:root:completed")?.artifactRefs).toEqual(["artifact:root"]);
+    expect(index.events.some(event => event.eventType === "pam.worklist.item_completed")).toBe(true);
+    expect((index.observationsById.get("rlm-1:rlm:root:completed")?.metadata as any)?.pamWorklist?.worklistId).toBe("workspace-1");
+    expect(projectPamWorklist(index, "workspace-1", "rlm-1").completed.map(item => item.itemId)).toEqual(["root", "root.1", "root.2"]);
   });
 
   test("preserves frontier projection when maxCalls stops recursive exploration", async () => {
@@ -53,9 +56,11 @@ describe("RLM workspace standard behavior", () => {
     expect(result.status).toBe("exhausted");
     expect(result.frontier.map(item => item.itemId)).toEqual(["root.1", "root.2", "root.3"]);
 
-    const projection = projectRlmWorkspace(buildDurableExecutionIndex(await log.read({ eventTypePrefix: "pam." })), "workspace-frontier", "rlm-frontier");
+    const index = buildDurableExecutionIndex(await log.read({ eventTypePrefix: "pam." }));
+    const projection = projectRlmWorkspace(index, "workspace-frontier", "rlm-frontier");
     expect(projection.completed.map(item => item.itemId)).toEqual(["root"]);
     expect(projection.frontier.map(item => item.itemId)).toEqual(["root.1", "root.2", "root.3"]);
+    expect(projectPamWorklist(index, "workspace-frontier", "rlm-frontier").frontier.map(item => item.itemId)).toEqual(["root.1", "root.2", "root.3"]);
   });
 
   test("is exported through the additive SDK surface", () => {
