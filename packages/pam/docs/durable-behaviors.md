@@ -3,7 +3,7 @@
 PAM now has three layers for durable work:
 
 - **Kernel primitives** (`src/kernel/**`): execution events, durable logs, ProgramRun/NodeRun projections, checkpoints, budgets, context handles, observations, and runtime control services.
-- **Standard behaviors** (`src/std/**`, exported from `src/sdk/index.ts`): Ralph-like loops, recursive Ralph-like child loops, and RLM workspaces. These are ordinary durable programs, not privileged runtime modes.
+- **Standard behaviors** (`src/std/**`, exported from `src/sdk/index.ts`): generic `pamLoop` reducers, Ralph-like profiles, recursive Ralph-like child loops, and RLM workspaces. These are ordinary durable programs, not privileged runtime modes.
 - **Userspace** (`examples/**`, project `.pi/pam/**` definitions): concrete agents, policies, prompts, and project-specific programs.
 
 ## Durable kernel primitive example
@@ -12,12 +12,18 @@ PAM now has three layers for durable work:
 
 Use this style for low-level integrations that need direct control over event IDs, causality, or checkpoint state.
 
-## Ralph-like loop example
+## Generic pamLoop example
 
-`ralphLikeLoopExample()` uses `runRalphLikeLoop()` from the public SDK. The behavior records:
+`pamLoopExample()` uses `pamLoop(...)` from the public SDK over `createFlow(...)`. The helper models the durable loop as typed input → state → work item → program input → program output → explicit reducer → final output. It delegates iteration execution to `flow.loop(...)`, so operators still see normal `ProgramRun`, `loop.iteration` `NodeRun`, budget, checkpoint, observation, topology, and timeline projections.
+
+Use `pamLoop(...)` for new iterative orchestration when the reducer/state/work-item shape is project-specific. Use optional schemas to validate input, state, work items, program inputs, program outputs, and final output at durable boundaries.
+
+## Ralph-like loop profile
+
+`ralphLikeLoopExample()` uses the existing `runRalphLikeLoop()` compatibility API. Built-in `std.ralph.loop` is now implemented as a Ralph profile over `pamLoop(...)`; the standalone compatibility helper remains available for legacy callers and recursive helpers while migration continues. Ralph behavior records:
 
 - `pam.program_run.started/completed`
-- `std.ralph.iteration` and `std.ralph.reflection` NodeRuns
+- generic `loop.iteration` NodeRuns when run through the profile, or legacy `std.ralph.iteration`/`std.ralph.reflection` NodeRuns for the compatibility helper
 - per-iteration checkpoints
 - observation envelopes
 - budget consumption
@@ -56,6 +62,7 @@ Prefer the public SDK exports for normal programs:
 
 ```ts
 import {
+  pamLoop,
   runRalphLikeLoop,
   spawnRecursiveRalphChildLoop,
   runRlmWorkspace
@@ -73,7 +80,7 @@ Use kernel exports directly only when you are building a runtime integration, cu
 
 `executeFlowProgramIR()` validates structure, performs a lightweight output-schema typecheck for static `final` nodes, supports explicit policy checks (`allowedTargets`, `deniedTargets`, node-kind allow/deny lists, session-mode limits, node/loop/parallel bounds), and routes durable primitives through runtime services for control, budget, session binding, context handles, observations, branch decisions, and loop iteration events. Flow IR `send` uses a separate `executeSend` hook rather than `executeCall`; integrations should back that hook with `sendMessageService()` when durable inbox persistence is desired. Dynamic callback outputs from `call`, `send`, `context`, `map`, and `reduce` remain integration-provided values; callers that use Flow IR as a model-authored/generated-behavior boundary must validate those dynamic outputs at the callback/service boundary until full dataflow type inference is added.
 
-Current standard behavior exports are `runRalphLikeLoop`, recursive Ralph helpers, and `runRlmWorkspace`. They remain **trusted TypeScript callback APIs**, not model-authored code execution surfaces. `pam.std.rlm.mapReduceContext`, `pam.std.review.implementWithReview`, and `pam.std.debug.investigateFailure` are explicitly outside this MVP/export surface and remain planned behavior-library additions, not implemented exports.
+Current standard behavior exports include `pamLoop`, Ralph profile/compatibility helpers, recursive Ralph helpers, and `runRlmWorkspace`. They remain **trusted TypeScript callback APIs**, not model-authored code execution surfaces. `pam.std.rlm.mapReduceContext`, `pam.std.review.implementWithReview`, and `pam.std.debug.investigateFailure` are explicitly outside this MVP/export surface and remain planned behavior-library additions, not implemented exports.
 
 First-class custom program UX is now available for the initial runtime slice. Use `/pam run program <id|--path path>`, `/pam registry programs`, `/pam registry show program <id>`, `/pam browse program`, `/pam monitor programRun:<id>`, and `/pam resume <ref> <message>`. The command layer includes schema-derived JSON input forms, generic ref picking, and a `/pam action` foundation. Hardened live pause/steer/jump-in continuation remains deferred; resume targets stored normal Pi sessions only when safe.
 

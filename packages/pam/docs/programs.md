@@ -23,7 +23,7 @@ Programs are discovered from built-ins plus:
 ~/.pi/agent/pam/programs/*
 ```
 
-Flow IR is the safer declarative path. Trusted TypeScript is explicit trusted-local code execution.
+Flow IR is the safer declarative path. Trusted TypeScript is explicit trusted-local code execution. Trusted TypeScript programs receive `ctx.flow`, a program-bound `FlowRuntime` that records child `NodeRun`s in the same `ProgramRun` without emitting duplicate terminal events.
 
 ## Run
 
@@ -34,6 +34,37 @@ Flow IR is the safer declarative path. Trusted TypeScript is explicit trusted-lo
 ```
 
 TypeScript programs require an interactive trust confirmation showing path, hash, trust origin, and runtime. Loading a TypeScript program is equivalent to running local project code.
+
+## Trusted TypeScript pamLoop example
+
+```ts
+import { defineProgram, pamLoop, z } from "../src/sdk";
+
+export default defineProgram({
+  id: "project.review-loop",
+  input: z.object({ task: z.string() }),
+  output: z.object({ summary: z.string() }),
+  async run(ctx) {
+    const loop = await pamLoop({
+      flow: ctx.flow,
+      input: ctx.input,
+      maxIterations: 2,
+      initialState: () => ({ iteration: 0, summaries: [] as string[] }),
+      next: ({ state }) => ({ kind: "item", item: state.iteration }),
+      map: ({ input, item }) => ({ task: input.task, iteration: item }),
+      run: ({ programInput }) => ({ status: "succeeded", output: { summary: `Reviewed ${programInput.task}` } }),
+      reduce: ({ state, result }) => ({
+        state: { iteration: state.iteration + 1, summaries: [...state.summaries, result.output!.summary] },
+        done: true
+      }),
+      finalize: ({ state }) => ({ summary: state.summaries.at(-1) ?? "No review" })
+    });
+    return loop.output;
+  }
+});
+```
+
+`pamLoop(...)` is a trusted TypeScript callback API: reducers and `run` callbacks execute as local code. Use Flow IR or constrained generated TypeScript previews for model-authored workflows.
 
 ## Inspect and monitor
 

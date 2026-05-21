@@ -4,6 +4,7 @@ import repoSummarizer from "../examples/agents/repo-summarizer";
 import { summarizeAndReview, scoutInParallel, threadedRetry } from "../examples/flows/flow-algebra";
 import {
   durableKernelProgramExample,
+  pamLoopExample,
   ralphLikeLoopExample,
   recursiveRalphExample,
   rlmWorkspaceExample,
@@ -32,9 +33,13 @@ describe("PAM examples smoke", () => {
     expectProgram(kernel.index, "example-kernel-program", "succeeded");
     expect(kernel.index.checkpointsByRun.get("example-kernel-program")?.map(cp => cp.checkpointId)).toContain("example-kernel-program:checkpoint:plan");
 
+    const pamLoop = await pamLoopExample();
+    expectProgram(pamLoop.index, "example-pam-loop", "succeeded");
+    expect(pamLoop.index.nodeRunsByProgramRun.get("example-pam-loop")?.some(node => node.nodeType === "loop.iteration")).toBe(true);
+
     const loop = await ralphLikeLoopExample();
     expectProgram(loop.index, "example-ralph-loop", "succeeded");
-    expect(loop.index.nodeRunsByProgramRun.get("example-ralph-loop")?.some(node => node.nodeType === "std.ralph.iteration")).toBe(true);
+    expect(loop.index.nodeRunsByProgramRun.get("example-ralph-loop")?.some(node => node.nodeType === "loop.iteration")).toBe(true);
 
     const recursive = await recursiveRalphExample();
     expectProgram(recursive.index, "example-parent-loop", "succeeded");

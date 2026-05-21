@@ -3,6 +3,7 @@ import { tempDurableStore } from "./helpers";
 import { serviceContext } from "../src/services/context";
 import { inspectPamObject, topologyProjectionService } from "../src/services/projections";
 import { MeshStoreExecutionLog } from "../src/kernel";
+import { createFlow, pamLoop } from "../src/sdk";
 import { runRalphLikeLoop, runRlmWorkspace } from "../src/std";
 
 async function tempStore() {
@@ -14,7 +15,35 @@ function sectionContent(projection: Awaited<ReturnType<typeof inspectPamObject>>
 }
 
 describe("loop and RLM specialized durable projections", () => {
-  test("Ralph-like ProgramRun projection surfaces loop status, checkpoints, budgets, artifacts, and controls", async () => {
+  test("generic pamLoop ProgramRun projection surfaces status, work items, checkpoints, observations, budgets, and artifacts", async () => {
+    const store = await tempStore();
+    const log = new MeshStoreExecutionLog(store);
+    const flow = createFlow({ store, executionLog: log, flowId: "pam-loop-view", programId: "std.pam.loop", budget: { loopIterations: 10 } });
+    await pamLoop({
+      flow,
+      input: { queue: [1, 2] },
+      maxIterations: 5,
+      checkpoint: "each-iteration",
+      observation: "summary",
+      initialState: ({ input }) => ({ queue: [...input.queue], processed: [] as number[] }),
+      next: ({ state }) => state.queue.length ? { kind: "item", item: state.queue[0], itemId: `item-${state.queue[0]}`, summary: `process ${state.queue[0]}` } : { kind: "done" },
+      map: ({ item }) => ({ value: item }),
+      run: ({ programInput }) => ({ status: "succeeded", output: { value: programInput.value * 2 } }),
+      reduce: ({ state, item, result }) => ({ state: { queue: state.queue.slice(1), processed: [...state.processed, result.output!.value] }, summary: `processed ${item}`, artifactRefs: [`artifact:item-${item}`], done: state.queue.length === 1 })
+    });
+    const projection = await inspectPamObject(serviceContext(store), { type: "programRun", id: "pam-loop-view" });
+
+    expect(projection.sections?.map(section => section.title)).toEqual(expect.arrayContaining(["PamLoop status", "PamLoop work items", "PamLoop checkpoints", "PamLoop observations", "PamLoop budget summary", "PamLoop artifact refs"]));
+    expect(sectionContent(projection, "PamLoop status")).toMatchObject({ programRunId: "pam-loop-view", programId: "std.pam.loop", status: "succeeded", iterations: 2, checkpoints: 2, observations: 2 });
+    expect(sectionContent(projection, "PamLoop work items").map((row: any) => row.itemId)).toEqual(["item-1", "item-2"]);
+    expect(sectionContent(projection, "PamLoop work items").every((row: any) => row.nodeRunId?.startsWith("node-"))).toBe(true);
+    expect(sectionContent(projection, "PamLoop checkpoints")).toHaveLength(2);
+    expect(sectionContent(projection, "PamLoop observations")).toHaveLength(2);
+    expect(sectionContent(projection, "PamLoop budget summary").used.loopIterations).toBe(2);
+    expect(sectionContent(projection, "PamLoop artifact refs")).toEqual(["artifact:item-1", "artifact:item-2"]);
+  });
+
+  test("Ralph profile ProgramRun projection surfaces generic pamLoop status, checkpoints, budgets, artifacts, and controls", async () => {
     const store = await tempStore();
     const log = new MeshStoreExecutionLog(store);
     await runRalphLikeLoop({
@@ -30,13 +59,12 @@ describe("loop and RLM specialized durable projections", () => {
     });
     const projection = await inspectPamObject(serviceContext(store), { type: "programRun", id: "loop-view" });
 
-    expect(projection.sections?.map(section => section.title)).toEqual(expect.arrayContaining(["Loop status", "Loop iterations", "Loop reflections", "Loop checkpoints", "Loop budget summary", "Loop artifact refs"]));
-    expect(sectionContent(projection, "Loop status")).toMatchObject({ programRunId: "loop-view", status: "succeeded", iterations: 2, task: "Inspect loop" });
-    expect(sectionContent(projection, "Loop iterations")).toHaveLength(2);
-    expect(sectionContent(projection, "Loop reflections")).toHaveLength(1);
-    expect(sectionContent(projection, "Loop checkpoints").map((row: any) => row.checkpointId)).toContain("loop-view:iteration:1:checkpoint");
-    expect(sectionContent(projection, "Loop budget summary").used.loopIterations).toBe(2);
-    expect(sectionContent(projection, "Loop artifact refs")).toEqual(expect.arrayContaining(["artifact:iteration-0", "artifact:iteration-1", "artifact:reflection"]));
+    expect(projection.sections?.map(section => section.title)).toEqual(expect.arrayContaining(["PamLoop status", "PamLoop work items", "PamLoop checkpoints", "PamLoop observations", "PamLoop budget summary", "PamLoop artifact refs"]));
+    expect(sectionContent(projection, "PamLoop status")).toMatchObject({ programRunId: "loop-view", status: "succeeded", iterations: 2, checkpoints: 3, observations: 3 });
+    expect(sectionContent(projection, "PamLoop work items")).toHaveLength(2);
+    expect(sectionContent(projection, "PamLoop checkpoints").map((row: any) => row.checkpointId)).toContain("loop-view:iteration:1:checkpoint");
+    expect(sectionContent(projection, "PamLoop budget summary").used.loopIterations).toBe(2);
+    expect(sectionContent(projection, "PamLoop artifact refs")).toEqual(expect.arrayContaining(["artifact:iteration-0", "artifact:iteration-1", "artifact:reflection"]));
     expect(projection.actions.some(action => action.kind === "checkpoint-program-run" && !action.enabled)).toBe(true);
   });
 

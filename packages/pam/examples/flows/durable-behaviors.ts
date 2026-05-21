@@ -7,6 +7,8 @@ import {
   type PamExecutionLog,
 } from "../../src/kernel";
 import {
+  createFlow,
+  pamLoop,
   runRalphLikeLoop,
   runRlmWorkspace,
   spawnRecursiveRalphChildLoop,
@@ -33,6 +35,29 @@ export async function durableKernelProgramExample(): Promise<DurableExampleResul
   await log.append("pam.program_run.completed", { programRunId, output: { status: "succeeded" } }, { eventId: `${programRunId}:completed`, causality: { programRunId } });
 
   return { log, index: buildDurableExecutionIndex(await log.read({ eventTypePrefix: "pam." })), programRunIds: [programRunId] };
+}
+
+export async function pamLoopExample(): Promise<DurableExampleResult> {
+  const log = new InMemoryPamExecutionLog();
+  const flow = createFlow({ executionLog: log, flowId: "example-pam-loop", programId: "examples.pamLoop", budget: { loopIterations: 5 } });
+  const result = await pamLoop({
+    flow,
+    input: { queue: ["draft", "review"] },
+    maxIterations: 3,
+    checkpoint: "each-iteration",
+    observation: "summary",
+    initialState: ({ input }) => ({ queue: [...input.queue], completed: [] as string[] }),
+    next: ({ state }) => state.queue.length ? { kind: "item", item: state.queue[0], itemId: state.queue[0], summary: `Work on ${state.queue[0]}` } : { kind: "done", reason: "queue empty" },
+    map: ({ item }) => ({ step: item }),
+    run: ({ programInput }) => ({ status: "succeeded", output: { step: programInput.step, summary: `${programInput.step} done` } }),
+    reduce: ({ state, item, result }) => ({
+      state: { queue: state.queue.slice(1), completed: [...state.completed, result.output!.step] },
+      summary: result.output!.summary,
+      artifactRefs: [`artifact:${item}`],
+      done: state.queue.length === 1,
+    }),
+  });
+  return { log, index: buildDurableExecutionIndex(await log.read({ eventTypePrefix: "pam." })), programRunIds: [result.programRunId] };
 }
 
 export async function ralphLikeLoopExample(): Promise<DurableExampleResult> {

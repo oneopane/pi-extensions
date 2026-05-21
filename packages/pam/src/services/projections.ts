@@ -864,6 +864,50 @@ function checkpointMetadata(checkpoint: CheckpointProjection | undefined): Recor
   return jsonObject(checkpoint?.metadata);
 }
 
+function durableEventProgramRunId(event: PamExecutionEvent): string | undefined {
+  return event.causality?.programRunId ?? (typeof jsonObject(event.payload).programRunId === "string" ? jsonObject(event.payload).programRunId as string : undefined);
+}
+
+function pamLoopProjectionSections(index: DurableExecutionIndex, run: ProgramRunProjection, nodes: NodeRunProjection[], checkpoints: CheckpointProjection[], observations: ObservationEnvelopeProjection[], budgets: BudgetLedgerProjection[]): NonNullable<PamObjectProjection["sections"]> {
+  const iterationEvents = index.events
+    .filter(event => event.eventType === "pam.loop.iteration_completed" && durableEventProgramRunId(event) === run.programRunId && jsonObject(event.payload).loopKind === "pamLoop")
+    .sort((a, b) => a.timestamp.localeCompare(b.timestamp) || a.eventId.localeCompare(b.eventId));
+  const iterationNodeIds = new Set(iterationEvents.map(event => typeof jsonObject(event.payload).nodeRunId === "string" ? jsonObject(event.payload).nodeRunId as string : event.causality?.nodeRunId).filter(Boolean) as string[]);
+  const checkpointRows = checkpoints.filter(checkpoint => iterationNodeIds.has(checkpoint.nodeRunId ?? "") || jsonObject(checkpoint.metadata).loopKind === "pamLoop");
+  const observationRows = observations.filter(observation => iterationNodeIds.has(observation.nodeRunId ?? "") || jsonObject(observation.metadata).loopKind === "pamLoop");
+  if (!iterationEvents.length && !checkpointRows.length && !observationRows.length) return [];
+  const output = { ...terminalOutput(index, run.programRunId), ...jsonObject(run.output) };
+  const iterationRows = iterationEvents.map(event => {
+    const p = jsonObject(event.payload);
+    const nodeRunId = typeof p.nodeRunId === "string" ? p.nodeRunId : event.causality?.nodeRunId;
+    return {
+      iteration: p.iteration,
+      nodeRunId,
+      status: p.status,
+      itemId: p.itemId,
+      itemSummary: p.itemSummary,
+      done: p.done,
+      summary: p.summary,
+      error: p.error,
+      checkpointId: checkpointRows.find(checkpoint => checkpoint.nodeRunId === nodeRunId)?.checkpointId,
+      observationIds: observationRows.filter(observation => observation.nodeRunId === nodeRunId).map(observation => observation.observationId)
+    };
+  });
+  const childRefs = [...new Set([
+    ...nodes.filter(node => !iterationNodeIds.has(node.nodeRunId) && node.invocationId).map(node => `invocation:${node.invocationId}`),
+    ...observationRows.flatMap(observation => observation.childInvocationIds.map(id => `invocation:${id}`))
+  ])].sort();
+  return [
+    section("PamLoop status", "json", { programRunId: run.programRunId, programId: run.programId, status: output.status ?? run.status, iterations: output.iterations ?? iterationRows.length, checkpoints: checkpointRows.length, observations: observationRows.length, childRefs: childRefs.length }),
+    section("PamLoop work items", "table", iterationRows),
+    section("PamLoop checkpoints", "table", checkpointRows),
+    section("PamLoop observations", "table", observationRows),
+    section("PamLoop budget summary", "json", budgetSummary(budgets)),
+    section("PamLoop artifact refs", "list", durableArtifactRefs(observationRows)),
+    section("PamLoop child refs", "list", childRefs)
+  ];
+}
+
 function loopProjectionSections(index: DurableExecutionIndex, run: ProgramRunProjection, nodes: NodeRunProjection[], checkpoints: CheckpointProjection[], observations: ObservationEnvelopeProjection[], budgets: BudgetLedgerProjection[]): NonNullable<PamObjectProjection["sections"]> {
   const iterationNodes = nodes.filter(node => node.nodeType === "std.ralph.iteration");
   const reflectionNodes = nodes.filter(node => node.nodeType === "std.ralph.reflection");
@@ -914,7 +958,8 @@ function rlmProjectionSections(index: DurableExecutionIndex, run: ProgramRunProj
 
 function specializedProgramRunSections(index: DurableExecutionIndex, run: ProgramRunProjection, nodes: NodeRunProjection[], checkpoints: CheckpointProjection[], contexts: ContextHandleProjection[], observations: ObservationEnvelopeProjection[], budgets: BudgetLedgerProjection[]): NonNullable<PamObjectProjection["sections"]> {
   const sections: NonNullable<PamObjectProjection["sections"]> = [];
-  if (run.programId?.startsWith("std.ralph") || nodes.some(node => node.nodeType?.startsWith("std.ralph"))) sections.push(...loopProjectionSections(index, run, nodes, checkpoints, observations, budgets));
+  sections.push(...pamLoopProjectionSections(index, run, nodes, checkpoints, observations, budgets));
+  if (nodes.some(node => node.nodeType?.startsWith("std.ralph"))) sections.push(...loopProjectionSections(index, run, nodes, checkpoints, observations, budgets));
   if (run.programId === "std.rlm.workspace" || rlmWorkspaceId(index, run)) sections.push(...rlmProjectionSections(index, run, contexts, observations, budgets));
   return sections;
 }

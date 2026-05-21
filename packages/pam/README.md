@@ -15,7 +15,7 @@ It provides:
 - enforceable invocation policies that affect actual Pi SDK tool configuration
 - terminating `pam_final_output` structured-output capture for typed model-backed agents
 - flow algebra: `call`, `chain`, `parallel`, `loop`, `thread`, and `fork`
-- standard durable behaviors for Ralph-like loops, recursive loops, and RLM workspaces
+- standard durable behaviors for generic `pamLoop` reducers, Ralph-like profiles, recursive loops, and RLM workspaces
 - public execution objects limited to `.start()`, `exec.events`, `exec.result`, and `exec.cancel()`
 
 PAM core intentionally does **not** provide semantic roles, built-in `validate_work`, Markdown agents, or generated prompt-fragment APIs. Workflows and roles belong in user TypeScript agents/packages.
@@ -145,13 +145,25 @@ Cancellation is best-effort: PAM marks active durable records as cancelled and p
 
 ## Durable standard behavior examples
 
-Durable standard behaviors are exported from `src/sdk/index.ts` and lower to normal ProgramRun/NodeRun events:
+Durable standard behaviors are exported from `src/sdk/index.ts` and lower to normal ProgramRun/NodeRun events. Prefer `pamLoop(...)` for generic iterative orchestration; Ralph remains a profile/compatibility layer.
 
 ```ts
-import { runRalphLikeLoop, runRlmWorkspace } from "../src/sdk";
+import { createFlow, pamLoop, runRalphLikeLoop, runRlmWorkspace } from "../src/sdk";
 import { InMemoryPamExecutionLog, buildDurableExecutionIndex } from "../src/kernel";
 
 const log = new InMemoryPamExecutionLog();
+const flow = createFlow({ executionLog: log, flowId: "example-pam-loop" });
+
+await pamLoop({
+  flow,
+  input: { queue: ["draft", "review"] },
+  maxIterations: 2,
+  initialState: ({ input }) => ({ queue: [...input.queue], done: [] as string[] }),
+  next: ({ state }) => state.queue.length ? { kind: "item", item: state.queue[0] } : { kind: "done" },
+  map: ({ item }) => ({ step: item }),
+  run: ({ programInput }) => ({ status: "succeeded", output: programInput }),
+  reduce: ({ state, result }) => ({ state: { queue: state.queue.slice(1), done: [...state.done, result.output.step] }, done: state.queue.length === 1 }),
+});
 
 await runRalphLikeLoop({
   log,
