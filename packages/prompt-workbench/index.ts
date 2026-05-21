@@ -1,4 +1,7 @@
+import { mkdir, writeFile } from "node:fs/promises";
+import { dirname } from "node:path";
 import type { ExtensionAPI, ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
+import type { PromptContextSourceInput } from "@oneopane/shared/prompt/context";
 import { resolveCapture, resolveCorrectionNote } from "./capture";
 import { buildContextBundle, defaultContextSources, renderContextBundleXml } from "./context";
 import { GENERIC_PROMPT_IMPROVEMENT_RECIPE } from "./core-recipes";
@@ -6,13 +9,20 @@ import { extractPromptArtifactDraft, normalizePromptArtifactDraft } from "./arti
 import { buildImprovementPrompt, buildRecipeImprovementPrompt } from "./prompt-builder";
 import { loadPromptRecipes, type LoadedPromptRecipe } from "./recipe-loader";
 import { registerRecipeCommands } from "./recipe-commands";
-import type { CaptureResult, PromptTemplate } from "./types";
+import type { CaptureResult, PromptTemplate, WorkbenchState } from "./types";
 import { extractStreamingImprovedPromptPreview, parsedImproveOutputFromStructuredOutput, parseImproveOutputStrict } from "./parser";
 import { checkImproveOutputCompliance, validateCompilerPromptPreflight } from "./validation";
 import { createRecipeWorkbenchState, getLatestWorkbenchState, addCorrectionNote, updateDraft } from "./state";
 import { generateImprovedPrompt } from "./model";
 import { createPromptWorkbenchFeedback, persistPromptWorkbenchFeedback, type PromptWorkbenchOutcome } from "./feedback";
 import { createPreparedPromptHandoffEnvelope, exportPromptArtifactJson, persistCompactPromptArtifactEntry, rehydratePromptWorkbenchFromActiveBranch, writePromptWorkbenchExport, type PromptWorkbenchExportFormat } from "./persistence";
+import { registerContextCommandCommands } from "./context-command-commands";
+import { loadContextCommandSpecs } from "./context-command-loader";
+import { runContextCommand } from "./context-command-runner";
+import { resolveContextExportPath } from "./context-export-paths";
+import { renderPiCommandMarkdown, renderPromptMarkdownArtifact } from "./context-export-renderer";
+import { adaptWorkbenchStateToPromptContextSources, buildWorkbenchPromptContextBundle, createPromptContextFileServices, getPreparedPromptTextFromState } from "./context-export-sources";
+import { PROMPT_CONTEXT_COMMAND_EXPORT_ASSET_TYPE, PROMPT_CONTEXT_COMMAND_EXPORT_SCHEMA_VERSION, validatePromptContextCommandExportSpec, type PromptContextCommandCollisionPolicy, type PromptContextExportFormat } from "./context-export-types";
 import { applyRefinementPatch, buildRefinementPatchPrompt, extractRefinementPatchFromText } from "./refinement-patch";
 import { getPromptWorkbenchArgumentCompletions, showRecipesDoctor } from "./recipes-command";
 import { capturePiLiveTargetSnapshot } from "./target-snapshot";
@@ -230,45 +240,285 @@ function splitCommandArgs(args: string): string[] {
 }
 
 function readFlagValue(parts: string[], names: string[]): string | undefined {
+  return readFlagValues(parts, names)[0];
+}
+
+function readFlagValues(parts: string[], names: string[]): string[] {
+  const values: string[] = [];
   for (let index = 0; index < parts.length; index++) {
     const part = parts[index]!;
     for (const name of names) {
-      if (part === name) return parts[index + 1];
-      if (part.startsWith(`${name}=`)) return part.slice(name.length + 1);
+      if (part === name && parts[index + 1] !== undefined) values.push(parts[index + 1]!);
+      else if (part.startsWith(`${name}=`)) values.push(part.slice(name.length + 1));
     }
   }
-  return undefined;
+  return values;
 }
 
-function parseExportArgs(args: string): { format: PromptWorkbenchExportFormat; outputPath?: string; includeRawCapture: boolean; includeContextExcerpts: boolean } {
+type PromptExportCommandFormat = PromptWorkbenchExportFormat | PromptContextExportFormat;
+
+interface ParsedExportArgs {
+  format: PromptExportCommandFormat;
+  outputPath?: string;
+  includeRawCapture: boolean;
+  includeContextExcerpts: boolean;
+  includeContext: boolean;
+  includeInlineText: boolean;
+  includeSessionContext: boolean;
+  includeSensitiveContext: boolean;
+  fileSliceSources: PromptContextSourceInput[];
+  collisionPolicy: PromptContextCommandCollisionPolicy;
+  commandName?: string;
+  title?: string;
+  description?: string;
+  argumentHint?: string;
+  allowAbsoluteOutput: boolean;
+}
+
+function parseExportArgs(args: string): ParsedExportArgs {
   const parts = splitCommandArgs(args);
   const formatValue = readFlagValue(parts, ["--format", "-f"]);
-  const format: PromptWorkbenchExportFormat = formatValue === "handoff-envelope-json" || parts.includes("handoff-envelope-json") || parts.includes("handoff")
-    ? "handoff-envelope-json"
-    : "artifact-json";
+  const format: PromptExportCommandFormat = normalizeExportFormat(formatValue, parts);
   return {
     format,
     outputPath: readFlagValue(parts, ["--output", "--out", "--file", "-o"]) ?? readFlagValue(parts, ["--output-dir", "--dir"]),
     includeRawCapture: parts.includes("--include-raw-capture"),
     includeContextExcerpts: parts.includes("--include-context-excerpts"),
+    includeContext: !parts.includes("--no-context"),
+    includeInlineText: parts.includes("--include-inline-text"),
+    includeSessionContext: parts.includes("--include-session-context"),
+    includeSensitiveContext: parts.includes("--include-sensitive-context"),
+    fileSliceSources: readFlagValues(parts, ["--file-slice", "--context-file-slice"]).map(parseFileSliceFlag),
+    collisionPolicy: parts.includes("--overwrite") ? "overwrite" : parts.includes("--suffix-on-collision") || parts.includes("--suffix") ? "suffix" : "fail",
+    commandName: readFlagValue(parts, ["--command-name", "--command"]),
+    title: readFlagValue(parts, ["--title"]),
+    description: readFlagValue(parts, ["--description", "--desc"]),
+    argumentHint: readFlagValue(parts, ["--argument-hint", "--arg-hint"]),
+    allowAbsoluteOutput: parts.includes("--allow-absolute-output"),
   };
+}
+
+function normalizeExportFormat(formatValue: string | undefined, parts: string[]): PromptExportCommandFormat {
+  const positional = parts.find(part => !part.startsWith("-") && ["artifact-json", "handoff-envelope-json", "handoff", "prompt-markdown", "markdown", "pi-command-markdown", "command-markdown", "context-command-spec"].includes(part));
+  const value = formatValue ?? positional;
+  if (value === "handoff-envelope-json" || value === "handoff") return "handoff-envelope-json";
+  if (value === "prompt-markdown" || value === "markdown") return "prompt-markdown";
+  if (value === "pi-command-markdown" || value === "command-markdown") return "pi-command-markdown";
+  if (value === "context-command-spec") return "context-command-spec";
+  return "artifact-json";
+}
+
+function isContextExportFormat(format: PromptExportCommandFormat): format is PromptContextExportFormat {
+  return format === "prompt-markdown" || format === "pi-command-markdown" || format === "context-command-spec";
+}
+
+function parseFileSliceFlag(value: string): PromptContextSourceInput {
+  const separator = value.lastIndexOf(":");
+  if (separator <= 0 || separator === value.length - 1) throw new Error(`Invalid --file-slice '${value}'. Expected path:start-end[,start-end].`);
+  const path = value.slice(0, separator);
+  const rangeText = value.slice(separator + 1);
+  const ranges = rangeText.split(",").map(item => {
+    const match = item.trim().match(/^(\d+)(?:-(\d+))?$/);
+    if (!match) throw new Error(`Invalid --file-slice range '${item}'. Expected start-end.`);
+    const startLine = Number(match[1]);
+    const endLine = Number(match[2] ?? match[1]);
+    return { startLine, endLine };
+  });
+  return { kind: "file-slice", path, ranges };
 }
 
 async function runExport(pi: ExtensionAPI, args: string, ctx: ExtensionCommandContext): Promise<void> {
   const state = getLatestWorkbenchState();
-  if (!state?.promptArtifact) {
+  const parsed = parseExportArgs(args);
+  if (!state) {
+    if (ctx.hasUI) ctx.ui.notify("No prompt workbench state is available to export.", "warning");
+    return;
+  }
+  const contextFormat = parsed.format;
+  if (isContextExportFormat(contextFormat)) {
+    await runStaticContextExport(pi, { ...parsed, format: contextFormat }, ctx, state);
+    return;
+  }
+
+  if (!state.promptArtifact) {
     if (ctx.hasUI) ctx.ui.notify("No prompt artifact is available to export.", "warning");
     return;
   }
-  const parsed = parseExportArgs(args);
-  const payload = parsed.format === "handoff-envelope-json"
+  const jsonFormat: PromptWorkbenchExportFormat = parsed.format === "handoff-envelope-json" ? "handoff-envelope-json" : "artifact-json";
+  const payload = jsonFormat === "handoff-envelope-json"
     ? JSON.stringify(createPreparedPromptHandoffEnvelope(state.promptArtifact), null, 2)
     : exportPromptArtifactJson(state.promptArtifact, { includeRawCapture: parsed.includeRawCapture, includeContextExcerpts: parsed.includeContextExcerpts, rawCapture: state.rawCapture, contextBundle: state.contextBundle });
   let writtenPath: string | undefined;
   if (parsed.outputPath) {
-    writtenPath = await writePromptWorkbenchExport(parsed.outputPath, payload, { artifact: state.promptArtifact, format: parsed.format });
+    writtenPath = await writePromptWorkbenchExport(parsed.outputPath, payload, { artifact: state.promptArtifact, format: jsonFormat });
   }
-  await pi.sendMessage({ customType: "prompt-workbench:export", content: writtenPath ? `Exported ${parsed.format} to ${writtenPath}` : payload, display: true, details: { format: parsed.format, artifactId: state.promptArtifact.id, executionAllowed: false, outputPath: writtenPath, includeRawCapture: parsed.includeRawCapture, includeContextExcerpts: parsed.includeContextExcerpts } }, { triggerTurn: false });
+  await pi.sendMessage({ customType: "prompt-workbench:export", content: writtenPath ? `Exported ${jsonFormat} to ${writtenPath}` : payload, display: true, details: { format: jsonFormat, artifactId: state.promptArtifact.id, executionAllowed: false, outputPath: writtenPath, includeRawCapture: parsed.includeRawCapture, includeContextExcerpts: parsed.includeContextExcerpts } }, { triggerTurn: false });
+}
+
+async function runStaticContextExport(pi: ExtensionAPI, parsed: ParsedExportArgs & { format: PromptContextExportFormat }, ctx: ExtensionCommandContext, state: WorkbenchState): Promise<void> {
+  if (parsed.format === "context-command-spec") {
+    await runDynamicContextCommandSpecExport(pi, { ...parsed, format: "context-command-spec" }, ctx, state);
+    return;
+  }
+  const preparedPrompt = getPreparedPromptTextFromState(state);
+  if (!preparedPrompt) {
+    if (ctx.hasUI) ctx.ui.notify("No prepared prompt draft or artifact is available to export.", "warning");
+    return;
+  }
+
+  const cwd = ctx.cwd ?? process.cwd();
+  const adapted = adaptWorkbenchStateToPromptContextSources(state, {
+    mode: "static",
+    includeContext: parsed.includeContext,
+    includeInlineText: true,
+    includeSessionContext: parsed.includeSessionContext,
+    includeSensitiveContext: parsed.includeSensitiveContext,
+    additionalSources: parsed.fileSliceSources,
+  });
+  const services = createPromptContextFileServices(cwd);
+  const bundleResult = adapted.sources.length > 0
+    ? await buildWorkbenchPromptContextBundle(state, {
+        mode: "static",
+        includeContext: parsed.includeContext,
+        includeInlineText: true,
+        includeSessionContext: parsed.includeSessionContext,
+        includeSensitiveContext: parsed.includeSensitiveContext,
+        additionalSources: parsed.fileSliceSources,
+        buildOptions: {
+          id: `${state.id}-${parsed.format}`,
+          title: parsed.title ?? "Prompt Workbench context export",
+          root: cwd,
+          renderer: { format: "markdown", includeHeader: true, includeOmitted: true, lineNumbers: true },
+          generatedAt: new Date().toISOString(),
+        },
+      }, services)
+    : undefined;
+  const diagnostics = [...adapted.diagnostics, ...(bundleResult?.bundle.diagnostics.map(diagnostic => ({ severity: diagnostic.severity === "error" ? "error" as const : "warning" as const, code: diagnostic.code, message: diagnostic.message, path: diagnostic.path })) ?? [])];
+  const existingCommands = typeof (pi as any).getCommands === "function" ? (pi as any).getCommands() : [];
+  const pathResult = await resolveContextExportPath({
+    cwd,
+    format: parsed.format,
+    slug: parsed.commandName ?? parsed.title ?? state.promptArtifact?.id ?? state.id,
+    outputPath: parsed.outputPath,
+    commandName: parsed.commandName,
+    collisionPolicy: parsed.collisionPolicy,
+    allowAbsoluteOutput: parsed.allowAbsoluteOutput,
+    existingCommands,
+  });
+  if (!pathResult.ok) {
+    const details = pathResult.diagnostics.map(diagnostic => `${diagnostic.code}: ${diagnostic.message}`).join("\n");
+    throw new Error(details || `Could not resolve ${parsed.format} output path`);
+  }
+
+  const content = parsed.format === "pi-command-markdown"
+    ? renderPiCommandMarkdown({ commandName: pathResult.commandName ?? parsed.commandName ?? pathResult.slug, slug: pathResult.slug, title: parsed.title, description: parsed.description, argumentHint: parsed.argumentHint, preparedPrompt, bundle: bundleResult?.bundle, privacyMode: bundleResult?.privacyMode ?? adapted.privacyMode, exportedAt: new Date().toISOString(), diagnostics, sourceCounts: bundleResult?.sourceCounts ?? adapted.sourceCounts })
+    : renderPromptMarkdownArtifact({ slug: pathResult.slug, title: parsed.title, description: parsed.description, preparedPrompt, bundle: bundleResult?.bundle, privacyMode: bundleResult?.privacyMode ?? adapted.privacyMode, exportedAt: new Date().toISOString(), diagnostics, sourceCounts: bundleResult?.sourceCounts ?? adapted.sourceCounts });
+
+  await mkdir(dirname(pathResult.outputPath), { recursive: true });
+  await writeFile(pathResult.outputPath, content, "utf8");
+  const reloadHint = parsed.format === "pi-command-markdown" ? " Run /reload if the command does not appear immediately." : "";
+  await pi.sendMessage({ customType: "prompt-workbench:export", content: `Exported ${parsed.format} to ${pathResult.outputPath}.${reloadHint}`, display: true, details: { format: parsed.format, artifactId: preparedPrompt.artifactId, executionAllowed: false, outputPath: pathResult.outputPath, relativePath: pathResult.relativePath, commandName: pathResult.commandName, privacyMode: bundleResult?.privacyMode ?? adapted.privacyMode, sourceCounts: bundleResult?.sourceCounts ?? adapted.sourceCounts, diagnostics: [...diagnostics, ...pathResult.diagnostics] } }, { triggerTurn: false });
+}
+
+async function runDynamicContextCommandSpecExport(pi: ExtensionAPI, parsed: ParsedExportArgs & { format: "context-command-spec" }, ctx: ExtensionCommandContext, state: WorkbenchState): Promise<void> {
+  const preparedPrompt = getPreparedPromptTextFromState(state);
+  if (!preparedPrompt) {
+    if (ctx.hasUI) ctx.ui.notify("No prepared prompt draft or artifact is available to export.", "warning");
+    return;
+  }
+
+  const cwd = ctx.cwd ?? process.cwd();
+  const existingCommands = typeof (pi as any).getCommands === "function" ? (pi as any).getCommands() : [];
+  const slugSeed = parsed.title ?? commandNameSlugSeed(parsed.commandName) ?? state.promptArtifact?.id ?? state.id;
+  const pathResult = await resolveContextExportPath({
+    cwd,
+    format: "context-command-spec",
+    slug: slugSeed,
+    outputPath: parsed.outputPath,
+    commandName: parsed.commandName,
+    collisionPolicy: parsed.collisionPolicy,
+    allowAbsoluteOutput: parsed.allowAbsoluteOutput,
+    existingCommands,
+  });
+  if (!pathResult.ok) {
+    const details = pathResult.diagnostics.map(diagnostic => `${diagnostic.code}: ${diagnostic.message}`).join("\n");
+    throw new Error(details || "Could not resolve context command spec output path");
+  }
+
+  const adapted = adaptWorkbenchStateToPromptContextSources(state, {
+    mode: "dynamic",
+    includeContext: parsed.includeContext,
+    includeInlineText: parsed.includeInlineText,
+    includeSessionContext: parsed.includeSessionContext,
+    includeSensitiveContext: parsed.includeSensitiveContext,
+    additionalSources: parsed.fileSliceSources,
+  });
+  const exportedAt = new Date().toISOString();
+  const spec = {
+    schemaVersion: PROMPT_CONTEXT_COMMAND_EXPORT_SCHEMA_VERSION,
+    assetType: PROMPT_CONTEXT_COMMAND_EXPORT_ASSET_TYPE,
+    id: pathResult.slug,
+    slug: pathResult.slug,
+    title: parsed.title ?? pathResult.slug,
+    ...(parsed.description ? { description: parsed.description } : {}),
+    command: {
+      name: pathResult.commandName ?? parsed.commandName ?? `prompt:${pathResult.slug}`,
+      ...(parsed.description ? { description: parsed.description } : {}),
+      ...(parsed.argumentHint ? { argumentHint: parsed.argumentHint } : {}),
+      enabled: true,
+      collisionPolicy: parsed.collisionPolicy,
+    },
+    prompt: {
+      text: preparedPrompt.text,
+      argumentInsertion: "append-section" as const,
+      runtimeArgumentLabel: parsed.argumentHint ?? "runtime arguments",
+    },
+    context: {
+      mode: "dynamic" as const,
+      sources: adapted.sources,
+      buildOptions: {
+        title: `${parsed.title ?? pathResult.slug} context`,
+      },
+      renderOptions: { format: "markdown" as const, includeHeader: true, includeOmitted: true, lineNumbers: true },
+    },
+    privacy: {
+      mode: adapted.privacyMode,
+      includesRawCapture: false,
+      includesSessionSnippets: adapted.sourceCounts.sessionIncluded > 0,
+      includesSensitiveContext: adapted.sourceCounts.sensitiveIncluded > 0,
+      notes: ["Dynamic context command specs are data-only; runtime execution previews the prepared prompt and does not auto-submit it."],
+    },
+    snapshot: {
+      ...(preparedPrompt.artifactId ? { artifactId: preparedPrompt.artifactId } : {}),
+      ...(preparedPrompt.artifactSha256 ? { artifactSha256: preparedPrompt.artifactSha256 } : {}),
+    },
+    provenance: {
+      exportedAt,
+      exporter: "prompt-workbench",
+      sourceStateId: state.id,
+      ...(preparedPrompt.artifactId ? { originalArtifactId: preparedPrompt.artifactId } : {}),
+      ...(preparedPrompt.artifactSha256 ? { originalArtifactSha256: preparedPrompt.artifactSha256 } : {}),
+      ...(state.promptArtifact?.provenance.contextBundleSha256 ? { originalContextBundleSha256: state.promptArtifact.provenance.contextBundleSha256 } : {}),
+    },
+    metadata: {
+      preparationBoundary: "preview-only-no-auto-submit",
+      sourceCounts: adapted.sourceCounts,
+    },
+  };
+  const validation = validatePromptContextCommandExportSpec(spec);
+  if (!validation.ok) {
+    const details = validation.diagnostics.map(diagnostic => `${diagnostic.code}: ${diagnostic.message}`).join("\n");
+    throw new Error(details || "Generated context command spec failed validation");
+  }
+
+  await mkdir(dirname(pathResult.outputPath), { recursive: true });
+  await writeFile(pathResult.outputPath, `${JSON.stringify(validation.spec, null, 2)}\n`, "utf8");
+  await pi.sendMessage({ customType: "prompt-workbench:export", content: `Exported context-command-spec to ${pathResult.outputPath}. Run /reload for /${validation.spec.command.name} to become available.`, display: true, details: { format: "context-command-spec", artifactId: preparedPrompt.artifactId, executionAllowed: false, outputPath: pathResult.outputPath, relativePath: pathResult.relativePath, commandName: validation.spec.command.name, specId: validation.spec.id, privacyMode: validation.spec.privacy.mode, sourceCounts: adapted.sourceCounts, diagnostics: [...adapted.diagnostics, ...pathResult.diagnostics, ...validation.diagnostics] } }, { triggerTurn: false });
+}
+
+function commandNameSlugSeed(commandName: string | undefined): string | undefined {
+  if (!commandName) return undefined;
+  return commandName.startsWith("prompt:") ? commandName.slice("prompt:".length) : commandName;
 }
 
 async function runRecipes(pi: ExtensionAPI, args: string, ctx: ExtensionCommandContext, recipes: Awaited<ReturnType<typeof loadPromptRecipes>>): Promise<void> {
@@ -303,6 +553,7 @@ async function runRecipeCommand(pi: ExtensionAPI, commandName: string, loadedRec
 
 export default async function promptWorkbenchExtension(pi: ExtensionAPI) {
   const recipes = await loadPromptRecipes(process.cwd());
+  const contextCommandSpecs = await loadContextCommandSpecs(process.cwd());
 
   pi.registerCommand("prompt:improve", {
     description: "Improve rough notes into a strong prompt",
@@ -351,7 +602,7 @@ export default async function promptWorkbenchExtension(pi: ExtensionAPI) {
   });
 
   pi.registerCommand("prompt:export", {
-    description: "Export the latest prompt artifact JSON or inert handoff envelope",
+    description: "Export the latest prepared prompt as JSON, Markdown artifact, or static Pi command", 
     getArgumentCompletions: (prefix: string) => getPromptWorkbenchArgumentCompletions(prefix, recipes),
     handler: async (args, ctx) => {
       try {
@@ -374,7 +625,7 @@ export default async function promptWorkbenchExtension(pi: ExtensionAPI) {
     },
   });
 
-  registerRecipeCommands(
+  const recipeRegistration = registerRecipeCommands(
     pi,
     recipes,
     (entry) => async (args, ctx) => {
@@ -384,5 +635,18 @@ export default async function promptWorkbenchExtension(pi: ExtensionAPI) {
         notifyError(ctx, err, `/${entry.commandName} failed`);
       }
     },
+  );
+
+  registerContextCommandCommands(
+    pi,
+    contextCommandSpecs,
+    (entry) => async (args, ctx) => {
+      try {
+        await runContextCommand(pi, entry, args, ctx);
+      } catch (err) {
+        notifyError(ctx, err, `/${entry.commandName} failed`);
+      }
+    },
+    { occupiedCommands: recipeRegistration.entries.map(entry => entry.commandName) },
   );
 }

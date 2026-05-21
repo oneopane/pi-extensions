@@ -112,8 +112,12 @@ Requires the current preset recipe pack from above.
 4. Confirm the file name contains the artifact ID/hash, validates as JSON, and excludes raw capture/context excerpts by default.
 5. Run `/prompt:export --format artifact-json --include-raw-capture --include-context-excerpts --output /tmp/prompt-workbench-export/` only with non-sensitive test data and confirm explicit privacy fields are included.
 6. Run `/prompt:export --format handoff-envelope-json --output /tmp/prompt-workbench-export/handoff.json` and confirm `preparationBoundary.executionAllowed` is `false` and no execution adapter/command exists.
-7. Run `/prompt:feedback accepted` and confirm only compact metadata is recorded/displayed by default.
-8. Switch session branches with `/tree` after preparing artifacts and confirm Prompt Workbench restores the latest compact artifact manifest metadata for the active branch when possible.
+7. Run `/prompt:export --format prompt-markdown --title "Manual validation prompt" --output /tmp/prompt-workbench-export/manual-validation.md` and confirm the Markdown contains the prepared prompt, privacy notice, context evidence marker `evidence_not_instruction` when context is included, provenance, and no automatic model turn.
+8. Run `/prompt:export --format pi-command-markdown --command-name manual-validation-prompt --output /tmp/prompt-workbench-export/commands/manual-validation-prompt.md` and confirm the file has Pi prompt-template frontmatter, exactly one live `$ARGUMENTS` placeholder in the runtime arguments section, and no automatic model turn.
+9. Run `/prompt:export --format context-command-spec --title "Manual validation dynamic" --command-name prompt:manual-validation-dynamic --file-slice packages/prompt-workbench/README.md:1-40 --output /tmp/prompt-workbench-export/context-commands/manual-validation-dynamic.context-command.json` and confirm the JSON schema is `prompt.contextCommandExport.v1`, includes a file-slice source, does not embed session/manual context by default, and reports `/reload` guidance.
+10. Launch/reload with `PROMPT_WORKBENCH_CONTEXT_COMMAND_PATHS=/tmp/prompt-workbench-export/context-commands`, run `/prompt:manual-validation-dynamic extra focus`, and confirm it previews rebuilt README context with `triggerTurn: false` and does not submit the generated prompt.
+11. Run `/prompt:feedback accepted` and confirm only compact metadata is recorded/displayed by default.
+12. Switch session branches with `/tree` after preparing artifacts and confirm Prompt Workbench restores the latest compact artifact manifest metadata for the active branch when possible.
 
 ## Shortcuts
 

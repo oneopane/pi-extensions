@@ -10,10 +10,10 @@ These commands are always registered:
 - `/prompt:workbench` — configure options and context before generation
 - `/prompt:refine` — add a latest-wins correction note and regenerate; add `--patch` to ask for a data-only artifact patch first and fall back to whole regeneration if invalid
 - `/prompt:recipes doctor|reload|import <file>` — inspect recipe search paths, provenance, diagnostics, generated commands, target profiles, or import a data-only recipe file into `<cwd>/.pi/prompt-workbench/recipes/`
-- `/prompt:export [--format artifact-json|handoff-envelope-json] [--output <file-or-dir>] [--include-raw-capture] [--include-context-excerpts]` — export the latest artifact or inert handoff envelope
+- `/prompt:export [--format artifact-json|handoff-envelope-json|prompt-markdown|pi-command-markdown|context-command-spec] [--output <file-or-dir>]` — export the latest prepared prompt/artifact as inert JSON, Markdown, a static Pi command, or a dynamic context command spec
 - `/prompt:feedback <accepted|rejected|manual-edited|downstream-success|downstream-failure> [--include-notes]` — record optional compact outcome metadata
 
-Domain commands such as `/prompt:prd`, `/prompt:dictation`, and `/prompt:investigate` are generated from external recipes. Install the current preset recipe pack if you want the historical preset commands.
+Domain commands such as `/prompt:prd`, `/prompt:dictation`, and `/prompt:investigate` are generated from external recipes. Dynamic context commands such as `/prompt:<slug>` are generated from data-only context command specs. Install the current preset recipe pack if you want the historical preset commands.
 
 Input priority is command args, future selected-text hook, active editor contents, then a modal editor fallback.
 
@@ -39,8 +39,35 @@ Each successful generation normalizes a `PromptArtifact`, runs lint and target c
 
 - `artifact-json` — full artifact JSON plus export privacy metadata.
 - `handoff-envelope-json` — an inert prepared-prompt envelope with `executionAllowed: false` and no execution adapter.
+- `prompt-markdown` — a static, human-editable Markdown prompt artifact. Default path: `docs/prompts/<slug>.md`.
+- `pi-command-markdown` — a static Pi prompt-template command file with a snapshot of the prepared prompt/context. Default path: `commands/<slug>.md`.
+- `context-command-spec` — a data-only dynamic context command spec. Default path: `.pi/prompt-workbench/context-commands/<slug>.context-command.json`.
 
-Raw capture and context excerpts are excluded by default. Add `--include-raw-capture` or `--include-context-excerpts` only when you explicitly want those fields in the exported artifact JSON.
+Raw capture and context excerpts are excluded by default. Add `--include-raw-capture` or `--include-context-excerpts` only when you explicitly want those fields in the exported artifact JSON. Static Markdown/command exports include manual inline context by default, but session-derived context requires `--include-session-context` and sensitive context requires `--include-sensitive-context`. Dynamic command specs do not embed manual inline/session context by default; pass rebuildable file slices with `--file-slice path:start-end[,start-end]`.
+
+Common export flags:
+
+```text
+--format <artifact-json|handoff-envelope-json|prompt-markdown|pi-command-markdown|context-command-spec>
+--output <file-or-dir>
+--title <title>
+--description <description>
+--command-name <name>        # static command slug or dynamic prompt:<slug>
+--argument-hint <hint>       # static/dynamic command autocomplete hint
+--file-slice <path:ranges>   # dynamic context source, e.g. src/app.ts:10-40,55-70
+--overwrite                  # overwrite existing output files
+--suffix-on-collision        # choose <slug>-2, <slug>-3, ... instead of failing
+```
+
+Examples:
+
+```bash
+/prompt:export --format prompt-markdown --title "Review plan"
+/prompt:export --format pi-command-markdown --command-name review-plan --description "Review the saved plan"
+/prompt:export --format context-command-spec --title "Review app" --command-name prompt:review-app --file-slice src/app.ts:1-80
+```
+
+All export status messages are inert (`triggerTurn: false`). Exporting files never submits the prepared prompt. A static `commands/<slug>.md` file becomes a normal Pi prompt-template command only when you invoke it later. A dynamic `context-command-spec` becomes a Prompt Workbench generated command after `/reload`; invoking it rebuilds context and previews/sends an inert custom message, but does not call `sendUserMessage`.
 
 ## Current preset recipe pack
 
@@ -75,6 +102,35 @@ The pack provides:
 - `/prompt:analyze`
 - `/prompt:design`
 - `/prompt:investigate`
+
+## Dynamic context command specs
+
+Dynamic context command specs are JSON files ending with:
+
+```text
+*.context-command.json
+```
+
+Default search order, low to high precedence:
+
+1. `${XDG_CONFIG_HOME:-~/.config}/pi/prompt-workbench/context-commands/`
+2. `~/.pi/agent/prompt-workbench/context-commands/`
+3. `<cwd>/.pi/prompt-workbench/context-commands/`
+4. `PROMPT_WORKBENCH_CONTEXT_COMMAND_PATHS` entries
+
+Specs use schema `prompt.contextCommandExport.v1` and asset type `prompt-context-command-export`. They are data-only: prompt text, a generated command name (default `prompt:<slug>`), shared `PromptContextSourceInput[]` source recipes, render/build options, privacy metadata, and export provenance. Specs cannot contain callbacks or arbitrary code.
+
+The private project default (`<cwd>/.pi/prompt-workbench/context-commands/`) is intentionally not commit-oriented. If you want to share specs, write them to a committed directory and load it with `PROMPT_WORKBENCH_CONTEXT_COMMAND_PATHS`.
+
+Generated dynamic commands are registered after core commands and recipe commands. Core command names are reserved, recipe command names are treated as occupied, and direct non-`prompt:` command names are skipped by default. Run `/reload` after adding or exporting specs.
+
+When you run a generated dynamic command, Prompt Workbench:
+
+1. waits for the current turn to be idle,
+2. rebuilds the shared prompt context bundle from current files,
+3. renders the prepared prompt plus runtime arguments outside the evidence block,
+4. emits an inert `prompt-workbench:context-command` preview with `triggerTurn: false`,
+5. never submits the generated prompt or invokes downstream tools.
 
 ## Recipe files
 

@@ -15,11 +15,12 @@ async function tempRoot(): Promise<string> {
   return root;
 }
 
-async function withIsolatedRecipeEnv<T>(root: string, recipePaths: string | undefined, fn: () => T | Promise<T>): Promise<T> {
+async function withIsolatedPromptWorkbenchEnv<T>(root: string, options: { recipePaths?: string; contextCommandPaths?: string } | undefined, fn: () => T | Promise<T>): Promise<T> {
   return withEnv({
     HOME: join(root, "home"),
     XDG_CONFIG_HOME: join(root, "xdg"),
-    PROMPT_WORKBENCH_RECIPE_PATHS: recipePaths,
+    PROMPT_WORKBENCH_RECIPE_PATHS: options?.recipePaths,
+    PROMPT_WORKBENCH_CONTEXT_COMMAND_PATHS: options?.contextCommandPaths,
   }, fn);
 }
 
@@ -32,7 +33,7 @@ describe("prompt workbench extension registration", () => {
     const root = await tempRoot();
     const { pi, commands } = fakePi();
 
-    await withIsolatedRecipeEnv(root, undefined, async () => {
+    await withIsolatedPromptWorkbenchEnv(root, undefined, async () => {
       await promptWorkbenchExtension(pi as any);
     });
 
@@ -67,12 +68,54 @@ describe("prompt workbench extension registration", () => {
     }, null, 2)}\n`);
 
     const { pi, commands } = fakePi();
-    await withIsolatedRecipeEnv(root, recipeDir, async () => {
+    await withIsolatedPromptWorkbenchEnv(root, { recipePaths: recipeDir }, async () => {
       await promptWorkbenchExtension(pi as any);
     });
 
     expect(commands["prompt:phase-ten"]?.description).toBe("Prepare a phase-ten prompt");
     expect(commands["prompt:prd"]?.description).toBe("Prepare PRD via installed recipe");
     expect(commands["prompt:improve"]?.description).toBe("Improve rough notes into a strong prompt");
+  });
+
+  test("registers dynamic context commands and runs them as inert previews", async () => {
+    const root = await tempRoot();
+    const contextCommandDir = join(root, "context-commands");
+    await mkdir(contextCommandDir, { recursive: true });
+    await mkdir(join(root, "src"), { recursive: true });
+    await writeFile(join(root, "src", "app.ts"), "const live = true;\nexport const value = 42;\n", "utf8");
+    await writeFile(join(contextCommandDir, "review-live.context-command.json"), `${JSON.stringify({
+      schemaVersion: "prompt.contextCommandExport.v1",
+      assetType: "prompt-context-command-export",
+      id: "review-live",
+      slug: "review-live",
+      title: "Review Live",
+      description: "Review live file context",
+      command: { enabled: true, name: "prompt:review-live", description: "Review live file context" },
+      prompt: { text: "Review the live file context.", argumentInsertion: "append-section" },
+      context: {
+        mode: "dynamic",
+        sources: [{ kind: "file-slice", id: "app", path: "src/app.ts", ranges: [{ startLine: 1, endLine: 2 }], language: "ts" }],
+        renderOptions: { format: "markdown", includeHeader: true, includeOmitted: true, lineNumbers: true },
+      },
+      privacy: { mode: "hashes-only" },
+      provenance: { exportedAt: "2026-05-20T00:00:00.000Z" },
+    }, null, 2)}\n`);
+    let sendUserMessageCalls = 0;
+    const { pi, commands, messages } = fakePi({ sendUserMessage() { sendUserMessageCalls += 1; } });
+
+    await withIsolatedPromptWorkbenchEnv(root, { contextCommandPaths: contextCommandDir }, async () => {
+      await promptWorkbenchExtension(pi as any);
+    });
+
+    expect(commands["prompt:review-live"]?.description).toBe("Review live file context");
+    await commands["prompt:review-live"].handler("focus risks", { cwd: root, hasUI: false, waitForIdle: async () => {}, sessionManager: { getBranch: () => [], getEntries: () => [] } });
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]?.options).toMatchObject({ triggerTurn: false });
+    expect(messages[0]?.message.content).toContain("Review the live file context.");
+    expect(messages[0]?.message.content).toContain("focus risks");
+    expect(messages[0]?.message.content).toContain("1 | const live = true;");
+    expect(messages[0]?.message.details).toMatchObject({ commandName: "prompt:review-live", executionAllowed: false });
+    expect(sendUserMessageCalls).toBe(0);
   });
 });
