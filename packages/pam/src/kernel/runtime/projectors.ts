@@ -135,6 +135,7 @@ function updateProgramRun(index: DurableExecutionIndex, event: PamExecutionEvent
   }
   run.parentProgramRunId = parentProgramRunId(event) ?? run.parentProgramRunId;
   run.programId = str(p.programId) ?? str(p.program) ?? run.programId;
+  run.input = json(p.input) ?? run.input;
   run.output = json(p.output) ?? run.output;
   run.error = str(p.error) ?? str(p.message) ?? run.error;
   run.updatedAt = event.timestamp;

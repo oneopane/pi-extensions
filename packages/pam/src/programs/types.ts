@@ -1,3 +1,4 @@
+import type { FlowRuntime } from "../flow";
 import type { Json } from "../types";
 import type { JsonSchema, TypedSchema } from "../sdk/schema";
 import type { ServiceContext } from "../services/context";
@@ -41,7 +42,7 @@ export interface RunProgramRequest {
 }
 
 export interface RunProgramResult {
-  status: "succeeded" | "failed" | "blocked" | "cancelled" | "output_invalid" | "exhausted";
+  status: "succeeded" | "failed" | "blocked" | "cancelled" | "paused" | "output_invalid" | "exhausted";
   programId: string;
   programRunId: string;
   runId?: string;
@@ -52,6 +53,7 @@ export interface RunProgramResult {
 export interface TrustedProgramRunContext<TInput = unknown> {
   serviceContext: ServiceContext;
   programRunId: string;
+  flow: FlowRuntime;
   input: TInput;
   policy?: string;
   model?: string;

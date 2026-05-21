@@ -4,7 +4,7 @@ import { DEFAULT_STORE_DIR, MeshStore, now } from "./store";
 import { RuntimeRepo } from "./core/storage/runtimeRepo";
 import { RegistryRepo } from "./core/storage/registryRepo";
 import { InvocationRunner } from "./core/runtime/invocationRunner";
-import { DurableBudgetExceededError, DurableBudgetService, DurableRuntimeControlError, DurableRuntimeControlService, DurableSessionContextService, MeshStoreExecutionLog, PiSessionExecutionLog, budgetUsageDeltaFromUsage, type BudgetLimits, type PamExecutionLog, type PiSessionExecutionLogOptions } from "./kernel";
+import { DurableBudgetExceededError, DurableBudgetService, DurableObservationService, DurableRuntimeControlError, DurableRuntimeControlService, DurableSessionContextService, MeshStoreExecutionLog, PiSessionExecutionLog, budgetUsageDeltaFromUsage, type BudgetLimits, type ObservationEnvelopeInput, type ObservationEnvelopeProjection, type PamExecutionLog, type PiSessionExecutionLogOptions } from "./kernel";
 import { loadRegistryModule } from "./registry";
 import { renderPromptFragment } from "./sdk/prompt";
 import { currentServiceContextOptions, serviceContext } from "./services/context";
@@ -15,12 +15,13 @@ import type { AgentMessage, AgentSessionRef, Id, Json, MeshTask, PamAwaitAgentRe
 
 export type FlowCallStatus = "succeeded" | "failed" | "blocked" | "timeout" | "cancelled" | "output_invalid";
 export type FlowAggregateStatus = "succeeded" | "failed" | "blocked" | "timeout" | "cancelled" | "output_invalid" | "exhausted";
+export type FlowLoopStatus = "succeeded" | "exhausted" | "failed" | "blocked" | "cancelled" | "paused" | "output_invalid" | "timeout";
 export type ParallelMode = "all" | "settled" | "race" | "quorum";
 export interface FlowCallError { kind: string; message: string; retryable: boolean }
 export interface FlowCallResult<TOutput = unknown> { status: FlowCallStatus; output?: TOutput; error?: FlowCallError; invocationId: Id; runId: Id; taskId?: Id; traceRef: string; sessionRef?: AgentSessionRef; usage?: Json; manifestRef?: PamCallAgentResult["manifestRef"]; raw: PamCallAgentResult }
 export interface ChainResult<TState extends Record<string, unknown> = Record<string, unknown>> { status: FlowAggregateStatus; steps: TState; flowGraphRef?: string }
 export interface ParallelResult<T extends Record<string, FlowCallBuilder<any>>> { status: FlowAggregateStatus; mode: ParallelMode; results: { [K in keyof T]?: AwaitedFlow<T[K]> }; failures: Record<string, unknown>; flowGraphRef?: string }
-export interface LoopResult<T = unknown> { status: "succeeded" | "exhausted" | "failed" | "blocked" | "cancelled"; iterations: number; history: T[]; last?: T; flowGraphRef?: string }
+export interface LoopResult<T = unknown> { status: FlowLoopStatus; iterations: number; history: T[]; last?: T; flowGraphRef?: string }
 export interface FlowEvent { type: string; flowId: Id; invocationId?: Id; runId?: Id; taskId?: Id; agentId?: Id; attempt?: number; timestamp: string; detail?: Json }
 export interface FlowCallOptions { policy?: string; artifacts?: string[]; timeoutMs?: number; timeout?: number; model?: string; mode?: PamCallAgentRequest["mode"]; cwd?: string; context?: string }
 export interface FlowRetryOptions { attempts: number; on?: Array<FlowCallStatus | string> }
@@ -35,9 +36,13 @@ export interface FlowSendResult { status: "sent"; messageId: Id; toAgentId: Id; 
 export type AwaitedFlow<T> = T extends FlowCallBuilder<infer U> ? FlowCallResult<U> : T extends FlowSpawnBuilder ? FlowSpawnHandle : T extends PromiseLike<infer U> ? U : T;
 export interface ChainBuilder<TState extends Record<string, unknown> = {}> { step<TKey extends string, TResult>(name: TKey, run: (state: TState) => TResult | Promise<TResult>): ChainBuilder<TState & Record<TKey, AwaitedFlow<TResult>>>; run(): Promise<ChainResult<TState>> }
 export interface ParallelOptions { mode?: ParallelMode; maxConcurrency?: number; quorum?: number }
-export interface LoopOptions<T> { maxIterations: number; body: (iteration: { index: number; previous?: T; history: T[] }) => T | Promise<T>; until?: (result: T, iteration: { index: number; history: T[] }) => boolean | Promise<boolean> }
-export interface FlowRuntime { readonly flowId: Id; call<TOutput = unknown>(agentId: string, input: unknown, options?: FlowCallOptions): FlowCallBuilder<TOutput>; spawn(agentId: string, input: unknown, options?: FlowCallOptions): FlowSpawnBuilder; await<TOutput = unknown>(handle: FlowSpawnHandle | PamSpawnAgentResult["handle"] | { backgroundId?: Id; invocationId?: Id; runId?: Id }, options?: FlowAwaitOptions): Promise<FlowAwaitResult<TOutput>>; send(agentId: string, message: string, options?: FlowSendOptions): Promise<FlowSendResult>; chain(): ChainBuilder; parallel<T extends Record<string, FlowCallBuilder<any>>>(calls: T, options?: ParallelOptions): Promise<ParallelResult<T>>; loop<T>(options: LoopOptions<T>): Promise<LoopResult<T>>; checkpoint(label?: string, metadata?: Json): Promise<string>; pause(reason?: string): Promise<void>; resume(reason?: string): Promise<void>; cancel(reason?: string): Promise<void>; thread(name: string): FlowRuntime; forkFrom(resultOrInvocation: FlowCallResult<any> | PamCallAgentResult | string): FlowRuntime }
-export interface CreateFlowOptions { store?: MeshStore; cwd?: string; flowId?: string; parentInvocationId?: string; callerAgentId?: string; threadName?: string; forkedFromInvocationId?: string; cancelRef?: { cancelled: boolean }; executionLog?: PamExecutionLog; piSessionLog?: PiSessionExecutionLogOptions; budget?: BudgetLimits; budgetLedgerId?: string; runState?: { programStarted: boolean; budgetAllocated?: boolean; terminalEmitted?: boolean; terminalSuppressionDepth?: number } }
+export interface LoopIterationContext<T> { index: number; nodeId: string; nodeRunId: string; previous?: T; history: T[] }
+export interface LoopOptions<T> { maxIterations: number; body: (iteration: LoopIterationContext<T>) => T | Promise<T>; until?: (result: T, iteration: LoopIterationContext<T>) => boolean | Promise<boolean> }
+export interface FlowCheckpointOptions { nodeRunId?: string; checkpointId?: string; stateRef?: string }
+export interface FlowObservationOptions extends ObservationEnvelopeInput {}
+export type FlowTerminalMode = "auto" | "external";
+export interface FlowRuntime { readonly flowId: Id; call<TOutput = unknown>(agentId: string, input: unknown, options?: FlowCallOptions): FlowCallBuilder<TOutput>; spawn(agentId: string, input: unknown, options?: FlowCallOptions): FlowSpawnBuilder; await<TOutput = unknown>(handle: FlowSpawnHandle | PamSpawnAgentResult["handle"] | { backgroundId?: Id; invocationId?: Id; runId?: Id }, options?: FlowAwaitOptions): Promise<FlowAwaitResult<TOutput>>; send(agentId: string, message: string, options?: FlowSendOptions): Promise<FlowSendResult>; chain(): ChainBuilder; parallel<T extends Record<string, FlowCallBuilder<any>>>(calls: T, options?: ParallelOptions): Promise<ParallelResult<T>>; loop<T>(options: LoopOptions<T>): Promise<LoopResult<T>>; checkpoint(label?: string, metadata?: Json, options?: FlowCheckpointOptions): Promise<string>; observe(input: FlowObservationOptions): Promise<ObservationEnvelopeProjection>; pause(reason?: string): Promise<void>; resume(reason?: string): Promise<void>; cancel(reason?: string): Promise<void>; thread(name: string): FlowRuntime; forkFrom(resultOrInvocation: FlowCallResult<any> | PamCallAgentResult | string): FlowRuntime }
+export interface CreateFlowOptions { store?: MeshStore; cwd?: string; flowId?: string; parentInvocationId?: string; callerAgentId?: string; threadName?: string; forkedFromInvocationId?: string; cancelRef?: { cancelled: boolean }; executionLog?: PamExecutionLog; piSessionLog?: PiSessionExecutionLogOptions; budget?: BudgetLimits; budgetLedgerId?: string; parentBudgetLedgerId?: string; programId?: string; programInput?: Json; parentProgramRunId?: string; terminalMode?: FlowTerminalMode; runState?: { programStarted: boolean; budgetAllocated?: boolean; terminalEmitted?: boolean; terminalSuppressionDepth?: number } }
 
 interface FlowGraphNode { id: string; type: string; label?: string; invocationId?: string; runId?: string; status?: string }
 interface FlowGraphEdge { from: string; to: string; type: string }
@@ -70,6 +75,14 @@ function aggregateStatuses(statuses: string[]): FlowAggregateStatus {
   if (statuses.some(s => s === "output_invalid")) return "output_invalid";
   if (statuses.some(s => s === "failed")) return "failed";
   return "succeeded";
+}
+function loopTerminalStatus(status: string): status is FlowLoopStatus { return ["failed", "blocked", "cancelled", "paused", "output_invalid", "timeout", "exhausted"].includes(status); }
+function loopIterationMetadata(result: unknown): Record<string, unknown> {
+  if (!result || typeof result !== "object" || Array.isArray(result)) return {};
+  const record = result as Record<string, unknown>;
+  const metadata: Record<string, unknown> = {};
+  for (const key of ["loopKind", "itemId", "itemSummary", "done", "summary", "error"] as const) if (record[key] !== undefined) metadata[key] = record[key];
+  return metadata;
 }
 function invocationIdFrom(value: FlowCallResult<any> | PamCallAgentResult | string): string { return typeof value === "string" ? value : value.invocationId ?? ""; }
 function statusForTask(status: FlowCallStatus): MeshTask["status"] { return status === "output_invalid" || status === "timeout" ? "failed" : status; }
@@ -228,13 +241,20 @@ class FlowRuntimeImpl implements FlowRuntime {
       return;
     }
     this.runState.programStarted = true;
-    await this.executionLog.append("pam.program_run.started", { programRunId: this.flowId, programId: "flow", threadName: this.threadName, forkedFromInvocationId: this.forkedFromInvocationId }, { eventId: `${this.flowId}:program_run.started`, causality: { programRunId: this.flowId, parentNodeRunId: this.options.parentInvocationId } });
+    await this.executionLog.append("pam.program_run.started", {
+      programRunId: this.flowId,
+      programId: this.options.programId ?? "flow",
+      input: this.options.programInput === undefined ? undefined : asJson(this.options.programInput),
+      parentProgramRunId: this.options.parentProgramRunId,
+      threadName: this.threadName,
+      forkedFromInvocationId: this.forkedFromInvocationId
+    } as Json, { eventId: `${this.flowId}:program_run.started`, causality: { programRunId: this.flowId, parentProgramRunId: this.options.parentProgramRunId, parentNodeRunId: this.options.parentInvocationId } });
     await this.ensureBudgetAllocated();
   }
   async ensureBudgetAllocated(): Promise<void> {
     if (this.runState.budgetAllocated || !this.options.budget) return;
     this.runState.budgetAllocated = true;
-    await this.budgets.allocate(this.flowId, this.options.budget, { ledgerId: this.options.budgetLedgerId, scopeRef: `programRun:${this.flowId}` });
+    await this.budgets.allocate(this.flowId, this.options.budget, { ledgerId: this.options.budgetLedgerId, parentLedgerId: this.options.parentBudgetLedgerId, scopeRef: `programRun:${this.flowId}` });
   }
   async startNodeRun(nodeRunId: string, nodeType: string, detail: Record<string, unknown> = {}, options: { allowAfterLocalCancel?: boolean } = {}): Promise<void> {
     await this.ensureProgramRunStarted();
@@ -247,12 +267,17 @@ class FlowRuntimeImpl implements FlowRuntime {
     const eventType = status === "succeeded" ? "pam.flow.node_completed" : "pam.flow.node_failed";
     await this.executionLog.append(eventType, { programRunId: this.flowId, nodeRunId, status, ...detail }, { causality: { programRunId: this.flowId, nodeRunId, invocationId: typeof detail.invocationId === "string" ? detail.invocationId : undefined, runId: typeof detail.runId === "string" ? detail.runId : undefined, taskId: typeof detail.taskId === "string" ? detail.taskId : undefined } });
   }
-  async finishProgramRun(status: FlowAggregateStatus | FlowCallStatus, output?: Json): Promise<void> {
+  async finishProgramRun(status: FlowAggregateStatus | FlowCallStatus | FlowLoopStatus, output?: Json): Promise<void> {
+    if (this.options.terminalMode === "external") return;
     if ((this.runState.terminalSuppressionDepth ?? 0) > 0) return;
     if (!this.runState.programStarted) return;
     if (status === "succeeded" || status === "exhausted") {
       await this.executionLog.append("pam.program_run.completed", { programRunId: this.flowId, output: { status, value: output } }, { eventId: `${this.flowId}:program_run.completed:${randomUUID()}`, causality: { programRunId: this.flowId } });
       this.runState.terminalEmitted = true;
+      return;
+    }
+    if (status === "paused") {
+      await this.control.pauseProgramRun(this.flowId, { reason: "flow completed as paused" });
       return;
     }
     if (status === "cancelled") {
@@ -276,10 +301,14 @@ class FlowRuntimeImpl implements FlowRuntime {
     if (!result.sessionRef?.sessionId && !result.sessionRef?.sessionPath) return;
     await this.sessionContext.selectAgentSession(this.flowId, { nodeRunId, agentId, mode: this.forkedFromInvocationId ? "fork" : "auto", sessionId: result.sessionRef.sessionId, sessionPath: result.sessionRef.sessionPath, metadata: { invocationId: result.invocationId, runId: result.runId, taskId: result.taskId, bindingStatus: result.sessionRef.bindingStatus, interactable: result.sessionRef.interactable } });
   }
-  async checkpoint(label?: string, metadata?: Json): Promise<string> {
+  async checkpoint(label?: string, metadata?: Json, options: FlowCheckpointOptions = {}): Promise<string> {
     await this.ensureProgramRunStarted();
-    const checkpoint = await this.control.checkpoint(this.flowId, { label, metadata });
+    const checkpoint = await this.control.checkpoint(this.flowId, { label, metadata, nodeRunId: options.nodeRunId, checkpointId: options.checkpointId, stateRef: options.stateRef });
     return checkpoint.checkpointId;
+  }
+  async observe(input: FlowObservationOptions): Promise<ObservationEnvelopeProjection> {
+    await this.ensureProgramRunStarted();
+    return new DurableObservationService(this.executionLog).record(this.flowId, input);
   }
   async pause(reason = "Paused by flow runtime"): Promise<void> { await this.ensureProgramRunStarted(); await this.control.pauseProgramRun(this.flowId, { reason }); }
   async resume(reason = "Resumed by flow runtime"): Promise<void> { await this.ensureProgramRunStarted(); await this.control.resumeProgramRunFromCheckpoint(this.flowId, { reason, metadata: { resumeSemantics: "control-state-only", continuesExecution: false } as Json }); }
@@ -341,27 +370,44 @@ class FlowRuntimeImpl implements FlowRuntime {
     const history: T[] = [];
     const nodes: FlowGraphNode[] = [];
     const edges: FlowGraphEdge[] = [];
-    let status: LoopResult<T>["status"] = "exhausted";
+    let status: FlowLoopStatus = "exhausted";
     for (let index = 0; index < maxIterations; index++) {
       const nodeId = `loop:${index}`;
       const nodeRunId = `node-${randomUUID()}`;
+      const iterationContext = (): LoopIterationContext<T> => ({ index, nodeId, nodeRunId, previous: history[index - 1], history: [...history] });
       nodes.push({ id: nodeId, type: "loop.iteration", label: String(index) });
       if (index > 0) edges.push({ from: `loop:${index - 1}`, to: nodeId, type: "next" });
       try {
         await this.startNodeRun(nodeRunId, "loop.iteration", { nodeId, index });
         await this.executionLog.append("pam.loop.iteration_started", { programRunId: this.flowId, nodeRunId, nodeId, iteration: index, maxIterations }, { causality: { programRunId: this.flowId, nodeRunId } });
       } catch (error) {
-        if (error instanceof DurableBudgetExceededError) { status = "blocked"; break; }
+        if (error instanceof DurableBudgetExceededError) { status = "blocked"; nodes[nodes.length - 1].status = status; break; }
+        if (error instanceof DurableRuntimeControlError) { status = error.kind; nodes[nodes.length - 1].status = status; break; }
         throw error;
       }
-      const result = await this.withProgramTerminalSuppressed(() => Promise.resolve(options.body({ index, previous: history[index - 1], history: [...history] })));
-      history.push(result);
-      const resultStatus = typeof result === "object" && result && "status" in result ? String((result as any).status) : "succeeded";
+      let result: T;
+      let resultStatus = "failed";
+      try {
+        result = await this.withProgramTerminalSuppressed(() => Promise.resolve(options.body(iterationContext())));
+        history.push(result);
+        resultStatus = typeof result === "object" && result && "status" in result ? String((result as any).status) : "succeeded";
+      } catch (error) {
+        if (!(error instanceof DurableRuntimeControlError || error instanceof DurableBudgetExceededError)) throw error;
+        status = error instanceof DurableBudgetExceededError ? "blocked" : error.kind;
+        resultStatus = status;
+        const message = error instanceof Error ? error.message : String(error);
+        const output = { status, error: message };
+        nodes[nodes.length - 1].status = resultStatus;
+        await this.executionLog.append("pam.loop.iteration_completed", { programRunId: this.flowId, nodeRunId, nodeId, iteration: index, output: asJson(output), status: resultStatus }, { causality: { programRunId: this.flowId, nodeRunId } });
+        await this.finishNodeRun(nodeRunId, resultStatus, { nodeId, nodeType: "loop.iteration", index, output: asJson(output), error: message });
+        break;
+      }
+      const metadata = loopIterationMetadata(result);
       nodes[nodes.length - 1].status = resultStatus;
-      await this.executionLog.append("pam.loop.iteration_completed", { programRunId: this.flowId, nodeRunId, nodeId, iteration: index, output: asJson(result), status: resultStatus }, { causality: { programRunId: this.flowId, nodeRunId } });
-      await this.finishNodeRun(nodeRunId, resultStatus, { nodeId, nodeType: "loop.iteration", index, output: asJson(result) });
-      if (["failed", "blocked", "cancelled"].includes(resultStatus)) { status = resultStatus as LoopResult<T>["status"]; break; }
-      if (await options.until?.(result, { index, history: [...history] })) { status = "succeeded"; break; }
+      await this.executionLog.append("pam.loop.iteration_completed", { programRunId: this.flowId, nodeRunId, nodeId, iteration: index, output: asJson(result), status: resultStatus, ...metadata }, { causality: { programRunId: this.flowId, nodeRunId } });
+      await this.finishNodeRun(nodeRunId, resultStatus, { nodeId, nodeType: "loop.iteration", index, output: asJson(result), ...metadata });
+      if (loopTerminalStatus(resultStatus)) { status = resultStatus; break; }
+      if (await options.until?.(result, iterationContext())) { status = "succeeded"; break; }
     }
     const flowGraphRef = await this.persistGraph("loop", status, nodes, edges, { maxIterations, iterations: history.length });
     await this.finishProgramRun(status, { flowGraphRef, iterations: history.length });

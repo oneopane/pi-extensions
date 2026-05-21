@@ -264,6 +264,83 @@ describe("flow.call execution objects", () => {
     expect(eventTypes.filter(type => type === "pam.loop.iteration_completed").length).toBeGreaterThanOrEqual(4);
   });
 
+  test("loop iteration context exposes node ids and propagates terminal statuses", async () => {
+    const { flow } = await setup("loop-context-agent");
+    const seen: Array<{ nodeId: string; nodeRunId: string; untilNodeRunId?: string }> = [];
+    const result = await flow.loop({
+      maxIterations: 3,
+      body: ctx => {
+        seen.push({ nodeId: ctx.nodeId, nodeRunId: ctx.nodeRunId });
+        return { status: "output_invalid" as const, index: ctx.index };
+      },
+      until: (_result, ctx) => {
+        seen[seen.length - 1].untilNodeRunId = ctx.nodeRunId;
+        return false;
+      }
+    });
+    expect(result.status).toBe("output_invalid");
+    expect(result.iterations).toBe(1);
+    expect(seen[0].nodeId).toBe("loop:0");
+    expect(seen[0].nodeRunId.startsWith("node-")).toBe(true);
+    expect(seen[0].untilNodeRunId).toBeUndefined();
+  });
+
+  test("loop maps paused control state to a paused result", async () => {
+    const { store, flow } = await setup("loop-paused-agent");
+    await flow.pause("operator hold");
+    const result = await flow.loop({
+      maxIterations: 1,
+      body: () => ({ status: "succeeded" as const })
+    });
+    expect(result.status).toBe("paused");
+    expect(result.iterations).toBe(0);
+
+    const index = buildDurableExecutionIndex(await new MeshStoreExecutionLog(store).read({ eventTypePrefix: "pam." }));
+    expect(index.programRunsById.get(flow.flowId)?.status).toBe("paused");
+  });
+
+  test("loop bodies can link checkpoints and observations to iteration nodes", async () => {
+    const { store, flow } = await setup("loop-observation-agent");
+    let iterationNodeRunId = "";
+    const result = await flow.loop({
+      maxIterations: 1,
+      body: async ctx => {
+        iterationNodeRunId = ctx.nodeRunId;
+        const checkpointId = await flow.checkpoint("iteration checkpoint", { iteration: ctx.index }, { nodeRunId: ctx.nodeRunId, checkpointId: "checkpoint-loop-0", stateRef: "state:loop:0" });
+        const observation = await flow.observe({ nodeRunId: ctx.nodeRunId, summary: "iteration observed", refs: [`checkpoint:${checkpointId}`], metadata: { iteration: ctx.index } });
+        return { status: "succeeded" as const, checkpointId, observationId: observation.observationId };
+      },
+      until: () => true
+    });
+    expect(result.status).toBe("succeeded");
+    expect(iterationNodeRunId.startsWith("node-")).toBe(true);
+
+    const index = buildDurableExecutionIndex(await new MeshStoreExecutionLog(store).read({ eventTypePrefix: "pam." }));
+    const checkpoints = index.checkpointsByRun.get(flow.flowId) ?? [];
+    expect(checkpoints.some(checkpoint => checkpoint.checkpointId === "checkpoint-loop-0" && checkpoint.nodeRunId === iterationNodeRunId && checkpoint.stateRef === "state:loop:0")).toBe(true);
+    expect([...index.observationsById.values()].some(observation => observation.nodeRunId === iterationNodeRunId && observation.summary === "iteration observed")).toBe(true);
+  });
+
+  test("program-bound flow options set ProgramRun metadata and can leave terminals external", async () => {
+    const { store } = await setup("bound-flow-agent");
+    const flow = createFlow({ store, flowId: "program-bound-flow", programId: "example.program", programInput: { task: "loop" }, parentProgramRunId: "parent-program-run", terminalMode: "external" });
+    const result = await flow.loop({
+      maxIterations: 1,
+      body: () => ({ status: "succeeded" as const, value: 1 }),
+      until: () => true
+    });
+    expect(result.status).toBe("succeeded");
+
+    const events = await new MeshStoreExecutionLog(store).read({ programRunId: flow.flowId });
+    expect(events.filter(event => event.eventType === "pam.program_run.completed" || event.eventType === "pam.program_run.failed" || event.eventType === "pam.program_run.cancelled")).toHaveLength(0);
+    const index = buildDurableExecutionIndex(events);
+    const run = index.programRunsById.get(flow.flowId);
+    expect(run?.programId).toBe("example.program");
+    expect(run?.input).toEqual({ task: "loop" });
+    expect(run?.parentProgramRunId).toBe("parent-program-run");
+    expect(index.nodeRunsByProgramRun.get(flow.flowId)?.some(node => node.nodeType === "loop.iteration")).toBe(true);
+  });
+
   test("loop and parallel consume primitive budgets", async () => {
     const { store } = await setup("primitive-budget-agent");
     const loopFlow = createFlow({ store, budget: { loopIterations: 1 } });
