@@ -3,7 +3,7 @@ import { tempDurableStore } from "./helpers";
 import { serviceContext } from "../src/services/context";
 import { inspectPamObject, topologyProjectionService } from "../src/services/projections";
 import { MeshStoreExecutionLog } from "../src/kernel";
-import { createFlow, pamLoop } from "../src/sdk";
+import { createFlow, pamLoop, pamWorklist } from "../src/sdk";
 import { runRalphLikeLoop, runRlmWorkspace } from "../src/std";
 
 async function tempStore() {
@@ -41,6 +41,32 @@ describe("loop and RLM specialized durable projections", () => {
     expect(sectionContent(projection, "PamLoop observations")).toHaveLength(2);
     expect(sectionContent(projection, "PamLoop budget summary").used.loopIterations).toBe(2);
     expect(sectionContent(projection, "PamLoop artifact refs")).toEqual(["artifact:item-1", "artifact:item-2"]);
+  });
+
+  test("generic pamWorklist ProgramRun projection surfaces frontier topology and artifacts", async () => {
+    const store = await tempStore();
+    const log = new MeshStoreExecutionLog(store);
+    const flow = createFlow({ store, executionLog: log, flowId: "pam-worklist-view", programId: "std.pam.worklist", budget: { loopIterations: 10 } });
+    await pamWorklist({
+      flow,
+      input: { task: "inspect worklist" },
+      worklistId: "view-worklist",
+      maxItems: 1,
+      maxFanout: 2,
+      observation: "summary",
+      initialAccumulator: () => ({}),
+      seed: ({ input }) => ({ itemId: "root", item: { prompt: input.task }, summary: input.task }),
+      map: ({ item }) => item.item,
+      run: () => ({ status: "succeeded", output: {} }),
+      expand: () => ({ summary: "expanded root", artifactRefs: ["artifact:root"], children: [{ item: { prompt: "child a" } }, { item: { prompt: "child b" } }] })
+    });
+    const projection = await inspectPamObject(serviceContext(store), { type: "programRun", id: "pam-worklist-view" });
+
+    expect(projection.sections?.map(section => section.title)).toEqual(expect.arrayContaining(["PamWorklist", "PamWorklist frontier", "PamWorklist completed", "PamWorklist observations", "PamWorklist budget summary", "PamWorklist artifact refs"]));
+    expect(sectionContent(projection, "PamWorklist")).toMatchObject({ programRunId: "pam-worklist-view", worklistIds: ["view-worklist"], completed: 1, frontier: 2 });
+    expect(sectionContent(projection, "PamWorklist frontier").map((row: any) => row.itemId)).toEqual(["root.1", "root.2"]);
+    expect(sectionContent(projection, "PamWorklist completed").map((row: any) => row.itemId)).toEqual(["root"]);
+    expect(sectionContent(projection, "PamWorklist artifact refs")).toEqual(["artifact:root"]);
   });
 
   test("Ralph profile ProgramRun projection surfaces generic pamLoop status, checkpoints, budgets, artifacts, and controls", async () => {

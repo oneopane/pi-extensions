@@ -23,7 +23,7 @@ import type {
 import type { PamObjectAction, PamObjectProjection, PamObjectRef, PamObjectType, PamRelationEdge, TimelineEvent } from "../core/objects";
 import { formatPamObjectRef, parsePamObjectRef, refEquals } from "../core/objects";
 import { MeshStoreExecutionLog, buildDurableExecutionIndex, deriveBudgetAttentionCandidates, type AgentSessionBindingProjection, type BudgetLedgerProjection, type CheckpointProjection, type ContextHandleProjection, type DurableExecutionIndex, type NodeRunProjection, type ObservationEnvelopeProjection, type PamExecutionEvent, type ProgramRunProjection } from "../kernel";
-import { projectRlmWorkspace } from "../std";
+import { projectPamWorklist, projectRlmWorkspace } from "../std";
 import { listProgramsService, showProgramService } from "./programs";
 
 function severityForStatus(status?: string): PamObjectProjection["severity"] {
@@ -926,6 +926,40 @@ function loopProjectionSections(index: DurableExecutionIndex, run: ProgramRunPro
   ];
 }
 
+function pamWorklistIds(index: DurableExecutionIndex, run: ProgramRunProjection): string[] {
+  const ids = new Set<string>((index.worklistItemsByRun.get(run.programRunId) ?? []).map(item => item.worklistId));
+  for (const worklist of index.worklistsById.values()) if (worklist.programRunId === run.programRunId) ids.add(worklist.worklistId);
+  for (const observation of index.observationsById.values()) {
+    if (observation.programRunId !== run.programRunId) continue;
+    const metadata = jsonObject(observation.metadata);
+    const pam = jsonObject(metadata.pamWorklist);
+    if (typeof pam.worklistId === "string") ids.add(pam.worklistId);
+  }
+  return [...ids].sort();
+}
+
+function pamWorklistProjectionSections(index: DurableExecutionIndex, run: ProgramRunProjection, contexts: ContextHandleProjection[], observations: ObservationEnvelopeProjection[], budgets: BudgetLedgerProjection[]): NonNullable<PamObjectProjection["sections"]> {
+  const ids = pamWorklistIds(index, run);
+  if (!ids.length) return [];
+  const projections = ids.map(id => projectPamWorklist(index, id, run.programRunId));
+  const rows = projections.flatMap(projection => Object.values(projection.itemsById).map(item => ({ worklistId: projection.worklistId, itemId: item.itemId, parentItemId: item.parentItemId, depth: item.depth, ordinal: item.ordinal, status: item.status, nodeRunId: item.nodeRunId, profileNodeRunId: item.profileNodeRunId, contextHandleId: item.contextHandleId, sessionBindingId: item.sessionBindingId, childItemIds: item.childItemIds, summary: item.summary, error: item.error })));
+  const observationIds = new Set(projections.flatMap(projection => projection.observations));
+  const worklistObservations = observations.filter(observation => observationIds.has(observation.observationId));
+  const worklistContexts = contexts.filter(handle => rows.some(row => row.contextHandleId === handle.handleId || row.nodeRunId === handle.nodeRunId || row.profileNodeRunId === handle.nodeRunId));
+  return [
+    section("PamWorklist", "json", { programRunId: run.programRunId, worklistIds: ids, status: projections.length === 1 ? projections[0].status : undefined, items: rows.length, frontier: projections.reduce((sum, projection) => sum + projection.frontier.length, 0), running: projections.reduce((sum, projection) => sum + projection.running.length, 0), completed: projections.reduce((sum, projection) => sum + projection.completed.length, 0), failed: projections.reduce((sum, projection) => sum + projection.failed.length, 0), skipped: projections.reduce((sum, projection) => sum + projection.skipped.length, 0), observations: worklistObservations.length }),
+    section("PamWorklist frontier", "table", rows.filter(row => row.status === "pending")),
+    section("PamWorklist running", "table", rows.filter(row => row.status === "running")),
+    section("PamWorklist completed", "table", rows.filter(row => row.status === "completed")),
+    section("PamWorklist failed", "table", rows.filter(row => ["failed", "blocked", "cancelled", "paused", "output_invalid", "timeout"].includes(String(row.status)))),
+    section("PamWorklist skipped", "table", rows.filter(row => row.status === "skipped")),
+    section("PamWorklist observations", "table", worklistObservations),
+    section("PamWorklist context inspectors", "table", worklistContexts.map(handle => ({ handleId: handle.handleId, kind: handle.kind, sourceRef: handle.sourceRef, operations: handle.operations.length, lastOperation: handle.operations.at(-1)?.eventType, resultRefs: handle.operations.flatMap(op => [op.resultRef, ...(op.resultRefs ?? [])].filter(Boolean)) }))),
+    section("PamWorklist budget summary", "json", budgetSummary(budgets)),
+    section("PamWorklist artifact refs", "list", durableArtifactRefs(worklistObservations))
+  ];
+}
+
 function rlmWorkspaceId(index: DurableExecutionIndex, run: ProgramRunProjection): string | undefined {
   const input = jsonObject(run.input);
   if (typeof input.workspaceId === "string") return input.workspaceId;
@@ -959,6 +993,7 @@ function rlmProjectionSections(index: DurableExecutionIndex, run: ProgramRunProj
 function specializedProgramRunSections(index: DurableExecutionIndex, run: ProgramRunProjection, nodes: NodeRunProjection[], checkpoints: CheckpointProjection[], contexts: ContextHandleProjection[], observations: ObservationEnvelopeProjection[], budgets: BudgetLedgerProjection[]): NonNullable<PamObjectProjection["sections"]> {
   const sections: NonNullable<PamObjectProjection["sections"]> = [];
   sections.push(...pamLoopProjectionSections(index, run, nodes, checkpoints, observations, budgets));
+  sections.push(...pamWorklistProjectionSections(index, run, contexts, observations, budgets));
   if (nodes.some(node => node.nodeType?.startsWith("std.ralph"))) sections.push(...loopProjectionSections(index, run, nodes, checkpoints, observations, budgets));
   if (run.programId === "std.rlm.workspace" || rlmWorkspaceId(index, run)) sections.push(...rlmProjectionSections(index, run, contexts, observations, budgets));
   return sections;
