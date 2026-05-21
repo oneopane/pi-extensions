@@ -33,6 +33,6 @@ describe("program monitor projections", () => {
     expect(monitor.title).toContain("Monitor");
     expect(monitor.sections?.map(section => section.title)).toEqual(expect.arrayContaining(["Overview", "PamLoop status", "Recent durable events"]));
     expect(monitor.sections?.map(section => section.title)).not.toContain("Transcript");
-    expect(monitor.actions?.some(action => action.kind === "watch-loop")).not.toBe(true);
+    expect(monitor.actions?.some(action => String(action.kind) === "watch-loop")).not.toBe(true);
   });
 });
