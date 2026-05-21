@@ -45,7 +45,10 @@ bun run typecheck
 bun run typecheck:src
 bun run typecheck:test
 bun run test
+bun run test:local-gate
 ```
+
+`test:local-gate` is the local deterministic CI replacement. It runs typecheck, package tests, deterministic Pi CLI/RPC smokes, and generated artifact hygiene without real model credentials.
 
 ### 4. Package commands
 
@@ -159,7 +162,14 @@ List ignored/unwanted generated paths:
 .pi/dummy-model/pilotty-logs/
 .pi/pi-extensions-e2e-logs/
 .pi/prompt-workbench/debug/
+.pi/prompt-workbench/e2e-logs/
 .pi/tmp-fixtures/
+```
+
+Prefer `LOG_DIR="$(mktemp -d)"` for Pilotty/manual smokes. Check hygiene with:
+
+```bash
+bash scripts/check-generated-artifacts.sh
 ```
 
 ### 12. Validation matrix

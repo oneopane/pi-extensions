@@ -18,6 +18,11 @@ build/
 .DS_Store
 
 # Pi/PAM generated caches and session/audit artifacts
+.pi/dummy-model/pilotty-logs/
+.pi/pi-extensions-e2e-logs/
+.pi/prompt-workbench/debug/
+.pi/prompt-workbench/e2e-logs/
+.pi/tmp-fixtures/
 packages/**/.pam-cache-*
 packages/**/.ralph/*.state.json
 packages/**/session-*.md
