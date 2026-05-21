@@ -29,9 +29,9 @@ export async function configureWorkbench(
       `${config.generateLabel ?? "Generate"} with ${state.template.label}`,
       `Edit raw capture: ${summarizeText(state.rawCapture)}`,
       ...(templates.size > 0 ? [`Choose prompt shape: ${state.template.label}`] : []),
-      `Options: ${renderOptionsSummary(state.options)}`,
+      `Output settings: ${renderOptionsSummary(state.options)}`,
       `Context: ${describeContextSources(state.contextSources)}`,
-      `Correction notes: ${state.correctionNotes.length}`,
+      `Revision notes: ${state.correctionNotes.length}`,
       "Cancel",
     ];
     choice ??= await ctx.ui.select(config.title ?? "Prompt workbench", choices);
@@ -43,13 +43,15 @@ export async function configureWorkbench(
     } else if (choice === "template" || (typeof choice === "string" && (choice.startsWith("Choose template") || choice.startsWith("Choose prompt shape")))) {
       const template = await pickTemplate(ctx, templates, state.templateId);
       if (template) updateTemplate(state, template);
-    } else if (choice === "options" || (typeof choice === "string" && choice.startsWith("Options"))) {
+    } else if (choice === "options" || (typeof choice === "string" && (choice.startsWith("Options") || choice.startsWith("Output settings")))) {
       updateOptions(state, await editOptionsPanel(ctx, state.options));
     } else if (choice === "context" || (typeof choice === "string" && choice.startsWith("Context"))) {
-      updateContextSources(state, await editContextPicker(ctx, state.contextSources));
-    } else if (choice === "corrections" || (typeof choice === "string" && choice.startsWith("Correction notes"))) {
+      const result = await editContextPicker(ctx, state.contextSources, state.options);
+      updateContextSources(state, result.sources);
+      if (result.options) updateOptions(state, result.options);
+    } else if (choice === "corrections" || (typeof choice === "string" && (choice.startsWith("Correction notes") || choice.startsWith("Revision notes")))) {
       const existing = state.correctionNotes.map((note) => note.text).join("\n\n---\n\n");
-      const edited = await ctx.ui.editor("Correction notes (separate notes with ---)", existing);
+      const edited = await ctx.ui.editor("Revision notes (separate notes with ---)", existing);
       if (edited !== undefined) replaceCorrectionNotes(state, edited.split(/^---$/m));
     }
   }

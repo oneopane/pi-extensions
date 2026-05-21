@@ -1,5 +1,5 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import type { PromptTemplate, WorkbenchState } from "../types";
+import type { ImproveOptions, PromptTemplate, WorkbenchState } from "../types";
 import { applyFinalPrompt, copyToClipboard } from "../editor-actions";
 import { composeWorkbenchNotesText, parseImproveOutput } from "../parser";
 import { addCorrectionNote, updateDraft, updateOptions, updateTemplate } from "../state";
@@ -10,9 +10,77 @@ import { summarizeText } from "./common";
 import { showGeneratingPreviewOverlay, showPreviewOverlay, type PreviewOverlayResult } from "./overlay-components";
 
 export type PreviewAction = "accepted" | "cancelled" | "regenerate" | "correction";
+export type FinalActionLabel = "Insert" | "Copy";
+export type PreviewInspectorSummary = {
+  artifactPresent: boolean;
+  artifactId?: string;
+  finalPromptChars: number;
+  lintStatus: string;
+  lintDiagnosticCount: number;
+  targetStatus: string;
+  targetProfileId?: string;
+  targetDiagnosticCount: number;
+  objective?: string;
+  hasObjective: boolean;
+  assumptionCount: number;
+  ambiguityCount: number;
+  blockingAmbiguityCount: number;
+  openQuestionCount: number;
+  blockingOpenQuestionCount: number;
+  acceptanceCriteriaCount: number;
+  verificationCount: number;
+  contextUsedCount: number;
+  contextOmittedCount: number;
+  contextClaimCount: number;
+  complianceWarningCount: number;
+  complianceErrorCount: number;
+  generationStopReason?: string;
+};
+
+export function getFinalActionLabel(options: Pick<ImproveOptions, "finalPromptBehavior">): FinalActionLabel {
+  return options.finalPromptBehavior === "copy-only" ? "Copy" : "Insert";
+}
+
+export function getFinalActionDescription(options: Pick<ImproveOptions, "finalPromptBehavior">): string {
+  return options.finalPromptBehavior === "copy-only" ? "Copy to clipboard" : "Insert into editor";
+}
 
 export function getPromptDraft(state: WorkbenchState): string {
   return state.promptArtifact?.renderedPrompt.text ?? state.parsedOutput?.artifact?.renderedPrompt.text ?? state.parsedOutput?.improvedPrompt ?? state.currentDraft ?? "";
+}
+
+export function getPreviewInspectorSummary(state: WorkbenchState): PreviewInspectorSummary {
+  const artifact = state.promptArtifact ?? state.parsedOutput?.artifact;
+  const activeContext = state.contextBundle?.sources.filter(source => !source.omitted) ?? [];
+  const omittedContext = state.contextBundle?.omittedSources ?? state.contextBundle?.sources.filter(source => source.omitted) ?? [];
+  const complianceDiagnostics = state.parsedOutput?.complianceDiagnostics ?? [];
+  const objective = artifact?.intent.objective?.trim();
+
+  return {
+    artifactPresent: Boolean(artifact),
+    artifactId: artifact?.id,
+    finalPromptChars: getPromptDraft(state).length,
+    lintStatus: artifact?.lint.status ?? "none",
+    lintDiagnosticCount: artifact?.lint.diagnostics.length ?? 0,
+    targetStatus: artifact?.targetCompatibility.status ?? "none",
+    targetProfileId: artifact?.targetCompatibility.targetProfileId ?? state.targetProfileId,
+    targetDiagnosticCount: artifact?.targetCompatibility.diagnostics.length ?? 0,
+    objective,
+    hasObjective: Boolean(objective),
+    assumptionCount: artifact?.assumptions.length ?? 0,
+    ambiguityCount: artifact?.ambiguities.length ?? 0,
+    blockingAmbiguityCount: artifact?.ambiguities.filter(item => item.blocking).length ?? 0,
+    openQuestionCount: artifact?.openQuestions.length ?? 0,
+    blockingOpenQuestionCount: artifact?.openQuestions.filter(item => item.blocking).length ?? 0,
+    acceptanceCriteriaCount: artifact?.acceptanceCriteria.length ?? 0,
+    verificationCount: artifact?.verification.length ?? 0,
+    contextUsedCount: activeContext.length,
+    contextOmittedCount: omittedContext.length,
+    contextClaimCount: artifact?.contextUsageClaims.length ?? 0,
+    complianceWarningCount: complianceDiagnostics.filter(diagnostic => diagnostic.severity === "warning").length,
+    complianceErrorCount: complianceDiagnostics.filter(diagnostic => diagnostic.severity === "error").length,
+    generationStopReason: state.generationManifest?.stopReason,
+  };
 }
 
 function list(items: string[]): string {
@@ -67,11 +135,12 @@ async function applyPreviewChoice(ctx: ExtensionCommandContext, state: Workbench
     }
     return undefined;
   }
-  if (choice === "accept" || (typeof choice === "string" && choice.startsWith("Accept"))) {
+  if (choice === "accept" || (typeof choice === "string" && (choice.startsWith("Accept") || choice.startsWith("Insert into editor") || choice.startsWith("Copy to clipboard")))) {
+    const actionVerb = getFinalActionLabel(state.options) === "Copy" ? "Copying" : "Inserting";
     const warning = state.parsedOutput?.complianceDiagnostics?.find(diagnostic => diagnostic.severity === "warning" || diagnostic.severity === "error");
-    if (warning) ctx.ui.notify(`Accepting with Prompt Workbench output warning: ${warning.message}`, warning.severity === "error" ? "error" : "warning");
+    if (warning) ctx.ui.notify(`${actionVerb} with Prompt Workbench output warning: ${warning.message}`, warning.severity === "error" ? "error" : "warning");
     const lintWarning = state.promptArtifact?.lint.status === "fail" || state.promptArtifact?.ambiguities.some(item => item.blocking) || state.promptArtifact?.openQuestions.some(item => item.blocking);
-    if (lintWarning) ctx.ui.notify("Accepting a prompt artifact with failing lint or blocking ambiguity. Review before submitting it elsewhere.", "warning");
+    if (lintWarning) ctx.ui.notify(`${actionVerb} a prompt artifact with failing lint or blocking ambiguity. Review before submitting it elsewhere.`, "warning");
     await applyFinalPrompt(ctx, draft, state.options);
     return "accepted";
   }
@@ -92,12 +161,12 @@ async function applyPreviewChoice(ctx: ExtensionCommandContext, state: Workbench
       updateTemplate(state, template);
       return "regenerate";
     }
-  } else if (choice === "options" || choice === "Options") {
+  } else if (choice === "options" || choice === "Options" || choice === "Output settings") {
     updateOptions(state, await editOptionsPanel(ctx, state.options));
     return "regenerate";
   }
-  else if (choice === "correction" || choice === "Add correction note") {
-    const note = await ctx.ui.editor("Correction note", "");
+  else if (choice === "correction" || choice === "Add correction note" || choice === "Add revision note") {
+    const note = await ctx.ui.editor("Revision note", "");
     if (note?.trim()) {
       addCorrectionNote(state, note.trim());
       return "correction";
@@ -133,21 +202,29 @@ export async function showPreview(ctx: ExtensionCommandContext, state: Workbench
   while (true) {
     const draft = getPromptDraft(state);
     const preview = getPreviewText(state);
+    const finalActionLabel = getFinalActionLabel(state.options);
+    const finalActionDescription = getFinalActionDescription(state.options);
     let choice: PreviewOverlayResult | string | undefined;
     if (typeof ctx.ui.custom === "function") {
       try {
-        choice = await showPreviewOverlay(ctx, preview, state.template.label);
+        choice = await showPreviewOverlay(ctx, {
+          promptText: draft,
+          detailsText: preview,
+          inspector: getPreviewInspectorSummary(state),
+          templateLabel: state.template.label,
+          finalActionLabel,
+        });
       } catch (err) {
         ctx.ui.notify(`Preview overlay unavailable, using menu fallback: ${err instanceof Error ? err.message : String(err)}`, "warning");
       }
     }
     choice ??= await ctx.ui.select("Improved prompt preview", [
-      `Accept: ${summarizeText(draft, 100)}`,
+      `${finalActionDescription}: ${summarizeText(draft, 100)}`,
       "Edit generated prompt",
       "Regenerate",
-      "Add correction note",
+      "Add revision note",
       "Change template",
-      "Options",
+      "Output settings",
       "Copy",
       "Sections",
       "Cancel",
@@ -171,10 +248,16 @@ export async function generateAndShowPreviewInOverlay(
 
   let useGeneratingOverlay = true;
   while (true) {
-    const preview = () => getPreviewText(state);
+    const previewConfig = {
+      promptText: () => getPromptDraft(state),
+      detailsText: () => getPreviewText(state),
+      inspector: () => getPreviewInspectorSummary(state),
+      templateLabel: () => state.template.label,
+      finalActionLabel: () => getFinalActionLabel(state.options),
+    };
     const choice = useGeneratingOverlay
-      ? await showGeneratingPreviewOverlay(ctx, preview, () => state.template.label, generate)
-      : await showPreviewOverlay(ctx, preview(), state.template.label);
+      ? await showGeneratingPreviewOverlay(ctx, previewConfig, generate)
+      : await showPreviewOverlay(ctx, previewConfig);
     useGeneratingOverlay = false;
     const result = await applyPreviewChoice(ctx, state, templates, choice);
     if (result) return result;

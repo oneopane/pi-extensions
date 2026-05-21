@@ -13,7 +13,7 @@ export async function editOptionsPanel(ctx: ExtensionCommandContext, options: Im
   if (!ctx.hasUI) return options;
   let next = { ...options };
   while (true) {
-    const choice = await ctx.ui.select("Prompt options", [
+    const choice = await ctx.ui.select("Output settings", [
       `Output structure: ${next.outputStructure}`,
       `Verbosity: ${next.verbosity}`,
       `Tone: ${next.tone}`,

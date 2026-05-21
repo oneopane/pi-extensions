@@ -1,18 +1,30 @@
 import type { ExtensionCommandContext } from "@earendil-works/pi-coding-agent";
-import type { ContextSource } from "../types";
+import type { ContextSource, ImproveOptions } from "../types";
 import { describeContextSources, estimateContextChars } from "../context";
+import { applyContextPreset, CONTEXT_PRESETS, contextPresetLabel, deriveContextPreset } from "./context-presets";
 
 function cloneSources(sources: ContextSource[]): ContextSource[] {
   return sources.map((source) => ({ ...source } as ContextSource));
 }
 
-export async function editContextPicker(ctx: ExtensionCommandContext, sources: ContextSource[]): Promise<ContextSource[]> {
-  if (!ctx.hasUI) return sources;
-  const next = cloneSources(sources);
+export type ContextPickerResult = {
+  sources: ContextSource[];
+  options?: Pick<ImproveOptions, "contextPolicy">;
+};
+
+export async function editContextPicker(ctx: ExtensionCommandContext, sources: ContextSource[], options?: Pick<ImproveOptions, "contextPolicy">): Promise<ContextPickerResult> {
+  if (!ctx.hasUI) return { sources, options };
+  let next = cloneSources(sources);
+  let nextOptions = options ? { ...options } : undefined;
   while (true) {
     const sessionTail = next.find((source) => source.type === "session-tail") as Extract<ContextSource, { type: "session-tail" }> | undefined;
     let lastAssistant = next.find((source) => source.type === "last-assistant-message") as Extract<ContextSource, { type: "last-assistant-message" }> | undefined;
+    const activePreset = nextOptions ? deriveContextPreset(nextOptions, next) : undefined;
+    const presetChoices = nextOptions
+      ? CONTEXT_PRESETS.map((preset) => `${preset.id === activePreset ? "✓" : " "} Preset: ${preset.label}`)
+      : [];
     const choice = await ctx.ui.select("Context sources", [
+      ...(nextOptions ? [`Context mode: ${contextPresetLabel(activePreset!)}`, ...presetChoices] : []),
       `${sessionTail?.enabled ? "✓" : "☐"} Session tail`,
       "Set session max messages",
       "Set session max chars",
@@ -23,9 +35,15 @@ export async function editContextPicker(ctx: ExtensionCommandContext, sources: C
       "Toggle manual snippet",
       "Done",
     ]);
-    if (!choice || choice === "Done") return next;
+    if (!choice || choice === "Done") return { sources: next, options: nextOptions };
 
-    if (choice.includes("Session tail") && sessionTail) sessionTail.enabled = !sessionTail.enabled;
+    const presetIndex = presetChoices.indexOf(choice);
+    if (nextOptions && presetIndex >= 0) {
+      const preset = CONTEXT_PRESETS[presetIndex]!;
+      const applied = applyContextPreset(nextOptions, next, preset.id);
+      next = applied.contextSources;
+      nextOptions = applied.options;
+    } else if (choice.includes("Session tail") && sessionTail) sessionTail.enabled = !sessionTail.enabled;
     else if (choice.startsWith("Set session max messages") && sessionTail) {
       const value = await ctx.ui.input("Max session messages", String(sessionTail.maxMessages));
       const parsed = Number(value);
@@ -64,6 +82,6 @@ export async function editContextPicker(ctx: ExtensionCommandContext, sources: C
       const selected = await ctx.ui.select("Manual snippets", labels);
       if (selected) snippets[labels.indexOf(selected)]!.enabled = !snippets[labels.indexOf(selected)]!.enabled;
     }
-    ctx.ui.notify(`${describeContextSources(next)} • estimated max ${estimateContextChars(next)} chars`, "info");
+    ctx.ui.notify(`${nextOptions ? `${contextPresetLabel(deriveContextPreset(nextOptions, next))} • ` : ""}${describeContextSources(next)} • estimated max ${estimateContextChars(next)} chars`, "info");
   }
 }

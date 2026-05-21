@@ -4,6 +4,7 @@ import type { ContextSource, ImproveOptions, PromptTemplate, WorkbenchState } fr
 import { describeContextSources, estimateContextChars } from "../context";
 import { replaceCorrectionNotes, updateContextSources, updateOptions, updateRawCapture, updateTemplate } from "../state";
 import { summarizeText } from "./common";
+import { applyContextPreset, CONTEXT_PRESETS, contextPresetLabel, deriveContextPreset, type ContextPresetId } from "./context-presets";
 
 export type PreviewOverlayAction = "accept" | "edit" | "regenerate" | "correction" | "template" | "options" | "copy" | "sections" | "cancel";
 export type PreviewOverlayResult = PreviewOverlayAction | { action: "correction"; note: string };
@@ -275,47 +276,164 @@ abstract class OverlayBase<Result> implements Component {
   }
 }
 
+type Resolvable<T> = T | (() => T);
+
+export type PreviewOverlayInspector = {
+  artifactPresent?: boolean;
+  artifactId?: string;
+  finalPromptChars?: number;
+  lintStatus?: string;
+  lintDiagnosticCount?: number;
+  targetStatus?: string;
+  targetProfileId?: string;
+  targetDiagnosticCount?: number;
+  objective?: string;
+  hasObjective?: boolean;
+  assumptionCount?: number;
+  ambiguityCount?: number;
+  blockingAmbiguityCount?: number;
+  openQuestionCount?: number;
+  blockingOpenQuestionCount?: number;
+  acceptanceCriteriaCount?: number;
+  verificationCount?: number;
+  contextUsedCount?: number;
+  contextOmittedCount?: number;
+  contextClaimCount?: number;
+  complianceWarningCount?: number;
+  complianceErrorCount?: number;
+  generationStopReason?: string;
+};
+
+export type PreviewOverlayConfig = {
+  promptText: Resolvable<string>;
+  detailsText?: Resolvable<string>;
+  inspector?: Resolvable<PreviewOverlayInspector>;
+  templateLabel: Resolvable<string>;
+  finalActionLabel?: Resolvable<string>;
+};
+
+function resolveConfigValue<T>(value: Resolvable<T> | undefined, fallback: T): T {
+  if (typeof value === "function") return (value as () => T)();
+  return value ?? fallback;
+}
+
 class PreviewOverlay extends OverlayBase<PreviewOverlayResult> {
   private editor?: InlineEditorState;
+  private detailsMode = false;
 
   constructor(
     tui: TuiLike,
     theme: ThemeLike,
     done: (result: PreviewOverlayResult) => void,
-    protected readonly draft: string | (() => string),
-    protected readonly templateLabel: string | (() => string),
+    protected readonly config: PreviewOverlayConfig,
   ) {
     super(tui, theme, done);
   }
 
   protected draftText(): string {
-    return typeof this.draft === "function" ? this.draft() : this.draft;
+    return resolveConfigValue(this.config.promptText, "");
+  }
+
+  protected detailsText(): string {
+    return resolveConfigValue(this.config.detailsText, "");
   }
 
   protected templateLabelText(): string {
-    return typeof this.templateLabel === "function" ? this.templateLabel() : this.templateLabel;
+    return resolveConfigValue(this.config.templateLabel, "Prompt Workbench");
+  }
+
+  protected finalActionLabelText(): string {
+    return resolveConfigValue(this.config.finalActionLabel, "Insert");
+  }
+
+  private inspectorSummary(): PreviewOverlayInspector {
+    return resolveConfigValue(this.config.inspector, {});
   }
 
   title(): string {
-    return `Improved prompt preview · ${this.templateLabelText()}`;
+    const mode = this.detailsMode ? "Artifact details" : "Review final prompt";
+    return `${mode} · ${this.templateLabelText()}`;
   }
 
   footerLines(width: number): string[] {
     if (this.editor) return wrapPlain(`${this.key("Ctrl+G")} save note • ${this.key("Enter")} newline • ${this.key("Backspace")} delete • ${this.key("Esc")} discard`, width);
+    const detailsToggle = this.detailsMode ? "prompt" : "details";
     return wrapPlain([
-      `${this.key("Enter")} accept • ${this.key("e")} edit • ${this.key("r")} regenerate • ${this.key("a")} correction note • ${this.key("p")} template`,
-      `${this.key("o")} options • ${this.key("c")} copy • ${this.key("s")} sections • ${this.key("↑↓ Pg Home End")} scroll • ${this.key("Esc")} cancel`,
+      `${this.key("Enter")} ${this.finalActionLabelText()} • ${this.key("e")} edit • ${this.key("r")} regenerate • ${this.key("a")} revision note • ${this.key("p")} template`,
+      `${this.key("o")} options • ${this.key("c")} copy • ${this.key("s")} sections • ${this.key("d")} ${detailsToggle} • ${this.key("↑↓ Pg Home End")} scroll • ${this.key("Esc")} ${this.detailsMode ? "back" : "cancel"}`,
     ].join("  "), width);
+  }
+
+  private renderMarkdownText(text: string, width: number): string[] {
+    const contentWidth = Math.max(1, Math.floor(width));
+    const md = new Markdown(text || "_No generated prompt yet._", 1, 0, markdownTheme(this.theme), { color: (s) => fg(this.theme, "text", s) });
+    return constrainLines(md.render(contentWidth), contentWidth);
+  }
+
+  private statusLine(label: string, status: string | undefined, diagnosticCount = 0): string {
+    const value = status ?? "none";
+    const color = /fail|error/i.test(value) ? "error" : /warn|blocking/i.test(value) ? "warning" : value === "pass" ? "success" : "dim";
+    return `${label}: ${fg(this.theme, color, value)}${diagnosticCount ? fg(this.theme, "dim", ` (${diagnosticCount} diagnostics)`) : ""}`;
+  }
+
+  private renderInspectorLines(width: number): string[] {
+    const inspector = this.inspectorSummary();
+    const objective = inspector.hasObjective ? summarizeText(inspector.objective ?? "present", Math.max(20, width - 12)) : "missing";
+    const artifact = inspector.artifactPresent ? summarizeText(inspector.artifactId ?? "present", Math.max(12, width - 10)) : "none yet";
+    const target = [inspector.targetStatus ?? "none", inspector.targetProfileId].filter(Boolean).join(" · ");
+    const compliance = `${inspector.complianceErrorCount ?? 0} errors / ${inspector.complianceWarningCount ?? 0} warnings`;
+    const rows = [
+      fg(this.theme, "accent", bold(this.theme, "INSPECTOR")),
+      `Final: ${this.finalActionLabelText()} · ${inspector.finalPromptChars ?? this.draftText().length} chars`,
+      this.statusLine("Lint", inspector.lintStatus, inspector.lintDiagnosticCount),
+      this.statusLine("Target", target, inspector.targetDiagnosticCount),
+      `Objective: ${objective}`,
+      `Ambiguities: ${inspector.ambiguityCount ?? 0} (${inspector.blockingAmbiguityCount ?? 0} blocking)`,
+      `Questions: ${inspector.openQuestionCount ?? 0} (${inspector.blockingOpenQuestionCount ?? 0} blocking)`,
+      `Acceptance criteria: ${inspector.acceptanceCriteriaCount ?? 0}`,
+      `Verification: ${inspector.verificationCount ?? 0}`,
+      `Context: ${inspector.contextUsedCount ?? 0} used / ${inspector.contextOmittedCount ?? 0} omitted`,
+      `Context claims: ${inspector.contextClaimCount ?? 0}`,
+      `Compliance: ${compliance}`,
+      `Artifact: ${artifact}`,
+      ...(inspector.generationStopReason ? [`Stop reason: ${inspector.generationStopReason}`] : []),
+      "",
+      `${this.key("d")} Details`,
+    ];
+    return rows.flatMap((row) => wrapPlain(row, width));
+  }
+
+  private renderTwoPanelReview(width: number): string[] {
+    const inspectorWidth = Math.max(28, Math.min(42, Math.floor(width * 0.34)));
+    const promptWidth = Math.max(24, width - inspectorWidth - 3);
+    const promptLines = [
+      fg(this.theme, "accent", bold(this.theme, "FINAL PROMPT")),
+      "",
+      ...this.renderMarkdownText(this.draftText() || "_No generated prompt yet._", promptWidth),
+    ];
+    const inspectorLines = this.renderInspectorLines(inspectorWidth);
+    const rows = Math.max(promptLines.length, inspectorLines.length);
+    const separator = fg(this.theme, "borderMuted", " │ ");
+    return Array.from({ length: rows }, (_value, index) => `${fitToWidth(promptLines[index] ?? "", promptWidth)}${separator}${fitToWidth(inspectorLines[index] ?? "", inspectorWidth)}`);
   }
 
   bodyLines(width: number): string[] {
     if (this.editor) return renderInlineEditorLines(this.theme, this.editor, width);
-    const contentWidth = Math.max(1, Math.min(width, 100));
-    const leftPad = width > contentWidth + 8 ? Math.floor((width - contentWidth) / 2) : 0;
-    const md = new Markdown(this.draftText() || "_No generated prompt yet._", 1, 0, markdownTheme(this.theme), { color: (s) => fg(this.theme, "text", s) });
-    const rendered = md.render(contentWidth);
-    const prefix = " ".repeat(leftPad);
-    return constrainLines(rendered, contentWidth).map((item) => `${prefix}${item}`);
+    if (this.detailsMode) {
+      const details = this.detailsText().trim() || "_No artifact details available yet._";
+      const contentWidth = Math.max(1, Math.min(width, 110));
+      const leftPad = width > contentWidth + 8 ? Math.floor((width - contentWidth) / 2) : 0;
+      const prefix = " ".repeat(leftPad);
+      return [fg(this.theme, "accent", bold(this.theme, "ARTIFACT DETAILS")), "", ...this.renderMarkdownText(details, contentWidth)].map((item) => `${prefix}${item}`);
+    }
+    if (width >= 96) return this.renderTwoPanelReview(width);
+    return [
+      fg(this.theme, "accent", bold(this.theme, "FINAL PROMPT")),
+      "",
+      ...this.renderMarkdownText(this.draftText() || "_No generated prompt yet._", width),
+      "",
+      ...this.renderInspectorLines(width),
+    ];
   }
 
   override handleInput(data: string): void {
@@ -340,18 +458,30 @@ class PreviewOverlay extends OverlayBase<PreviewOverlayResult> {
       );
       return;
     }
+    if (this.detailsMode && matchesKey(data, Key.escape)) {
+      this.detailsMode = false;
+      this.scroll = 0;
+      this.tui.requestRender?.();
+      return;
+    }
     super.handleInput(data);
   }
 
   handleActionInput(data: string): boolean {
     if (matchesKey(data, Key.enter)) return this.done("accept"), true;
     const key = data.toLowerCase();
+    if (key === "d") {
+      this.detailsMode = !this.detailsMode;
+      this.scroll = 0;
+      this.tui.requestRender?.();
+      return true;
+    }
     if (key === "e") return this.done("edit"), true;
     if (key === "r") return this.done("regenerate"), true;
     if (key === "a") {
       this.editor = {
         target: "preview-correction",
-        title: "Add correction note",
+        title: "Add revision note",
         help: "Describe what should change. Saving will close this screen and regenerate with the note.",
         text: "",
       };
@@ -368,6 +498,18 @@ class PreviewOverlay extends OverlayBase<PreviewOverlayResult> {
 }
 
 type WorkbenchMode = "main" | "templates" | "options" | "context";
+type WorkbenchPanelId = "source" | "settings" | "context" | "notes";
+
+const WORKBENCH_PANEL_ORDER: readonly WorkbenchPanelId[] = ["source", "settings", "context", "notes"];
+
+type PanelRow = {
+  label: string;
+  value?: string;
+  detail?: string;
+  shortcut?: string;
+  action?: () => void;
+  muted?: boolean;
+};
 
 type SelectableRow = {
   label: string;
@@ -378,6 +520,13 @@ type SelectableRow = {
 type OptionRow =
   | { label: string; key: keyof ImproveOptions; kind: "boolean" }
   | { label: string; key: keyof ImproveOptions; kind: "enum"; values: readonly string[] };
+
+type EnumOptionRow = Extract<OptionRow, { kind: "enum" }>;
+
+type OptionPickerState = {
+  row: EnumOptionRow;
+  selected: number;
+};
 
 const OPTION_ROWS: readonly OptionRow[] = [
   { label: "Output structure", key: "outputStructure", kind: "enum", values: ["structured-sections", "concise-paragraph", "checklist", "questions-only"] },
@@ -403,11 +552,10 @@ class GeneratingPreviewOverlay extends PreviewOverlay {
     tui: TuiLike,
     theme: ThemeLike,
     done: (result: PreviewOverlayResult) => void,
-    draft: () => string,
-    templateLabel: () => string,
+    config: PreviewOverlayConfig,
     private readonly generate: StreamingGenerate,
   ) {
-    super(tui, theme, done, draft, templateLabel);
+    super(tui, theme, done, config);
     void this.runGenerate();
   }
 
@@ -445,7 +593,7 @@ class GeneratingPreviewOverlay extends PreviewOverlay {
       if (draft) {
         return [
           fg(this.theme, "accent", bold(this.theme, "Generating your improved prompt…")),
-          fg(this.theme, "dim", "Streaming model output. You can accept, edit, or regenerate when generation finishes."),
+          fg(this.theme, "dim", `Streaming model output. You can ${this.finalActionLabelText().toLowerCase()}, edit, or regenerate when generation finishes.`),
           "",
           ...super.bodyLines(width),
         ];
@@ -487,6 +635,9 @@ class WorkbenchOverlay extends OverlayBase<WorkbenchOverlayAction> {
   private editor?: InlineEditorState;
   private mode: WorkbenchMode = "main";
   private selected = 0;
+  private activePanel: WorkbenchPanelId = "source";
+  private selectedRows: Record<WorkbenchPanelId, number> = { source: 0, settings: 0, context: 0, notes: 0 };
+  private picker?: OptionPickerState;
   private numberCommit?: (text: string) => void;
   private pendingManualTitle = "";
 
@@ -503,17 +654,19 @@ class WorkbenchOverlay extends OverlayBase<WorkbenchOverlayAction> {
 
   title(): string {
     if (this.editor) return this.editor.title;
+    if (this.picker) return `Choose ${this.picker.row.label}`;
     if (this.mode === "templates") return "Choose prompt shape";
-    if (this.mode === "options") return "Prompt options";
+    if (this.mode === "options") return "Output settings";
     if (this.mode === "context") return "Context sources";
     return this.config.title ?? "Prompt workbench";
   }
 
   footerLines(width: number): string[] {
     if (this.editor) return wrapPlain(`${this.key("Ctrl+G")} save • ${this.key("Enter")} newline • ${this.key("Backspace")} delete • ${this.key("Esc")} discard`, width);
+    if (this.picker) return wrapPlain(`${this.key("↑↓ Home End")} choose • ${this.key("Enter")} select • ${this.key("Esc")} cancel`, width);
     if (this.mode !== "main") return wrapPlain(`${this.key("↑↓")} choose • ${this.key("Enter")} select/toggle • ${this.key("Esc")} back • ${this.key("g")} generate`, width);
     return wrapPlain(
-      `${this.key("Enter/g")} ${this.config.generateLabel ?? "generate"} • ${this.key("r")} raw${this.templates?.size ? ` • ${this.key("p/t")} prompt shape` : ""} • ${this.key("o")} options • ${this.key("c/x")} context • ${this.key("a/n")} notes • ${this.key("↑↓ Pg Home End")} scroll • ${this.key("Esc")} cancel`,
+      `${this.key("g")} ${this.config.generateLabel ?? "generate"} • ${this.key("Tab/Shift+Tab")} panel • ${this.key("↑↓ Home End")} row • ${this.key("Enter")} edit/select • ${this.key("r")} raw${this.templates?.size ? ` • ${this.key("p/t")} prompt shape` : ""} • ${this.key("o")} options • ${this.key("c/x")} context • ${this.key("a/n")} notes • ${this.key("PgUp/PgDn")} scroll • ${this.key("Esc")} cancel`,
       width,
     );
   }
@@ -537,13 +690,286 @@ class WorkbenchOverlay extends OverlayBase<WorkbenchOverlayAction> {
     ].filter(Boolean).join(" • ");
   }
 
-  private card(key: string, title: string, hint: string, lines: string[], width: number): string[] {
-    const bodyWidth = Math.max(1, width - 4);
-    const body = lines.length ? lines : [fg(this.theme, "dim", "None")];
+  private panelLabel(panel: WorkbenchPanelId): string {
+    if (panel === "source") return "Source";
+    if (panel === "settings") return "Output settings";
+    if (panel === "context") return "Context";
+    return "Revision notes";
+  }
+
+  private panelRows(panel: WorkbenchPanelId): PanelRow[] {
+    if (panel === "source") return this.sourcePanelRows();
+    if (panel === "settings") return this.settingsPanelRows();
+    if (panel === "context") return this.contextPanelRows();
+    return this.notesPanelRows();
+  }
+
+  private selectedRow(panel: WorkbenchPanelId): number {
+    const rows = this.panelRows(panel);
+    const max = Math.max(0, rows.length - 1);
+    const next = Math.max(0, Math.min(max, this.selectedRows[panel] ?? 0));
+    this.selectedRows[panel] = next;
+    return next;
+  }
+
+  private cycleActivePanel(direction: 1 | -1): void {
+    const index = WORKBENCH_PANEL_ORDER.indexOf(this.activePanel);
+    this.activePanel = WORKBENCH_PANEL_ORDER[(index + direction + WORKBENCH_PANEL_ORDER.length) % WORKBENCH_PANEL_ORDER.length]!;
+    this.selectedRow(this.activePanel);
+    this.scroll = 0;
+    this.tui.requestRender?.();
+  }
+
+  private moveActiveRow(direction: 1 | -1): void {
+    const rows = this.panelRows(this.activePanel);
+    const max = Math.max(0, rows.length - 1);
+    this.selectedRows[this.activePanel] = Math.max(0, Math.min(max, this.selectedRows[this.activePanel] + direction));
+    this.tui.requestRender?.();
+  }
+
+  private setActiveRow(index: number): void {
+    const rows = this.panelRows(this.activePanel);
+    this.selectedRows[this.activePanel] = Math.max(0, Math.min(Math.max(0, rows.length - 1), index));
+    this.tui.requestRender?.();
+  }
+
+  private activateActiveRow(): void {
+    const rows = this.panelRows(this.activePanel);
+    rows[this.selectedRow(this.activePanel)]?.action?.();
+    this.tui.requestRender?.();
+  }
+
+  private applyOptionRow(row: OptionRow): void {
+    const value = this.state.options[row.key];
+    if (row.kind === "boolean") updateOptions(this.state, { [row.key]: !value } as Partial<ImproveOptions>);
+    else this.openOptionPicker(row);
+    this.tui.requestRender?.();
+  }
+
+  private openOptionPicker(row: EnumOptionRow): void {
+    const currentIndex = row.values.indexOf(String(this.state.options[row.key]));
+    this.picker = { row, selected: Math.max(0, currentIndex) };
+    this.scroll = 0;
+  }
+
+  private applyOptionPicker(): void {
+    if (!this.picker) return;
+    updateOptions(this.state, { [this.picker.row.key]: this.picker.row.values[this.picker.selected] } as Partial<ImproveOptions>);
+    this.picker = undefined;
+    this.scroll = 0;
+    this.tui.requestRender?.();
+  }
+
+  private sourcePanelRows(): PanelRow[] {
     return [
-      `${this.key(key)} ${fg(this.theme, "accent", bold(this.theme, title))} ${fg(this.theme, "dim", `— ${hint}`)}`,
-      ...body.flatMap((item) => wrapPlain(item || " ", bodyWidth)).map((item) => `  ${item}`),
+      {
+        label: "Edit source",
+        value: `${this.state.rawCapture.length} chars`,
+        detail: summarizeText(this.state.rawCapture, 220) || "Empty source capture.",
+        shortcut: "r",
+        action: () => this.beginInlineEdit("raw"),
+      },
+      {
+        label: "Capture source",
+        value: this.state.captureSource,
+        detail: "Read-only metadata describing where the rough prompt came from.",
+        muted: true,
+      },
+      {
+        label: "Recipe/template",
+        value: `${this.state.template.label} (${this.state.template.id})`,
+        detail: this.templates?.size ? "Press Enter to choose a different prompt shape." : this.state.template.description,
+        shortcut: this.templates?.size ? "p/t" : undefined,
+        action: this.templates?.size ? () => this.enterMode("templates") : undefined,
+      },
+    ];
+  }
+
+  private settingsPanelRows(): PanelRow[] {
+    return OPTION_ROWS.map((row) => {
+      const value = this.state.options[row.key];
+      return {
+        label: row.label,
+        value: row.kind === "boolean" ? (value ? "yes" : "no") : String(value),
+        detail: row.kind === "boolean" ? "Enter toggles this setting." : `Enter opens picker: ${row.values.join(" / ")}`,
+        shortcut: row.key === "finalPromptBehavior" ? "final" : undefined,
+        action: () => this.applyOptionRow(row),
+      };
+    });
+  }
+
+  private applyContextPresetChoice(preset: ContextPresetId): void {
+    const result = applyContextPreset(this.state.options, this.state.contextSources, preset);
+    updateOptions(this.state, result.options);
+    updateContextSources(this.state, result.contextSources);
+    this.tui.requestRender?.();
+  }
+
+  private contextPanelRows(): PanelRow[] {
+    const activePreset = deriveContextPreset(this.state.options, this.state.contextSources);
+    return [
+      {
+        label: "Context mode",
+        value: contextPresetLabel(activePreset),
+        detail: "Choose intent first; advanced source controls remain below.",
+        muted: true,
+      },
+      ...CONTEXT_PRESETS.map((preset): PanelRow => ({
+        label: `${preset.id === activePreset ? "✓" : " "} ${preset.label}`,
+        detail: preset.detail,
+        action: () => this.applyContextPresetChoice(preset.id),
+      })),
+      {
+        label: "Advanced summary",
+        value: `${estimateContextChars(this.state.contextSources)} chars max`,
+        detail: describeContextSources(this.state.contextSources),
+        muted: true,
+      },
+      ...this.contextRows().map((row): PanelRow => ({ label: row.label, detail: row.detail, action: row.action })),
+    ];
+  }
+
+  private notesPanelRows(): PanelRow[] {
+    const notes = this.state.correctionNotes;
+    return [
+      {
+        label: notes.length ? "Edit revision notes" : "Add revision notes",
+        value: `${notes.length} note${notes.length === 1 ? "" : "s"}`,
+        detail: "Latest notes steer regeneration; separate multiple notes with a line containing only ---.",
+        shortcut: "a/n",
+        action: () => this.beginInlineEdit("corrections"),
+      },
+      ...notes.map((note, index): PanelRow => ({
+        label: `Note ${index + 1}`,
+        value: new Date(note.createdAt).toLocaleTimeString(),
+        detail: summarizeText(note.text, 220),
+        action: () => this.beginInlineEdit("corrections"),
+      })),
+    ];
+  }
+
+  private prepareLayoutMode(width: number): "wide" | "medium" | "single" {
+    if (width >= 112) return "wide";
+    if (width >= 84) return "medium";
+    return "single";
+  }
+
+  private splitColumnWidths(width: number, count: number, gutter = 2): number[] {
+    const available = Math.max(count * 8, Math.floor(width) - gutter * (count - 1));
+    const base = Math.floor(available / count);
+    let remainder = available - base * count;
+    return Array.from({ length: count }, () => base + (remainder-- > 0 ? 1 : 0));
+  }
+
+  private combineColumns(columns: string[][], widths: number[], gutterText = "  "): string[] {
+    const rowCount = Math.max(0, ...columns.map((column) => column.length));
+    return Array.from({ length: rowCount }, (_unused, index) => columns
+      .map((column, columnIndex) => fitToWidth(column[index] ?? "", widths[columnIndex] ?? 1))
+      .join(gutterText));
+  }
+
+  private renderPanelTabs(width: number): string[] {
+    const labels = WORKBENCH_PANEL_ORDER.map((panel) => {
+      const label = this.panelLabel(panel);
+      return panel === this.activePanel ? fg(this.theme, "accent", bold(this.theme, `[${label}]`)) : label;
+    });
+    return wrapPlain(`Panels: ${labels.join("  ")}`, width);
+  }
+
+  private renderPanelBox(panel: WorkbenchPanelId, width: number, maxBodyLines?: number): string[] {
+    const frameWidth = Math.max(16, Math.floor(width));
+    const innerWidth = Math.max(4, frameWidth - 2);
+    const rows = this.panelRows(panel);
+    const selected = this.selectedRow(panel);
+    const isActive = panel === this.activePanel;
+    const title = `${isActive ? "▶ " : ""}${this.panelLabel(panel)}${isActive ? "  active" : ""}`;
+    const titleColor = isActive ? "accent" : "dim";
+    let body = rows.flatMap((row, index) => {
+      const marker = isActive && index === selected ? fg(this.theme, "accent", "›") : " ";
+      const shortcut = row.shortcut ? fg(this.theme, "dim", ` [${row.shortcut}]`) : "";
+      const value = row.value ? fg(this.theme, row.muted ? "dim" : "text", ` ${row.value}`) : "";
+      const label = row.action ? row.label : fg(this.theme, "dim", row.label);
+      const firstLine = `${marker} ${label}${value}${shortcut}`;
+      const detail = row.detail ? wrapPlain(fg(this.theme, "dim", `    ${row.detail}`), Math.max(1, innerWidth - 2)) : [];
+      return [firstLine, ...detail];
+    });
+    if (maxBodyLines && body.length > maxBodyLines) {
+      const remaining = body.length - maxBodyLines + 1;
+      body = [...body.slice(0, Math.max(0, maxBodyLines - 1)), fg(this.theme, "dim", `… ${remaining} more rows` )];
+    }
+    if (body.length === 0) body = [fg(this.theme, "dim", "No rows")];
+    return [
+      fg(this.theme, isActive ? "borderAccent" : "borderMuted", `┌${line(frameWidth - 2)}┐`),
+      `│${fitToWidth(` ${fg(this.theme, titleColor, bold(this.theme, title))}`, innerWidth)}│`,
+      fg(this.theme, "borderMuted", `├${line(frameWidth - 2)}┤`),
+      ...body.map((item) => `│${fitToWidth(item, innerWidth)}│`),
+      fg(this.theme, isActive ? "borderAccent" : "borderMuted", `└${line(frameWidth - 2)}┘`),
+    ];
+  }
+
+  private renderPrepareHeader(width: number): string[] {
+    return [
+      fg(this.theme, "dim", this.config.intro ?? "Review the capture and settings, then generate. Use Tab to move between panels, arrows to choose rows, and Enter to edit/select."),
+      fg(this.theme, "dim", `Recipe: ${this.state.template.label} • ${this.compactOptionsSummary()}`),
+      ...this.renderPanelTabs(width),
       "",
+    ];
+  }
+
+  private renderPrepareBody(width: number): string[] {
+    const mode = this.prepareLayoutMode(width);
+    if (mode === "wide") {
+      const widths = this.splitColumnWidths(width, 3);
+      return [
+        ...this.renderPrepareHeader(width),
+        ...this.combineColumns([
+          this.renderPanelBox("source", widths[0]!, this.activePanel === "source" ? 24 : 16),
+          this.renderPanelBox("settings", widths[1]!, this.activePanel === "settings" ? 24 : 16),
+          this.renderPanelBox("context", widths[2]!, this.activePanel === "context" ? 24 : 16),
+        ], widths),
+        "",
+        ...this.renderPanelBox("notes", width, 8),
+      ];
+    }
+    if (mode === "medium") {
+      const widths = this.splitColumnWidths(width, 2);
+      return [
+        ...this.renderPrepareHeader(width),
+        ...this.combineColumns([
+          this.renderPanelBox("source", widths[0]!, this.activePanel === "source" ? 22 : 14),
+          this.renderPanelBox("settings", widths[1]!, this.activePanel === "settings" ? 22 : 14),
+        ], widths),
+        "",
+        ...this.combineColumns([
+          this.renderPanelBox("context", widths[0]!, this.activePanel === "context" ? 22 : 14),
+          this.renderPanelBox("notes", widths[1]!, this.activePanel === "notes" ? 22 : 14),
+        ], widths),
+      ];
+    }
+    return [
+      ...this.renderPrepareHeader(width),
+      fg(this.theme, "dim", "Single-column focus: use Tab/Shift+Tab to switch the visible panel."),
+      "",
+      ...this.renderPanelBox(this.activePanel, width),
+    ];
+  }
+
+  private renderOptionPickerLines(width: number): string[] {
+    const picker = this.picker;
+    if (!picker) return [];
+    const currentValue = String(this.state.options[picker.row.key]);
+    return [
+      fg(this.theme, "accent", bold(this.theme, picker.row.label)),
+      fg(this.theme, "dim", `Current value: ${currentValue}. Choose a value directly; Esc leaves it unchanged.`),
+      "",
+      ...picker.row.values.flatMap((value, index) => {
+        const selected = index === picker.selected;
+        const isCurrent = value === currentValue;
+        const marker = selected ? fg(this.theme, "accent", "▶") : " ";
+        const check = isCurrent ? fg(this.theme, "success", "✓") : " ";
+        const rendered = `${marker} ${check} ${value}`;
+        return wrapPlain(rendered, width);
+      }),
     ];
   }
 
@@ -581,15 +1007,8 @@ class WorkbenchOverlay extends OverlayBase<WorkbenchOverlayAction> {
       const label = row.kind === "boolean" ? `${row.label}: ${value ? "yes" : "no"}` : `${row.label}: ${String(value)}`;
       return {
         label,
-        detail: row.kind === "boolean" ? "Enter toggles this setting." : `Enter cycles: ${row.values.join(" → ")}`,
-        action: () => {
-          if (row.kind === "boolean") updateOptions(this.state, { [row.key]: !value } as Partial<ImproveOptions>);
-          else {
-            const currentIndex = row.values.indexOf(String(value));
-            updateOptions(this.state, { [row.key]: row.values[(currentIndex + 1) % row.values.length] } as Partial<ImproveOptions>);
-          }
-          this.tui.requestRender?.();
-        },
+        detail: row.kind === "boolean" ? "Enter toggles this setting." : `Enter opens picker: ${row.values.join(" / ")}`,
+        action: () => this.applyOptionRow(row),
       };
     });
   }
@@ -670,22 +1089,11 @@ class WorkbenchOverlay extends OverlayBase<WorkbenchOverlayAction> {
 
   bodyLines(width: number): string[] {
     if (this.editor) return renderInlineEditorLines(this.theme, this.editor, width);
+    if (this.picker) return this.renderOptionPickerLines(width);
     if (this.mode === "templates") return this.renderRows(this.templateRows(), width, "Pick the prompt shape to use. Selection updates the workbench and returns here.");
     if (this.mode === "options") return this.renderRows(this.optionRows(), width, "Tune the generated prompt. Changes apply immediately; Esc returns to the workbench.");
     if (this.mode === "context") return this.renderRows(this.contextRows(), width, `${describeContextSources(this.state.contextSources)} • estimated max ${estimateContextChars(this.state.contextSources)} chars`);
-    const notes = this.state.correctionNotes.length === 0
-      ? [fg(this.theme, "dim", "No correction notes yet.")]
-      : this.state.correctionNotes.map((note, index) => `${index + 1}. ${summarizeText(note.text, 180)}`);
-    const contextSummary = describeContextSources(this.state.contextSources);
-    return [
-      fg(this.theme, "dim", this.config.intro ?? "Review the capture and settings, then generate. Action keys are shown in each group and in the footer."),
-      "",
-      ...this.card("r", "Raw capture", "edit source text", [summarizeText(this.state.rawCapture, 900) || "Empty"], width),
-      ...this.card("p/t", "Prompt shape", this.templates?.size ? "choose prompt shape" : "current recipe", [`${this.state.template.label} (${this.state.template.id})`, this.state.template.description], width),
-      ...this.card("o", "Options", "tune output behavior", [this.compactOptionsSummary()], width),
-      ...this.card("c/x", "Context", "choose session or manual context", [contextSummary], width),
-      ...this.card("a/n", "Correction notes", "latest notes steer regeneration", notes, width),
-    ];
+    return this.renderPrepareBody(width);
   }
 
   override handleInput(data: string): void {
@@ -707,8 +1115,64 @@ class WorkbenchOverlay extends OverlayBase<WorkbenchOverlayAction> {
       );
       return;
     }
+    if (this.picker) {
+      this.handlePickerInput(data);
+      return;
+    }
     if (this.mode !== "main" && this.handleModeInput(data)) return;
+    if (this.mode === "main" && this.handlePanelInput(data)) return;
     super.handleInput(data);
+  }
+
+  private handlePickerInput(data: string): void {
+    if (!this.picker) return;
+    if (matchesKey(data, Key.escape) || matchesKey(data, Key.ctrl("c"))) {
+      this.picker = undefined;
+      this.scroll = 0;
+      this.tui.requestRender?.();
+      return;
+    }
+    if (matchesKey(data, Key.up)) this.picker.selected = Math.max(0, this.picker.selected - 1);
+    else if (matchesKey(data, Key.down)) this.picker.selected = Math.min(this.picker.row.values.length - 1, this.picker.selected + 1);
+    else if (matchesKey(data, Key.home)) this.picker.selected = 0;
+    else if (matchesKey(data, Key.end)) this.picker.selected = this.picker.row.values.length - 1;
+    else if (matchesKey(data, Key.enter)) {
+      this.applyOptionPicker();
+      return;
+    } else return;
+    this.tui.requestRender?.();
+  }
+
+  private handlePanelInput(data: string): boolean {
+    if (matchesKey(data, Key.tab)) {
+      this.cycleActivePanel(1);
+      return true;
+    }
+    if (matchesKey(data, Key.shift(Key.tab))) {
+      this.cycleActivePanel(-1);
+      return true;
+    }
+    if (matchesKey(data, Key.up)) {
+      this.moveActiveRow(-1);
+      return true;
+    }
+    if (matchesKey(data, Key.down)) {
+      this.moveActiveRow(1);
+      return true;
+    }
+    if (matchesKey(data, Key.home)) {
+      this.setActiveRow(0);
+      return true;
+    }
+    if (matchesKey(data, Key.end)) {
+      this.setActiveRow(Number.MAX_SAFE_INTEGER);
+      return true;
+    }
+    if (matchesKey(data, Key.enter)) {
+      this.activateActiveRow();
+      return true;
+    }
+    return false;
   }
 
   private saveInlineEditor(): void {
@@ -762,7 +1226,7 @@ class WorkbenchOverlay extends OverlayBase<WorkbenchOverlayAction> {
   private beginInlineEdit(target: "raw" | "corrections"): void {
     this.editor = target === "raw"
       ? { target, title: "Edit raw capture", help: "Adjust the rough source notes that will be improved.", text: this.state.rawCapture }
-      : { target, title: "Edit correction notes", help: "Separate multiple notes with a line containing only ---.", text: this.state.correctionNotes.map((note) => note.text).join("\n\n---\n\n") };
+      : { target, title: "Edit revision notes", help: "Separate multiple notes with a line containing only ---.", text: this.state.correctionNotes.map((note) => note.text).join("\n\n---\n\n") };
     this.scroll = 0;
     this.tui.requestRender?.();
   }
@@ -777,19 +1241,34 @@ class WorkbenchOverlay extends OverlayBase<WorkbenchOverlayAction> {
   handleActionInput(data: string): boolean {
     if (matchesKey(data, Key.enter) || data.toLowerCase() === "g") return this.done("generate"), true;
     const key = data.toLowerCase();
-    if (key === "r") return this.beginInlineEdit("raw"), true;
-    if ((key === "t" || key === "p") && this.templates?.size) return this.enterMode("templates"), true;
-    if (key === "o") return this.enterMode("options"), true;
-    if (key === "x" || key === "c") return this.enterMode("context"), true;
-    if (key === "n" || key === "a") return this.beginInlineEdit("corrections"), true;
+    if (key === "r") {
+      this.activePanel = "source";
+      return this.beginInlineEdit("raw"), true;
+    }
+    if ((key === "t" || key === "p") && this.templates?.size) {
+      this.activePanel = "source";
+      return this.enterMode("templates"), true;
+    }
+    if (key === "o") {
+      this.activePanel = "settings";
+      return this.enterMode("options"), true;
+    }
+    if (key === "x" || key === "c") {
+      this.activePanel = "context";
+      return this.enterMode("context"), true;
+    }
+    if (key === "n" || key === "a") {
+      this.activePanel = "notes";
+      return this.beginInlineEdit("corrections"), true;
+    }
     return false;
   }
 }
 
-export async function showPreviewOverlay(ctx: CustomUiContext, draft: string, templateLabel: string): Promise<PreviewOverlayResult> {
+export async function showPreviewOverlay(ctx: CustomUiContext, config: PreviewOverlayConfig): Promise<PreviewOverlayResult> {
   if (typeof ctx.ui?.custom !== "function") return "cancel";
   return await ctx.ui.custom((tui: TuiLike, theme: ThemeLike, _keybindings: unknown, done: (result: PreviewOverlayResult) => void) => {
-    return new PreviewOverlay(tui, theme, done, draft, templateLabel);
+    return new PreviewOverlay(tui, theme, done, config);
   }, {
     overlay: true,
     overlayOptions: { width: "90%", minWidth: 64, maxHeight: "85%", anchor: "center", margin: 1 },
@@ -798,13 +1277,12 @@ export async function showPreviewOverlay(ctx: CustomUiContext, draft: string, te
 
 export async function showGeneratingPreviewOverlay(
   ctx: CustomUiContext,
-  draft: () => string,
-  templateLabel: () => string,
+  config: PreviewOverlayConfig,
   generate: StreamingGenerate,
 ): Promise<PreviewOverlayResult> {
   if (typeof ctx.ui?.custom !== "function") return "cancel";
   return await ctx.ui.custom((tui: TuiLike, theme: ThemeLike, _keybindings: unknown, done: (result: PreviewOverlayResult) => void) => {
-    return new GeneratingPreviewOverlay(tui, theme, done, draft, templateLabel, generate);
+    return new GeneratingPreviewOverlay(tui, theme, done, config, generate);
   }, {
     overlay: true,
     overlayOptions: { width: "90%", minWidth: 64, maxHeight: "85%", anchor: "center", margin: 1 },
