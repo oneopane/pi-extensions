@@ -1,0 +1,47 @@
+import { describe, expect, test } from "bun:test";
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { registerFacadeTools } from "../src/facade/registerFacadeTools";
+import { PamArtifactsParams, PamDoctorParams } from "../src/facade/schemas";
+
+function constValues(schema: any): string[] {
+  const variants = schema?.anyOf ?? schema?.oneOf ?? [];
+  return variants.map((item: any) => item.const).filter((value: unknown): value is string => typeof value === "string").sort();
+}
+
+describe("compact API contract", () => {
+  test("registers the planned compact facade tool names", () => {
+    const tools: string[] = [];
+    registerFacadeTools({ registerTool(tool: any) { tools.push(tool.name); } } as any);
+    for (const name of ["pam_run", "pam_jobs", "pam_flow", "pam_registry_compact", "pam_doctor", "pam_artifacts"]) {
+      expect(tools).toContain(name);
+    }
+  });
+
+  test("pam_doctor schema exposes the planned public contract", () => {
+    expect(constValues((PamDoctorParams as any).properties.scope)).toEqual([
+      "agent", "all", "artifacts", "audit", "daemon", "policy", "registry", "runtime", "sessions", "storage", "ui", "workflow"
+    ].sort());
+    expect(Object.keys((PamDoctorParams as any).properties).sort()).toEqual(["fix", "format", "id", "scope"].sort());
+    expect(constValues((PamDoctorParams as any).properties.fix)).toEqual(["none", "safe"]);
+    expect(constValues((PamDoctorParams as any).properties.format)).toEqual(["detailed", "json", "summary"]);
+  });
+
+  test("pam_artifacts schema exposes only implemented compact actions", () => {
+    expect(constValues((PamArtifactsParams as any).properties.action)).toEqual([
+      "audit", "query-artifact", "read-ref", "schema-validate", "session-excerpt", "session-search", "validate-ref"
+    ].sort());
+  });
+
+  test("granular tool guidance points to compact replacements", async () => {
+    const core = await readFile(join(import.meta.dir, "..", "src", "registerCoreTools.ts"), "utf8");
+    const ops = await readFile(join(import.meta.dir, "..", "src", "registerOpsTools.ts"), "utf8");
+    const skill = await readFile(join(import.meta.dir, "..", "resources", "skills", "pam-orchestration", "SKILL.md"), "utf8");
+    expect(core).toContain("prefer compact pam_flow");
+    expect(core).toContain("prefer compact pam_jobs");
+    expect(core).toContain("Advanced queue-control tool");
+    expect(ops).toContain("prefer compact pam_artifacts action=query-artifact");
+    expect(ops).toContain("prefer compact pam_artifacts action=session-search");
+    expect(skill).toContain("Prefer the compact PAM tools for normal work");
+  });
+});

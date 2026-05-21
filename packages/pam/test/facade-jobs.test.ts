@@ -1,0 +1,58 @@
+import { describe, expect, test } from "bun:test";
+import { mkdtemp } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { PamArtifactsParams, PamDoctorParams, PamFlowParams, PamJobsParams, PamRunParams } from "../src/facade/schemas";
+import { pamJobsFacadeService } from "../src/facade/jobsFacade";
+import { MeshStore } from "../src/store";
+import { serviceContext } from "../src/services";
+import { RuntimeRepo } from "../src/core/storage/runtimeRepo";
+
+async function tempContext() {
+  const root = await mkdtemp(join(tmpdir(), "pam-facade-jobs-test-"));
+  const store = new MeshStore(join(root, "store"), root);
+  await store.init();
+  return serviceContext(store);
+}
+
+describe("compact facade schemas", () => {
+  test("exports compact tool schemas", () => {
+    expect(PamRunParams.properties.target).toBeTruthy();
+    expect(PamFlowParams.properties.action).toBeTruthy();
+    expect(PamJobsParams.properties.action).toBeTruthy();
+    expect(PamDoctorParams.properties.scope).toBeTruthy();
+    expect(PamArtifactsParams.properties.action).toBeTruthy();
+  });
+});
+
+describe("pam_jobs facade", () => {
+  test("lists queue and active run state compactly", async () => {
+    const ctx = await tempContext();
+    const result = await pamJobsFacadeService(ctx, { action: "list" });
+    expect(result.content[0].text).toContain("PAM jobs:");
+    expect(result.details).toHaveProperty("snapshot");
+    expect(result.details).toHaveProperty("queue");
+  });
+
+  test("requires ids and resume messages for mutating actions", async () => {
+    const ctx = await tempContext();
+    await expect(pamJobsFacadeService(ctx, { action: "await" })).rejects.toThrow("requires id");
+    await expect(pamJobsFacadeService(ctx, { action: "resume", id: "job-1" })).rejects.toThrow("requires message");
+  });
+
+  test("status supports taskId lookup", async () => {
+    const ctx = await tempContext();
+    const repo = new RuntimeRepo(ctx.store);
+    const agent = await repo.ensureAgentRecord({ agentId: "agent-task-lookup", role: "agent-task-lookup" });
+    const task = await repo.createTaskAndRun({ agentId: agent.agentId, prompt: "background task" });
+    const invocation = await repo.createInvocation({ runId: task.runId, taskId: task.taskId, targetAgentId: agent.agentId, session: agent.session });
+    const background = await repo.createBackgroundInvocation({ invocationId: invocation.invocationId, runId: task.runId, taskId: task.taskId, agentId: agent.agentId, status: "running", session: agent.session });
+
+    const status = await pamJobsFacadeService(ctx, { action: "status", id: task.taskId, idKind: "taskId" });
+    expect((status.details as any).backgroundId).toBe(background.backgroundId);
+    expect(status.content[0].text).toContain(`task=${task.taskId}`);
+
+    const auto = await pamJobsFacadeService(ctx, { action: "status", id: task.taskId });
+    expect((auto.details as any).backgroundId).toBe(background.backgroundId);
+  });
+});

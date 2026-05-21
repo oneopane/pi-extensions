@@ -23,6 +23,11 @@ import { getPamArgumentCompletions, getPamCompletionCache, refreshPamCompletionC
 import { openPamDashboardModal } from "./ui/dashboardView";
 import { openPamManualModal } from "./ui/manualView";
 import { formatPamCommandHelp, PAM_TOP_LEVEL_COMMANDS, pamCommandByName, pamCommandDescription } from "./ui/commandMetadata";
+import { pamFlowFacadeService } from "./facade/flowFacade";
+import { pamJobsFacadeService } from "./facade/jobsFacade";
+import { pamRegistryFacadeService } from "./facade/registryFacade";
+import { pamRunFacadeService } from "./facade/runFacade";
+import { pamDoctorFacadeService } from "./facade/doctorFacade";
 
 export function registerUi(pi: ExtensionAPI): void {
   if (typeof (pi as any).registerMessageRenderer === "function") {
@@ -248,6 +253,27 @@ export function registerUi(pi: ExtensionAPI): void {
     await openRunWizard(pi, ctx, serviceContextForPi(ctx), { agent: nonFlags(parts)[0], input: parsedInput, policy: value(parts, "policy"), model: value(parts, "model"), timeoutMs: timeoutMs ? Number(timeoutMs) : undefined, mode: value(parts, "mode") as any, context: value(parts, "context"), artifacts: value(parts, "artifacts")?.split(",").filter(Boolean) });
     await refreshCompletionCache();
   }
+  async function handleCompactRun(args: unknown, ctx: any): Promise<void> {
+    const parts = commandParts(args); const positional = nonFlags(parts); const svc = serviceContext(store());
+    let target = value(parts, "target"); let task = value(parts, "task");
+    if (!target) {
+      const first = positional[0];
+      const agents = await listTypedRegistryAgentsService(svc);
+      const known = new Set(agents.map((agent: any) => agent.id));
+      if (first && known.has(first)) { target = first; task ??= positional.slice(1).join(" "); }
+      else {
+        const freeform = positional.join(" ");
+        const route = await pamRegistryFacadeService(svc, { action: "route" });
+        notify(ctx, freeform ? `No known PAM target '${first ?? ""}' for /pam run. Freeform requests need a target or routing clarification. Try /pam route, /pam run --target <agent> <task>, or /pam flow preview <workflow>.\n${route.content[0].text}` : "Usage: /pam run <known-agent> <task> [--background] or /pam run --target <agent> <task>", freeform ? "info" : "error");
+        return;
+      }
+    } else task ??= positional.join(" ");
+    const result = await pamRunFacadeService(svc, { target, input: task || {}, inputMode: task ? "text" : "auto", execution: parts.includes("--background") || parts.includes("--bg") ? "background" : "sync" });
+    notify(ctx, result.content[0].text, "info");
+  }
+  async function handleCompactFlow(args: unknown, ctx: any): Promise<void> { const parts = commandParts(args); const action = (["preview", "run", "draft"].includes(parts[0]) ? parts.shift() : "preview") as any; const spec = parts.join(" "); if (!spec) { notify(ctx, "Usage: /pam flow [preview|run|draft] <workflow spec>", "error"); return; } const result = await pamFlowFacadeService(serviceContext(store()), { mode: "natural", action, spec }); notify(ctx, result.content[0].text, "info"); }
+  async function handleCompactJobs(args: unknown, ctx: any): Promise<void> { const parts = commandParts(args); const action = (parts[0] as any) || "list"; const result = await pamJobsFacadeService(serviceContext(store()), { action, id: parts[1], message: value(parts, "message") ?? parts.slice(2).join(" ") } as any); notify(ctx, result.content[0].text, "info"); }
+  async function handleCompactDoctor(args: unknown, ctx: any): Promise<void> { const parts = commandParts(args); const scope = (value(parts, "scope") ?? nonFlags(parts)[0]) as any; const result = await pamDoctorFacadeService(serviceContext(store()), { scope: scope || "all", id: value(parts, "id"), fix: (value(parts, "fix") as any) ?? "none", format: (value(parts, "format") as any) ?? "summary" }); notify(ctx, result.content[0].text, (result.details as any).severity === "error" ? "error" : "info"); }
   async function handleDispatch(args: unknown, ctx: any): Promise<void> { const parts = commandParts(args); const dryRunValue = value(parts, "dry-run"); const result = await dispatchService(serviceContext(store()), { taskId: value(parts, "task"), dryRun: parts.includes("--dry-run") && dryRunValue !== "false", timeoutMs: Number(value(parts, "timeout-ms", "0")) || undefined }); const summary = result as any; notify(ctx, `Dispatch ${summary.status ?? summary.exitCode ?? "complete"}: ${summary.summary ?? summary.outputRef ?? "complete"}`, summary.status === "failed" || summary.exitCode === 1 ? "error" : "success"); await refreshCompletionCache(); }
   async function handleArtifact(args: unknown, ctx: any): Promise<void> { const parts = commandParts(args); const sub = parts[0] ?? "link"; const rest = parts.slice(1); if (sub === "excerpt") { const result = await readArtifactExcerptService(serviceContext(store()), { path: value(rest, "path") ?? nonFlags(rest)[0], artifactId: value(rest, "id"), maxBytes: Number(value(rest, "max-bytes", "0")) || undefined, verifySha256: value(rest, "sha256") ?? value(rest, "verify-sha256") }); notify(ctx, result.excerpt ?? `Artifact ${result.path} is ${result.policyDecision}; metadata only.`, "info"); return; } if (sub !== "link") { notify(ctx, "Usage: /pam artifact link --path path [--type type] | /pam artifact excerpt --path path [--max-bytes n] [--sha256 hash]", "error"); return; } const path = value(rest, "path") ?? nonFlags(rest)[0]; if (!path) { notify(ctx, "Usage: /pam artifact link --path path [--type type]", "error"); return; } const result = await linkArtifactService(serviceContext(store()), { path, artifactId: value(rest, "id"), artifactType: value(rest, "type"), mimeType: value(rest, "mime") }); notify(ctx, `Artifact linked: ${result.artifactId} ${result.policyDecision ?? "allowed"}`, "success"); await refreshCompletionCache(); }
   async function handleDashboard(_args: unknown, ctx: any): Promise<void> { const serviceCtx = serviceContextForPi(ctx); const snapshot = await refreshPamUi(ctx, serviceCtx); await openPamDashboardModal(pi, ctx, serviceCtx, snapshot, () => refreshPamUi(ctx, serviceCtx)); }
@@ -487,9 +513,15 @@ export function registerUi(pi: ExtensionAPI): void {
     if (group === "lineage") return handleLineage(rest, ctx);
     if (group === "explain-policy") return handleExplainPolicy(rest, ctx);
     if (group === "policy") { const p = commandParts(rest); if (p[0] === "explain") return handleExplainPolicy(p.slice(1).join(" "), ctx); return handleRegistry(`policies ${p[0] === "list" ? p.slice(1).join(" ") : rest}`, ctx); }
-    if (group === "status") return handleStatus(rest, ctx);
+    if (group === "status") { const p = commandParts(rest); const id = nonFlags(p)[0]; return id ? handleCompactJobs(`status ${rest}`, ctx) : handleStatus(rest, ctx); }
     if (group === "queue") return handleQueue(rest, ctx);
-    if (group === "run") { const p = commandParts(rest); if (p[0] === "show") return p[1] ? handleRun(`--run ${p[1]}`, ctx) : handleRun("--run", ctx); if (p[0] === "live") return handleAudit(`live --run ${p[1] ?? ""}`, ctx); return handleRun(rest, ctx); }
+    if (group === "run") { const p = commandParts(rest); if (p[0] === "show") return p[1] ? handleRun(`--run ${p[1]}`, ctx) : handleRun("--run", ctx); if (p[0] === "live") return handleAudit(`live --run ${p[1] ?? ""}`, ctx); return p.length > 0 ? handleCompactRun(rest, ctx) : handleRun(rest, ctx); }
+    if (group === "flow") return handleCompactFlow(rest, ctx);
+    if (group === "jobs") return handleCompactJobs(rest, ctx);
+    if (group === "await") return handleCompactJobs(`await ${rest}`, ctx);
+    if (group === "stop") return handleCompactJobs(`interrupt ${rest}`, ctx);
+    if (group === "route") { const result = await pamRegistryFacadeService(serviceContext(store()), { action: "route" }); notify(ctx, result.content[0].text, "info"); return; }
+    if (group === "reload") { const result = await pamRegistryFacadeService(serviceContext(store()), { action: "reload" }); notify(ctx, result.content[0].text, "info"); return; }
     if (group === "program") { const p = commandParts(rest); if (p[0] === "run") return handleRun(`program ${p.slice(1).join(" ")}`, ctx); if (!p[0] || p[0] === "list") return handleRegistry(`programs ${p.slice(1).join(" ")}`, ctx); return handleRegistry(`show program ${rest}`, ctx); }
     if (group === "action") return openPamActionRunnerModal(pi, ctx, serviceContextForPi(ctx));
     if (group === "dispatch") return handleDispatch(rest, ctx);
@@ -506,7 +538,7 @@ export function registerUi(pi: ExtensionAPI): void {
     if (group === "interrupt") return handleInterrupt(rest, ctx);
     if (group === "resume") return handleResume(rest, ctx);
     if (group === "ui") return handleUi(rest, ctx);
-    if (group === "doctor") return handleDoctor(rest, ctx);
+    if (group === "doctor") return handleCompactDoctor(rest, ctx);
     if (group === "sqlite") return handleSqlite(rest, ctx);
     if (group === "agents") return handleRegistry(`agents ${rest}`, ctx);
     if (group === "agent") return handleRegistry(`show agent ${rest}`, ctx);
@@ -560,6 +592,6 @@ export function registerUi(pi: ExtensionAPI): void {
   pi.registerCommand("pam:inbox", { description: pamCommandDescription("pam:inbox", "List, read, or acknowledge PAM agent messages."), handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleInbox(args, ctx)) });
   pi.registerCommand("pam:interrupt", { description: pamCommandDescription("pam:interrupt", "Soft or hard interrupt active PAM background work."), handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleInterrupt(args, ctx)) });
   pi.registerCommand("pam:resume", { description: pamCommandDescription("pam:resume", "Resume, steer, or follow up to a stored PAM agent session."), handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleResume(args, ctx)) });
-  pi.registerCommand("pam:doctor", { description: pamCommandDescription("pam:doctor", "Check PAM extension state, store access, registry, completions, backend, and session logging."), handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleDoctor(args, ctx)) });
+  pi.registerCommand("pam:doctor", { description: pamCommandDescription("pam:doctor", "Run compact PAM doctor diagnostics for registry, agents, workflows, storage, runtime, and UI readiness."), handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleCompactDoctor(args, ctx)) });
   pi.registerCommand("pam:sqlite", { description: pamCommandDescription("pam:sqlite", "SQLite migration: status, migrate --backup <dir>, verify, or export <dir>."), handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleSqlite(args, ctx)) });
 }

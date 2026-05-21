@@ -19,6 +19,11 @@ export function getPamStore(root = process.env.PAM_STORE_DIR ?? DEFAULT_STORE_DI
 }
 
 export const store = () => getPamStore();
+export type PamToolSurface = "compact" | "full" | "both";
+export function pamToolSurface(env = process.env): PamToolSurface {
+  const raw = String(env.PAM_TOOL_SURFACE ?? "both").toLowerCase();
+  return raw === "compact" || raw === "full" || raw === "both" ? raw : "both";
+}
 
 export function safe(value: unknown): JsonObject { return value && typeof value === "object" ? value as JsonObject : {}; }
 export function value(args: string[], name: string, fallback?: string): string | undefined { const eq = args.find(arg => arg.startsWith(`--${name}=`)); if (eq) return eq.slice(name.length + 3); const i = args.indexOf(`--${name}`); return i >= 0 ? args[i + 1] : fallback; }

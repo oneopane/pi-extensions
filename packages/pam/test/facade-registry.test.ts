@@ -1,0 +1,37 @@
+import { describe, expect, test } from "bun:test";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { pamRegistryFacadeService } from "../src/facade/registryFacade";
+import { serviceContext } from "../src/services";
+import { JsonMeshStoreBackend, MeshStore } from "../src/store";
+
+const sdkUrl = pathToFileURL(join(import.meta.dir, "..", "src", "sdk.ts")).href;
+async function setup() {
+  const root = await mkdtemp(join(tmpdir(), "pam-facade-registry-test-"));
+  const store = new MeshStore(join(root, "store"), root, new JsonMeshStoreBackend(join(root, "store"), root));
+  await store.init();
+  const dir = join(root, ".pi", "pam", "agents");
+  await mkdir(dir, { recursive: true });
+  const sourcePath = join(dir, "registry-agent.ts");
+  await writeFile(sourcePath, `import { defineAgent, prompt, z } from ${JSON.stringify(sdkUrl)};\nexport default defineAgent({ id: "registry-agent", description: "Registry facade test", input: z.object({ task: z.string() }), output: z.object({ summary: z.string() }), defaults: { policy: "read-only" }, system: prompt.text("Registry"), task: ctx => ctx.input.task });`);
+  return { ctx: serviceContext(store), root, sourcePath };
+}
+
+describe("pam_registry compact facade", () => {
+  test("reloads, routes, lists, shows, and validates definitions", async () => {
+    const { ctx, root, sourcePath } = await setup();
+    const reload = await pamRegistryFacadeService(ctx, { action: "reload", cwd: root });
+    expect(reload.content[0].text).toContain("agents=1");
+    const route = await pamRegistryFacadeService(ctx, { action: "route" });
+    expect(route.content[0].text).toContain("registry-agent");
+    const list = await pamRegistryFacadeService(ctx, { action: "list", kind: "agent" });
+    expect(list.content[0].text).toContain("registry-agent");
+    const show = await pamRegistryFacadeService(ctx, { action: "show", kind: "agent", id: "registry-agent" });
+    expect((show.details as any).id).toBe("registry-agent");
+    const validate = await pamRegistryFacadeService(ctx, { action: "validate", sourcePath });
+    expect(validate.details).toBeTruthy();
+    await expect(pamRegistryFacadeService(ctx, { action: "show", kind: "agent", id: "missing" })).rejects.toThrow("Unknown typed agent");
+  });
+});

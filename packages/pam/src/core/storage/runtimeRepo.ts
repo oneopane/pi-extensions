@@ -167,11 +167,15 @@ export class RuntimeRepo {
 
   async getBackgroundInvocation(backgroundId: string): Promise<BackgroundInvocation | undefined> { return (await this.store.load()).backgroundInvocations?.[backgroundId]; }
   async listBackgroundInvocations(): Promise<BackgroundInvocation[]> { return Object.values((await this.store.load()).backgroundInvocations ?? {}); }
-  async findBackgroundInvocation(args: { backgroundId?: string; invocationId?: string; runId?: string }): Promise<BackgroundInvocation | undefined> {
+  async findBackgroundInvocation(args: { backgroundId?: string; invocationId?: string; runId?: string; taskId?: string }): Promise<BackgroundInvocation | undefined> {
     const state = await this.store.load();
     const records = Object.values(state.backgroundInvocations ?? {});
-    if (args.backgroundId) return state.backgroundInvocations?.[args.backgroundId];
-    if (args.invocationId) return records.find(background => background.invocationId === args.invocationId);
+    const byBackgroundId = args.backgroundId ? state.backgroundInvocations?.[args.backgroundId] : undefined;
+    if (byBackgroundId) return byBackgroundId;
+    const byInvocationId = args.invocationId ? records.find(background => background.invocationId === args.invocationId) : undefined;
+    if (byInvocationId) return byInvocationId;
+    const byTaskId = args.taskId ? records.find(background => background.taskId === args.taskId) : undefined;
+    if (byTaskId) return byTaskId;
     if (args.runId) return records.filter(background => background.runId === args.runId).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
     return undefined;
   }

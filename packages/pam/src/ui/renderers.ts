@@ -363,6 +363,58 @@ function latestAgentProgress(details: Record<string, any>): string | undefined {
   ].filter(Boolean).join(" · ");
 }
 
+function compactFacadeProfileSummary(result: any, details: Record<string, any>, profile: PamToolProfile, isPartial?: boolean): string | undefined {
+  const nested = collectPamFields(details);
+  const status = findScalar(details, ["status"]) ?? (details.ok !== undefined ? (details.ok ? "ok" : "issues") : undefined) ?? (isPartial ? "running" : undefined);
+  const refs = expandedRefLines(details).slice(0, 3).map(line => line.replace(": ", "=")).join(" · ");
+  const latest = latestAgentProgress(details);
+  const warnings = findArray(details, ["warnings"])?.length ?? findArray(details, ["issues"])?.length ?? findArray(details, ["diagnostics"])?.length;
+  if (profile.name === "pam_run") {
+    return [status ? `status=${status}` : undefined, findScalar(details, ["target", "agent", "agentId"]) ? `target=${findScalar(details, ["target", "agent", "agentId"])}` : undefined, refs || undefined, latest ? `latest=${compactValue(latest, 120)}` : undefined, warnings ? `warnings=${warnings}` : undefined].filter(Boolean).join(" · ") || compactToolSummary(result);
+  }
+  if (profile.name === "pam_flow") {
+    const agents = findArray(details, ["agents"])?.join(",") || findArray(details.preview, ["agents"])?.join(",");
+    const shape = findArray(details, ["flowShape"])?.join("→") || findArray(details.preview, ["flowShape"])?.join("→");
+    return [status ? `status=${status}` : details.validation?.ok !== undefined ? `validation=${details.validation.ok ? "ok" : "issues"}` : undefined, agents ? `agents=${compactValue(agents, 100)}` : undefined, shape ? `shape=${compactValue(shape, 100)}` : undefined, details.sourceHash || details.preview?.sourceHash ? `source=${String(details.sourceHash ?? details.preview?.sourceHash).slice(0, 12)}` : undefined, warnings ? `warnings=${warnings}` : undefined].filter(Boolean).join(" · ") || compactToolSummary(result);
+  }
+  if (profile.name === "pam_jobs") {
+    const jobs = findArray(details, ["jobs", "items", "backgroundInvocations"]);
+    return [status ? `status=${status}` : undefined, details.action ? `action=${details.action}` : undefined, details.id ?? nested.backgroundId ?? nested.invocationId ?? nested.runId ? `id=${details.id ?? nested.backgroundId ?? nested.invocationId ?? nested.runId}` : undefined, jobs ? `jobs=${jobs.length}` : undefined, latest ? `latest=${compactValue(latest, 120)}` : undefined].filter(Boolean).join(" · ") || compactToolSummary(result);
+  }
+  if (profile.name === "pam_doctor") {
+    const counts = asRecord(details.counts);
+    return [`severity=${details.severity ?? status ?? "unknown"}`, details.scope ? `scope=${details.scope}` : undefined, counts.error !== undefined ? `errors=${counts.error}` : undefined, counts.warning !== undefined ? `warnings=${counts.warning}` : undefined, counts.info !== undefined ? `info=${counts.info}` : undefined].filter(Boolean).join(" · ");
+  }
+  if (profile.name === "pam_artifacts") {
+    const reads = findArray(details, ["reads"]);
+    const found = findArray(details, ["found"]);
+    const issuesCount = findArray(details, ["issues"])?.length ?? findArray(details, ["errors"])?.length;
+    return [status ? `status=${status}` : undefined, reads ? `refs=${reads.length}` : undefined, found ? `found=${found.length}` : undefined, details.path ? `path=${compactValue(details.path, 120)}` : undefined, details.id ? `id=${details.id}` : undefined, issuesCount ? `issues=${issuesCount}` : undefined].filter(Boolean).join(" · ") || compactToolSummary(result);
+  }
+  return undefined;
+}
+
+function appendCompactFacadeSections(lines: string[], result: any, details: Record<string, any>, profile: PamToolProfile): boolean {
+  if (!profile.name || !["pam_run", "pam_flow", "pam_jobs", "pam_doctor", "pam_artifacts"].includes(profile.name)) return false;
+  appendSection(lines, "Summary:", [compactFacadeProfileSummary(result, details, profile)]);
+  appendSection(lines, "Status:", expandedOutcomeLines(details, undefined));
+  appendSection(lines, "Refs:", expandedRefLines(details));
+  if (profile.name === "pam_flow") {
+    appendSection(lines, "Workflow:", [findArray(details, ["agents"])?.length ? `agents: ${findArray(details, ["agents"])!.join(", ")}` : undefined, findArray(details, ["flowShape"])?.length ? `shape: ${findArray(details, ["flowShape"])!.join(" → ")}` : undefined, details.sourceHash ? `sourceHash: ${details.sourceHash}` : details.preview?.sourceHash ? `sourceHash: ${details.preview.sourceHash}` : undefined].filter((line): line is string => Boolean(line)));
+  }
+  if (profile.name === "pam_doctor") {
+    const counts = asRecord(details.counts);
+    appendSection(lines, "Doctor:", [`scope: ${details.scope ?? "all"}`, `severity: ${details.severity ?? "unknown"}`, `ok: ${counts.ok ?? 0}`, `info: ${counts.info ?? 0}`, `warning: ${counts.warning ?? 0}`, `error: ${counts.error ?? 0}`]);
+  }
+  if (profile.name === "pam_artifacts") {
+    appendSection(lines, "Artifacts:", [findArray(details, ["reads"]) ? `refs read: ${findArray(details, ["reads"])!.length}` : undefined, findArray(details, ["found"]) ? `found: ${findArray(details, ["found"])!.length}` : undefined, findArray(details, ["issues"]) ? `issues: ${findArray(details, ["issues"])!.length}` : undefined].filter((line): line is string => Boolean(line)));
+  }
+  appendSection(lines, "Activity:", expandedActivityLines(details));
+  const output = firstContentText(result);
+  if (output) lines.push("Output:", ...previewLines(output));
+  return true;
+}
+
 function activityType(activity: any): string {
   const type = String(activity?.type ?? activity?.eventType ?? "event");
   const messageType = activity?.messageType ?? activity?.assistantMessageEvent?.type;
@@ -471,6 +523,8 @@ export function setPamActivityFilter(filter: PamActivityFilter): PamActivityFilt
 }
 
 function compactProfileSummary(result: any, details: Record<string, any>, profile: PamToolProfile, isPartial?: boolean): string {
+  const compactFacade = compactFacadeProfileSummary(result, details, profile, isPartial);
+  if (compactFacade) return compactFacade;
   const nested = collectPamFields(details);
   if (isPartial) {
     const progress = findObject(details, ["progress"]);
@@ -754,6 +808,7 @@ function copyFriendlyLines(result: any, details: Record<string, any>, profile: P
 }
 
 function appendExpandedResultSections(lines: string[], result: any, details: Record<string, any>, context: any, profile: PamToolProfile): void {
+  if (appendCompactFacadeSections(lines, result, details, profile)) return;
   if (isProfile(profile, "pam_spawn_agent")) return appendBackgroundSpawnSections(lines, details, context, profile);
   if (isProfile(profile, "pam_agent_status")) return appendBackgroundStatusSections(lines, result, details, context, profile);
   if (isProfile(profile, "pam_status")) return appendPamStatusSections(lines, details);

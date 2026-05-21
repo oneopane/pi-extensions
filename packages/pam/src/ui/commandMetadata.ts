@@ -11,7 +11,7 @@ export interface PamCommandMetadata {
 export const PAM_TOP_LEVEL_COMMANDS: PamCommandMetadata[] = [
   { name: "help", description: "Show PAM command help, examples, aliases, refs, and flags.", usage: "/pam help [command]", aliases: ["/pam:help"], examples: ["/pam help fb note", "/pam help registry reload", "/pam help refs"] },
   { name: "home", description: "Open the PAM attention and object palette.", usage: "/pam home", aliases: ["/pam"], examples: ["/pam", "/pam home"] },
-  { name: "status", description: "Show PAM health, queue counts, running work, and attention summary.", usage: "/pam status [--events]", aliases: ["/pam:status"], flags: ["--events"] },
+  { name: "status", description: "Show PAM health, queue counts, running work, and attention summary.", usage: "/pam status [--events]", aliases: ["/pam:status", "/pam jobs", "/pam await <id>", "/pam stop <id>", "/pam resume <id> -- <message>"], flags: ["--events"] },
   { name: "inspect", description: "Open the inspector for any PAM object ref.", usage: "/pam inspect <ref> [--branch active|all] [--all-branches]", aliases: ["/pam open <ref>", "/pam:open"] },
   { name: "open", description: "Open the inspector for any PAM object ref.", usage: "/pam open <ref> [--branch active|all]", aliases: ["/pam inspect <ref>", "/pam:open"] },
   { name: "search", description: "Search PAM runs, agents, manifests, policies, and artifacts.", usage: "/pam search [query...]", aliases: ["/pam:search"] },
@@ -24,7 +24,8 @@ export const PAM_TOP_LEVEL_COMMANDS: PamCommandMetadata[] = [
   { name: "diff", description: "Compare two manifests or two agent revisions.", usage: "/pam diff <refA> <refB>", aliases: ["/pam:diff"] },
   { name: "policy", description: "List policies or explain policy decisions for a PAM object.", usage: "/pam policy explain <ref> | /pam policy list", aliases: ["/pam explain-policy <ref>", "/pam:policy:explain"], refs: "Any PAM object ref for explain; policy IDs for list filtering.", examples: ["/pam policy explain invocation:inv-123", "/pam policy list"] },
   { name: "explain-policy", description: "Explain policy decisions for a PAM object.", usage: "/pam explain-policy <ref>", aliases: ["/pam policy explain <ref>", "/pam:policy:explain"], refs: "Any PAM object ref.", examples: ["/pam explain-policy run:run-123"] },
-  { name: "run", description: "Start a guided typed-agent or program run, or open an existing run.", usage: "/pam run <agent> ... | /pam run program <id|--path path> [--input <json>] | /pam run show <run-id> | /pam run live <run-id>", aliases: ["/pam:run", "/pam program run <id>", "/pam monitor <id>"] },
+  { name: "run", description: "Run one PAM target, start a guided typed-agent/program run, or open an existing run.", usage: "/pam run <target> [task] [--background] | /pam run program <id|--path path> [--input <json>] | /pam run show <run-id> | /pam run live <run-id>", aliases: ["/pam:run", "/pam program run <id>", "/pam monitor <id>"] },
+  { name: "flow", description: "Preview, run, or draft a TypeScript workflow from natural language.", usage: "/pam flow [preview|run|draft] <workflow spec>", aliases: ["/pam flow preview ..."] },
   { name: "program", description: "Alias group for PAM programs; canonical run command is /pam run program.", usage: "/pam program run <id|--path path> | /pam program list | /pam program <id>", aliases: ["/pam run program <id>", "/pam registry programs", "/pam registry show program <id>"] },
   { name: "action", description: "Open the PAM action runner for common object/program operations.", usage: "/pam action", aliases: ["/pam:action"] },
   { name: "monitor", description: "Open the latest or selected active PAM object monitor.", usage: "/pam monitor [run-id|run:<id>|invocation:<id>|programRun:<id>|agentSessionBinding:<id>] [--run <id>]", aliases: ["/pam:monitor"] },
@@ -32,7 +33,7 @@ export const PAM_TOP_LEVEL_COMMANDS: PamCommandMetadata[] = [
   { name: "dispatch", description: "Dispatch one queued PAM task through the SDK backend.", usage: "/pam dispatch [--task <id>] [--dry-run] [--timeout-ms <n>]", aliases: ["/pam:dispatch"] },
   { name: "manifest", description: "Open an invocation execution manifest.", usage: "/pam manifest <id|manifest:<id>>", aliases: ["/pam:manifest"] },
   { name: "replay", description: "Replay a replayable invocation manifest.", usage: "/pam replay <manifest-id|manifest:<id>>", aliases: ["/pam:replay"] },
-  { name: "registry", description: "Reload or browse typed agents, programs, prompts, policies, and revisions.", usage: "/pam registry reload|agents|programs|prompts|policies|show|approve ...", aliases: ["/pam reg ...", "/pam agents", "/pam policies", "/pam:reg:reload"] },
+  { name: "registry", description: "Reload or browse typed agents, programs, prompts, policies, and revisions.", usage: "/pam registry reload|agents|programs|prompts|policies|show|approve ...", aliases: ["/pam reg ...", "/pam route", "/pam reload", "/pam agents", "/pam policies", "/pam:reg:reload"] },
   { name: "reg", description: "Reload or browse typed agents, programs, prompts, policies, and revisions.", usage: "/pam reg reload|agents|programs|prompts|policies|show|approve ...", aliases: ["/pam registry ...", "/pam:reg:reload"] },
   { name: "fb", description: "Record and inspect PAM feedback, annotations, decisions, protocol notes, and evidence.", usage: "/pam fb note|decision|list|annotate|find-session|think|protocol|iteration|oracle|parallel ...", aliases: ["/pam feedback", "/pam:fb:*"] },
   { name: "feedback", description: "Record and inspect PAM feedback, annotations, decisions, protocol notes, and evidence.", usage: "/pam feedback note|decision|list|annotate|find-session|think|protocol|iteration|oracle|parallel ...", aliases: ["/pam fb", "/pam:fb:*"] },
@@ -46,7 +47,7 @@ export const PAM_TOP_LEVEL_COMMANDS: PamCommandMetadata[] = [
   { name: "inbox", description: "List, read, or acknowledge PAM agent messages.", usage: "/pam inbox [read <message-id>|ack <message-id>]", aliases: ["/pam:inbox"] },
   { name: "interrupt", description: "Soft or hard interrupt active PAM background work.", usage: "/pam interrupt <run:<id>|invocation:<id>|background:<id>|id> [--mode soft|hard] [--reason <text>]", aliases: ["/pam:interrupt"] },
   { name: "resume", description: "Resume a stored PAM normal Pi session from invocation, agent session binding, or ProgramRun.", usage: "/pam resume <invocation:<id>|agentSessionBinding:<id>|programRun:<id>|run:<id>|background:<id>|id> <message...> [--timeout-ms <n>]", aliases: ["/pam:resume"] },
-  { name: "doctor", description: "Check PAM extension state, store access, registry, completions, backend, and session logging.", usage: "/pam doctor", aliases: ["/pam:doctor"] },
+  { name: "doctor", description: "Run compact PAM doctor diagnostics for registry, agents, workflows, policy, storage, runtime, daemon, sessions, artifacts, audit, and UI readiness.", usage: "/pam doctor [scope] [--format summary|detailed|json]", aliases: ["/pam:doctor"] },
   { name: "ui", description: "Configure or cycle PAM tool box display mode and activity filtering for future renders.", usage: "/pam ui mode <normal|compact|expanded|debug|audit|copy-friendly|answer-only> | /pam ui cycle | /pam ui activity <none|significant|errors|tools|all-counted|forensic>", examples: ["/pam ui mode debug", "/pam ui cycle", "/pam ui activity errors", "/pam ui mode normal"] },
   { name: "agents", description: "List typed PAM agent definitions from the registry.", usage: "/pam agents [query]", aliases: ["/pam registry agents", "/pam:agents"] },
   { name: "agent", description: "Show a typed PAM agent definition.", usage: "/pam agent <id>", aliases: ["/pam registry show agent <id>"] },
@@ -100,7 +101,7 @@ export const PAM_DETAILED_COMMANDS: PamCommandMetadata[] = [
   { name: "inbox ack", description: "Acknowledge a PAM agent message.", usage: "/pam inbox ack <message-id>", aliases: ["/pam:inbox ack"] },
   { name: "interrupt", description: "Soft or hard interrupt active PAM background work.", usage: "/pam interrupt <run:<id>|invocation:<id>|background:<id>|id> [--mode soft|hard] [--reason <text>]", aliases: ["/pam:interrupt"], flags: ["--mode soft|hard", "--reason <text>"] },
   { name: "resume", description: "Resume a stored PAM normal Pi session; active steering remains deferred.", usage: "/pam resume <invocation:<id>|agentSessionBinding:<id>|programRun:<id>|run:<id>|background:<id>|id> <message...> [--timeout-ms <n>]", aliases: ["/pam:resume"], flags: ["--timeout-ms <n>"] },
-  { name: "doctor", description: "Check PAM extension state, store access, registry, completions, backend, and session logging.", usage: "/pam doctor", aliases: ["/pam:doctor"] }
+  { name: "doctor", description: "Run compact PAM doctor diagnostics for registry, agents, workflows, policy, storage, runtime, daemon, sessions, artifacts, audit, and UI readiness.", usage: "/pam doctor [scope] [--format summary|detailed|json]", aliases: ["/pam:doctor"] }
 ];
 
 function normalizeCommandLookup(value: string): string {

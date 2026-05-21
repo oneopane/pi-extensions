@@ -1,10 +1,11 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { getPamStore } from "./src/registerSupport";
+import { getPamStore, pamToolSurface } from "./src/registerSupport";
 import { evaluateToolPolicy, recordPolicyDecision } from "./src/policy";
 import { registerCoreTools } from "./src/registerCoreTools";
 import { registerOpsTools } from "./src/registerOpsTools";
+import { registerFacadeTools } from "./src/facade/registerFacadeTools";
 import { registerUi } from "./src/registerUi";
 import { registerPamImprovementKitDomain } from "./src/integrations/improvementKit";
 
@@ -24,8 +25,12 @@ async function telemetry(eventType: string, event: unknown, ctx: unknown): Promi
 
 export default function persistentAgentMesh(pi: ExtensionAPI) {
   registerPamImprovementKitDomain(pi);
-  registerCoreTools(pi);
-  registerOpsTools(pi);
+  const surface = pamToolSurface();
+  if (surface === "full" || surface === "both") {
+    registerCoreTools(pi);
+    registerOpsTools(pi);
+  }
+  if (surface === "compact" || surface === "both") registerFacadeTools(pi);
   registerUi(pi);
 
   pi.on("resources_discover", () => ({

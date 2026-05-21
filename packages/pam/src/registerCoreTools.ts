@@ -152,7 +152,7 @@ export function registerCoreTools(pi: ExtensionAPI) {
       const output = result.output ?? result.raw.structuredOutput?.output;
       return { content: [{ type: "text", text: JSON.stringify({ agent: params.agent, status: result.status, output, invocationId: result.invocationId, runId: result.runId, taskId: result.taskId, error: result.error }, null, 2) }], details: { ...result, output } as any };
     },
-    promptSnippet: "Prefer pam_run_typed for subagent calls that must use structured inputs and structured outputs.",
+    promptSnippet: "Advanced/exact-control tool: prefer compact pam_run for normal structured single-target execution; use pam_run_typed only when you specifically need the granular typed path.",
     promptGuidelines: ["Input is validated against the agent input schema before dispatch.", "Model-backed agents must terminate via pam_final_output; missing or invalid structured output returns output_invalid instead of unstructured prose.", "Composite outputs are validated against the composite output schema."]
   });
   registerPamTool({ name: "pam_run_composite", label: "PAM Run Composite", description: "Run a first-class typed composite PAM agent through the flow runtime.", parameters: Type.Object({ agent: Type.String(), input: Type.Any(), policy: Type.Optional(Type.String()), timeoutMs: Type.Optional(Type.Number()) }), async execute(_toolCallId, params: any) { const builder = createFlow({ store: store() }).call(params.agent, params.input).timeout(params.timeoutMs ?? 600000); const result = params.policy ? await builder.withPolicy(params.policy).run() : await builder.run(); return { content: [{ type: "text", text: `Composite ${params.agent}: ${result.status} invocationId=${result.invocationId}` }], details: result as any }; }, promptSnippet: "Run first-class composite PAM agents with typed input/output." });
@@ -167,7 +167,7 @@ export function registerCoreTools(pi: ExtensionAPI) {
       return { content: [{ type: "text", text: conciseAgentResponse(result) }], details: result };
     },
     promptSnippet: "Use pam_call_agent to call durable PAM agents and receive the final response directly with invocation/session metadata.",
-    promptGuidelines: ["Prefer pam_run_typed for schema-validated subagent calls; use pam_call_agent when durable normal-session behavior is required.", "Default behavior is a fresh invocation/session (target=new); set target=reuse only when the user explicitly wants continuity with an existing durable session.", "For scout/fan-out/investigation workflows, keep target=new.", "target=fork and queuePolicy=enqueue are explicitly deferred; use pam_send_message for asynchronous communication."]
+    promptGuidelines: ["Prefer compact pam_run for normal single-target calls; use pam_call_agent only when granular durable normal-session behavior is required.", "Default behavior is a fresh invocation/session (target=new); set target=reuse only when the user explicitly wants continuity with an existing durable session.", "For scout/fan-out/investigation workflows, keep target=new.", "target=fork and queuePolicy=enqueue are explicitly deferred; use pam_send_message for asynchronous communication."]
   });
   registerPamTool({
     name: "pam_spawn_agent",
@@ -179,7 +179,7 @@ export function registerCoreTools(pi: ExtensionAPI) {
       const result = await spawnAgentService(serviceContext(store()), params as any);
       return { content: [{ type: "text", text: `${result.summary}\nbackgroundId=${result.backgroundId} invocationId=${result.invocationId} runId=${result.runId} taskId=${result.taskId} status=${result.status}` }], details: result as any };
     },
-    promptSnippet: "Use pam_spawn_agent for nonblocking background execution when you need a durable handle instead of the final response.",
+    promptSnippet: "Advanced/exact-control tool: prefer compact pam_run execution=background for normal background starts; use pam_spawn_agent when you need the granular spawn path.",
     promptGuidelines: ["pam_spawn_agent returns after the background invocation is accepted; use pam_agent_status or pam_await_agent for the final output.", "Use pam_call_agent when the caller needs the child final response directly.", "target=fork remains explicitly deferred."]
   });
   registerPamTool({
@@ -191,7 +191,7 @@ export function registerCoreTools(pi: ExtensionAPI) {
       const result = await agentStatusService(serviceContext(store()), params as any);
       return { content: [{ type: "text", text: `${result.summary}\nbackgroundId=${result.backgroundId} invocationId=${result.invocationId} runId=${result.runId} taskId=${result.taskId}${result.finalResponse ? `\n${result.finalResponse}` : ""}` }], details: result as any };
     },
-    promptSnippet: "Inspect spawned/active PAM background invocation status by backgroundId, invocationId, or runId.",
+    promptSnippet: "Advanced/exact-control tool: prefer compact pam_jobs for normal background status; use this granular status tool by backgroundId, invocationId, or runId when needed.",
     promptGuidelines: ["Use pam_agent_status after pam_spawn_agent when you need durable state without blocking until completion."]
   });
   registerPamTool({
@@ -203,7 +203,7 @@ export function registerCoreTools(pi: ExtensionAPI) {
       const result = await awaitAgentService(serviceContext(store()), params as any);
       return { content: [{ type: "text", text: result.result?.finalResponse || `${result.summary}\nbackgroundId=${result.backgroundId} invocationId=${result.invocationId} runId=${result.runId} taskId=${result.taskId} status=${result.status}` }], details: result as any };
     },
-    promptSnippet: "Wait for a spawned PAM background invocation/result using a durable handle.",
+    promptSnippet: "Advanced/exact-control tool: prefer compact pam_jobs action=await for normal background waits; use this granular await tool when needed.",
     promptGuidelines: ["Use pam_await_agent to synchronize after pam_spawn_agent.", "On timeout, the background invocation is not mutated; inspect or await again later."]
   });
   registerPamTool({
@@ -215,7 +215,7 @@ export function registerCoreTools(pi: ExtensionAPI) {
       const result = await interruptAgentService(serviceContext(store()), params as any);
       return { content: [{ type: "text", text: `${result.summary}\nbackgroundId=${result.backgroundId} invocationId=${result.invocationId} runId=${result.runId} taskId=${result.taskId} status=${result.status}` }], details: result as any };
     },
-    promptSnippet: "Interrupt or cancel a spawned PAM background invocation.",
+    promptSnippet: "Advanced/exact-control tool: prefer compact pam_jobs action=interrupt for normal background interruption; use this granular interrupt tool when needed.",
     promptGuidelines: ["Daemon-backed live workers route soft interrupts to the active session worker when available; detached fallback records interrupt intent.", "Hard interrupt cancels durable records and, for detached fallback runners, sends SIGTERM when a runner pid is available."]
   });
   registerPamTool({
@@ -227,7 +227,7 @@ export function registerCoreTools(pi: ExtensionAPI) {
       const result = await resumeAgentService(serviceContext(store()), params as any);
       return { content: [{ type: "text", text: result.finalResponse || `${result.summary}\ninvocationId=${result.invocationId} resumedFrom=${result.resumedFromInvocationId}` }], details: result as any };
     },
-    promptSnippet: "Resume a previous PAM child session from its stored normal Pi session path.",
+    promptSnippet: "Advanced/exact-control tool: prefer compact pam_jobs action=resume for normal follow-up; use this granular resume tool when needed.",
     promptGuidelines: ["Daemon-backed live workers can route followUp/steer to the active session worker when available.", "Detached fallback resume is blocking and requires a stored sessionPath; mode=new-invocation remains available for a fresh linked call."]
   });
   registerPamTool({
@@ -240,8 +240,8 @@ export function registerCoreTools(pi: ExtensionAPI) {
       const result = await runAgentService(serviceContext(store()), params as any);
       return { content: [{ type: "text", text: `${result.summary}\nrunId=${result.runId} taskId=${result.taskId} status=${result.status}` }], details: result };
     },
-    promptSnippet: "Use pam_run_agent for PAM-native delegated agent dispatch with durable run/task/evidence records.",
-    promptGuidelines: ["Use pam_call_agent for new single-call workflows; pam_run_agent remains a PAM-native run/task-shaped convenience wrapper."]
+    promptSnippet: "Advanced/exact-control tool: prefer compact pam_run for normal single-target delegated dispatch; this exposes the PAM-native run/task-shaped path.",
+    promptGuidelines: ["Use pam_run for normal single-call work; pam_run_agent remains a granular PAM-native run/task-shaped convenience wrapper."]
   });
   registerPamTool({
     name: "pam_send_message",
@@ -260,8 +260,8 @@ export function registerCoreTools(pi: ExtensionAPI) {
     description: "Run multiple PAM-native agent tasks with bounded concurrency, durable evidence refs, and artifact-safe report links.",
     parameters: ParallelParams,
     async execute(_toolCallId, params) { const result = await runParallelService(serviceContext(store()), params as any); return { content: [{ type: "text", text: result.summary }], details: result }; },
-    promptSnippet: "Run multiple PAM agents in parallel with durable PAM evidence and report artifacts.",
-    promptGuidelines: ["Prefer pam_run_parallel for independent PAM agent fan-out."]
+    promptSnippet: "Advanced/exact-control tool: prefer compact pam_flow for normal multi-agent fan-out; this runs multiple PAM agents in parallel with durable evidence and report artifacts.",
+    promptGuidelines: ["Use pam_flow for normal parallel orchestration; use pam_run_parallel only for granular independent PAM agent fan-out control."]
   });
   registerPamTool({
     name: "pam_chain_agents",
@@ -269,11 +269,11 @@ export function registerCoreTools(pi: ExtensionAPI) {
     description: "Run an ordered PAM-native agent chain with bounded context handoff, max-iteration policy, evidence refs, and artifact-safe reports.",
     parameters: ChainParams,
     async execute(_toolCallId, params) { const result = await chainAgentsService(serviceContext(store()), params as any); return { content: [{ type: "text", text: result.summary }], details: result }; },
-    promptSnippet: "Chain PAM agents with bounded context and durable evidence refs.",
-    promptGuidelines: ["Use pam_chain_agents for scout→worker→validator or planner→worker sequences when each step depends on the previous result."]
+    promptSnippet: "Advanced/exact-control tool: prefer compact pam_flow for normal ordered multi-step orchestration; this chains PAM agents with bounded context and durable evidence refs.",
+    promptGuidelines: ["Use pam_flow for normal scout→worker→validator or planner→worker workflows; use pam_chain_agents only when granular chain controls are required."]
   });
-  registerPamTool({ name: "pam_status", label: "PAM Status", description: "Return native PAM status, queue, and run counts.", parameters: Type.Object({ includeEvents: Type.Optional(Type.Boolean()) }), async execute(_id, params) { const svc = serviceContext(store()); const result = { status: await statusService(svc), recentEvents: params.includeEvents ? await tailEventsService(svc, 10) : undefined }; return { content: [{ type: "text", text: `PAM status: agents=${result.status.agents} runs=${result.status.runs} queued=${result.status.queued} running=${result.status.running}` }], details: result }; }, promptSnippet: "Inspect PAM native status and queue/run counts.", promptGuidelines: ["Use pam_status to inspect PAM state before dispatching or auditing runs."] });
-  registerPamTool({ name: "pam_queue", label: "PAM Queue", description: "List queued PAM tasks.", parameters: Type.Object({}), async execute() { const result = await queueListService(serviceContext(store())); return { content: [{ type: "text", text: result.length ? result.map((t: any) => `${t.taskId} ${t.agentId} ${t.status}`).join("\n") : "PAM queue is empty." }], details: { tasks: result } }; }, promptSnippet: "List queued PAM tasks.", promptGuidelines: ["Use pam_queue to inspect pending PAM-native dispatch work."] });
-  registerPamTool({ name: "pam_run_show", label: "PAM Run Show", description: "Show a PAM run projection by runId.", parameters: Type.Object({ runId: Type.String(), live: Type.Optional(Type.Boolean()) }), async execute(_id, params) { const result = await showRunService(serviceContext(store()), params.runId, params.live); return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }], details: result as any }; }, promptSnippet: "Show a durable PAM run by runId.", promptGuidelines: ["Use pam_run_show to inspect durable run/task status and evidence before summarizing results."] });
-  registerPamTool({ name: "pam_dispatch_task", label: "PAM Dispatch Task", description: "Dispatch one queued PAM task through the SDK backend.", parameters: Type.Object({ taskId: Type.Optional(Type.String()), dryRun: Type.Optional(Type.Boolean()), timeoutMs: Type.Optional(Type.Number()) }), async execute(_id, params) { const result = await dispatchService(serviceContext(store()), params as any); const summary = result as any; return { content: [{ type: "text", text: `Dispatch ${summary.status ?? summary.exitCode ?? "complete"}: ${summary.summary ?? summary.outputRef ?? "complete"}` }], details: result as any }; }, promptSnippet: "Dispatch one queued PAM task with the SDK backend.", promptGuidelines: ["Use pam_dispatch_task for queue-backed SDK dispatch."] });
+  registerPamTool({ name: "pam_status", label: "PAM Status", description: "Return native PAM status, queue, and run counts.", parameters: Type.Object({ includeEvents: Type.Optional(Type.Boolean()) }), async execute(_id, params) { const svc = serviceContext(store()); const result = { status: await statusService(svc), recentEvents: params.includeEvents ? await tailEventsService(svc, 10) : undefined }; return { content: [{ type: "text", text: `PAM status: agents=${result.status.agents} runs=${result.status.runs} queued=${result.status.queued} running=${result.status.running}` }], details: result }; }, promptSnippet: "Advanced/exact-control tool: prefer compact pam_jobs for normal background/job status and /pam status for human global status; this returns native status counts.", promptGuidelines: ["Use pam_jobs action=list/status for normal LLM job inspection; use pam_status only for low-level native state counts."] });
+  registerPamTool({ name: "pam_queue", label: "PAM Queue", description: "List queued PAM tasks.", parameters: Type.Object({}), async execute() { const result = await queueListService(serviceContext(store())); return { content: [{ type: "text", text: result.length ? result.map((t: any) => `${t.taskId} ${t.agentId} ${t.status}`).join("\n") : "PAM queue is empty." }], details: { tasks: result } }; }, promptSnippet: "Advanced/exact-control tool: prefer compact pam_jobs action=list for normal queue/background inspection; this lists raw queued PAM tasks.", promptGuidelines: ["Use pam_jobs for normal queue and background state; use pam_queue only for raw pending task debugging."] });
+  registerPamTool({ name: "pam_run_show", label: "PAM Run Show", description: "Show a PAM run projection by runId.", parameters: Type.Object({ runId: Type.String(), live: Type.Optional(Type.Boolean()) }), async execute(_id, params) { const result = await showRunService(serviceContext(store()), params.runId, params.live); return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }], details: result as any }; }, promptSnippet: "Advanced/exact-control tool: prefer compact pam_jobs status or /pam inspect for normal run status; this shows a durable PAM run projection by runId.", promptGuidelines: ["Use /pam inspect run:<id> for human debugging and pam_jobs for compact job status; use pam_run_show only when raw projection details are required."] });
+  registerPamTool({ name: "pam_dispatch_task", label: "PAM Dispatch Task", description: "Dispatch one queued PAM task through the SDK backend.", parameters: Type.Object({ taskId: Type.Optional(Type.String()), dryRun: Type.Optional(Type.Boolean()), timeoutMs: Type.Optional(Type.Number()) }), async execute(_id, params) { const result = await dispatchService(serviceContext(store()), params as any); const summary = result as any; return { content: [{ type: "text", text: `Dispatch ${summary.status ?? summary.exitCode ?? "complete"}: ${summary.summary ?? summary.outputRef ?? "complete"}` }], details: result as any }; }, promptSnippet: "Advanced queue-control tool: prefer pam_run/pam_flow for normal work; use pam_dispatch_task only to dispatch an already queued PAM task through the SDK backend.", promptGuidelines: ["Use pam_dispatch_task for explicit queue-backed SDK dispatch, not for normal agent execution."] });
 }

@@ -1,0 +1,73 @@
+export type PamRunParams = {
+  target: string;
+  input?: string | Record<string, unknown> | unknown;
+  inputMode?: "auto" | "text" | "json";
+  execution?: "sync" | "background";
+  policy?: string;
+  context?: "fresh" | "fork";
+  timeoutMs?: number;
+  artifacts?: string[];
+  model?: string;
+  cwd?: string;
+};
+
+export type PamFlowParams = {
+  mode: "natural" | "typescript";
+  action: "preview" | "run" | "draft";
+  spec: string;
+  input?: string | Record<string, unknown> | unknown;
+  name?: string;
+  policy?: string;
+  timeoutMs?: number;
+  approval?: "required" | "allow-ephemeral";
+  previewHash?: string;
+};
+
+export type PamJobsParams = {
+  action: "list" | "status" | "await" | "interrupt" | "resume";
+  id?: string;
+  idKind?: "auto" | "backgroundId" | "invocationId" | "runId" | "taskId";
+  message?: string;
+  mode?: "soft" | "hard";
+  timeoutMs?: number;
+  pollIntervalMs?: number;
+  includeResult?: boolean;
+  maxResultBytes?: number;
+};
+
+export type PamDoctorParams = {
+  scope?: "all" | "registry" | "agent" | "workflow" | "policy" | "storage" | "runtime" | "daemon" | "sessions" | "artifacts" | "audit" | "ui";
+  id?: string;
+  fix?: "none" | "safe";
+  format?: "summary" | "detailed" | "json";
+};
+
+export type PamArtifactsParams = {
+  action: "read-ref" | "validate-ref" | "query-artifact" | "audit" | "schema-validate" | "session-search" | "session-excerpt";
+  ref?: unknown;
+  refs?: unknown[];
+  artifact?: unknown;
+  id?: string;
+  path?: string;
+  artifactId?: string;
+  artifactType?: string;
+  mimeType?: string;
+  maxBytes?: number;
+  verifySha256?: string;
+  sessionPath?: string;
+  runId?: string;
+  outDir?: string;
+  schemaPath?: string;
+  artifactPath?: string;
+  definition?: string;
+  query?: string;
+  root?: string;
+  aroundLine?: number;
+  contextLines?: number;
+  cwd?: string;
+};
+
+export type PamFacadeToolResult<TDetails = unknown> = {
+  content: Array<{ type: "text"; text: string }>;
+  details: TDetails;
+};
