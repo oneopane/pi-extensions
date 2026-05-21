@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { buildDurableExecutionIndex, DurableRuntimeControlService, InMemoryPamExecutionLog } from "../src/kernel";
-import { createRalphLikeLoopController, runRalphLikeLoop } from "../src/std";
+import { buildDurableExecutionIndex, DurableRuntimeControlService, InMemoryPamExecutionLog, MeshStoreExecutionLog } from "../src/kernel";
+import { serviceContext } from "../src/services/context";
+import { runProgramService } from "../src/services/programs";
+import { createRalphLikeLoopController, runRalphLikeLoop, runRalphLikePamLoop } from "../src/std";
+import { tempDurableStore } from "./helpers";
 import * as sdk from "../src/sdk";
 
 describe("standard Ralph-like loop behavior", () => {
@@ -35,7 +38,8 @@ describe("standard Ralph-like loop behavior", () => {
     expect(run.status).toBe("succeeded");
     expect(run.checkpointIds).toContain("loop-1:iteration:1:checkpoint");
     expect(run.observationIds).toContain("loop-1:reflection:1:observation");
-    expect(nodes.map(node => node.nodeType)).toEqual(["std.ralph.iteration", "std.ralph.iteration", "std.ralph.reflection"]);
+    expect(nodes.map(node => node.nodeType)).toEqual(["loop.iteration", "loop.iteration"]);
+    expect(index.events.filter(event => event.eventType === "pam.loop.iteration_completed").every(event => (event.payload as any).loopKind === "pamLoop")).toBe(true);
     expect(index.budgetLedgersById.get("budget:loop-1")?.used.loopIterations).toBe(2);
   });
 
@@ -73,8 +77,50 @@ describe("standard Ralph-like loop behavior", () => {
     expect((await controller.status()).cancelled).toBe(true);
   });
 
+  test("Ralph profile runs over pamLoop with durable generic loop nodes", async () => {
+    const { store } = await tempDurableStore("pam-ralph-profile-test-");
+    const log = new MeshStoreExecutionLog(store);
+    const flow = sdk.createFlow({ store, executionLog: log, flowId: "ralph-profile", programId: "std.ralph.loop", budget: { loopIterations: 10 } });
+    const result = await runRalphLikePamLoop({
+      flow,
+      log,
+      programRunId: "ralph-profile",
+      task: { title: "Profile over pamLoop", artifactRef: "artifact:task" },
+      initialState: { count: 0 },
+      maxIterations: 5,
+      reflectEvery: 2,
+      step: ({ iteration, state }) => ({ state: { count: state.count + 1 }, summary: `profile iteration ${iteration}`, artifactRefs: [`artifact:profile-${iteration}`], completed: iteration >= 1 }),
+      reflect: ({ iteration }) => ({ summary: `profile reflection ${iteration}`, refs: ["artifact:reflection"] })
+    });
+
+    expect(result.status).toBe("succeeded");
+    expect(result.iterations).toBe(2);
+    expect(result.state).toEqual({ count: 2 });
+    expect(result.checkpointIds).toHaveLength(2);
+    expect(result.observationIds).toHaveLength(3);
+
+    const index = buildDurableExecutionIndex(await log.read({ eventTypePrefix: "pam." }));
+    const nodes = index.nodeRunsByProgramRun.get("ralph-profile") ?? [];
+    expect(nodes.map(node => node.nodeType)).toEqual(["loop.iteration", "loop.iteration"]);
+    expect(index.events.filter(event => event.eventType === "pam.loop.iteration_completed").every(event => (event.payload as any).status === "succeeded")).toBe(true);
+    expect(index.budgetLedgersById.get("budget:ralph-profile")?.used.loopIterations).toBe(2);
+  });
+
+  test("std.ralph.loop standard program is implemented by the pamLoop profile", async () => {
+    const { store } = await tempDurableStore("pam-std-ralph-profile-test-");
+    const result = await runProgramService(serviceContext(store), { program: "std.ralph.loop", input: { task: "standard profile", maxIterations: 2, reflectEvery: 0 } });
+    expect(result.status).toBe("succeeded");
+    expect((result.output as any).state).toEqual({ lastIteration: 1 });
+
+    const index = buildDurableExecutionIndex(await new MeshStoreExecutionLog(store).read({ eventTypePrefix: "pam." }));
+    const nodes = index.nodeRunsByProgramRun.get(result.programRunId) ?? [];
+    expect(nodes.filter(node => node.nodeType === "loop.iteration")).toHaveLength(2);
+    expect(nodes.some(node => node.nodeType === "std.ralph.iteration")).toBe(false);
+  });
+
   test("is exported through the additive standard behavior surface", () => {
     expect(typeof sdk.runRalphLikeLoop).toBe("function");
+    expect(typeof sdk.runRalphLikePamLoop).toBe("function");
     expect(typeof sdk.createRalphLikeLoopController).toBe("function");
   });
 });

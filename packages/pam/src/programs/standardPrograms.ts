@@ -1,21 +1,21 @@
 import { z } from "zod";
-import { runRalphLikeLoop, runRlmWorkspace } from "../std";
+import { runRalphLikePamLoop, runRlmWorkspace } from "../std";
 import { toJsonSchema } from "../sdk/schema";
 import type { LoadedProgramDefinition } from "./types";
 
 const ralphInputSchema = z.object({
   task: z.string().describe("Task title or prompt for the loop"),
-  maxIterations: z.number().int().min(0).default(1),
-  reflectEvery: z.number().int().min(0).default(0),
+  maxIterations: z.number().int().min(0).optional().default(1),
+  reflectEvery: z.number().int().min(0).optional().default(0),
   initialState: z.unknown().describe("Initial JSON state").optional(),
   checklist: z.array(z.object({}).passthrough()).optional()
 }).passthrough();
 
 const rlmInputSchema = z.object({
   task: z.string().describe("Root workspace task"),
-  maxDepth: z.number().int().min(0).default(1),
-  maxCalls: z.number().int().min(0).default(1),
-  maxFanout: z.number().int().min(0).default(0),
+  maxDepth: z.number().int().min(0).optional().default(1),
+  maxCalls: z.number().int().min(0).optional().default(1),
+  maxFanout: z.number().int().min(0).optional().default(0),
   rootPayload: z.unknown().optional(),
   agentId: z.string().optional()
 }).passthrough();
@@ -36,7 +36,8 @@ export function standardProgramDefinitions(): LoadedProgramDefinition[] {
       labels: ["std", "loop", "ralph"],
       async standardRunner(ctx) {
         const input = record(ctx.input);
-        return runRalphLikeLoop({
+        return runRalphLikePamLoop({
+          flow: ctx.flow,
           log: ctx.serviceContext.executionLog ?? new (await import("../kernel")).MeshStoreExecutionLog(ctx.serviceContext.store),
           programRunId: ctx.programRunId,
           programId: "std.ralph.loop",
