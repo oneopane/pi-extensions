@@ -239,6 +239,9 @@ export async function pamLoop<TInput, TState, TWorkItem, TProgramInput, TProgram
     nodeRunId: iteration.nodeRunId
   });
 
+  let finalOutput: TOutput | undefined;
+  let finalOutputComputed = false;
+
   const terminalRecord = (iteration: LoopIterationContext<PamLoopIterationRecord<TState, TWorkItem, TProgramInput, TProgramOutput>>, status: PamLoopStatus, summary?: string, error?: string, metadata?: Json): PamLoopIterationRecord<TState, TWorkItem, TProgramInput, TProgramOutput> => ({
     loopKind: "pamLoop",
     iteration: iteration.index,
@@ -251,6 +254,26 @@ export async function pamLoop<TInput, TState, TWorkItem, TProgramInput, TProgram
     metadata,
     state: state === undefined ? undefined : snapshot(state, snapshotMode)
   });
+
+  const computeFinalOutput = async (iteration: LoopIterationContext<PamLoopIterationRecord<TState, TWorkItem, TProgramInput, TProgramOutput>>, history: Array<PamLoopIterationRecord<TState, TWorkItem, TProgramInput, TProgramOutput>>): Promise<{ ok: true } | { ok: false; status: PamLoopStatus; error: string }> => {
+    try {
+      finalOutput = parseWithSchema(options.schemas?.output, options.finalize ? await options.finalize({ flow: options.flow, input, programRunId, label: options.label, state, iteration: history.length, history, previous: history.at(-1), nodeId: iteration.nodeId, nodeRunId: iteration.nodeRunId }) : state as unknown as TOutput, "output");
+      finalOutputComputed = true;
+      return { ok: true };
+    } catch (error) {
+      const failure = loopError(error);
+      finalOutput = undefined;
+      finalOutputComputed = true;
+      return { ok: false, status: failure.status, error: failure.error };
+    }
+  };
+
+  const finalizeTerminalRecord = async (iteration: LoopIterationContext<PamLoopIterationRecord<TState, TWorkItem, TProgramInput, TProgramOutput>>, record: PamLoopIterationRecord<TState, TWorkItem, TProgramInput, TProgramOutput>): Promise<PamLoopIterationRecord<TState, TWorkItem, TProgramInput, TProgramOutput>> => {
+    if (record.status !== "succeeded") return record;
+    const finalized = await computeFinalOutput(iteration, [...iteration.history, record]);
+    if (finalized.ok === true) return record;
+    return { ...record, status: finalized.status, done: true, summary: record.summary, error: finalized.error };
+  };
 
   const recordSideEffects = async (record: PamLoopIterationRecord<TState, TWorkItem, TProgramInput, TProgramOutput>, reduction: PamLoopReduction<TState>, beforeState: TState): Promise<void> => {
     const refs = dedupe([...(reduction.refs ?? []), ...(record.result?.refs ?? [])]);
@@ -286,13 +309,14 @@ export async function pamLoop<TInput, TState, TWorkItem, TProgramInput, TProgram
 
   const loop = await options.flow.loop<PamLoopIterationRecord<TState, TWorkItem, TProgramInput, TProgramOutput>>({
     maxIterations: preflightError ? 1 : options.maxIterations,
+    loopKind: "pamLoop",
     body: async iteration => {
       if (preflightError) return terminalRecord(iteration, preflightError.status, undefined, preflightError.error);
       try {
         const base = stateContext(iteration);
-        if (await options.until?.(base)) return terminalRecord(iteration, "succeeded", "until condition met");
+        if (await options.until?.(base)) return finalizeTerminalRecord(iteration, terminalRecord(iteration, "succeeded", "until condition met"));
         const next = await options.next(base);
-        if (next.kind === "done") return terminalRecord(iteration, "succeeded", next.reason, undefined, next.metadata);
+        if (next.kind === "done") return finalizeTerminalRecord(iteration, terminalRecord(iteration, "succeeded", next.reason, undefined, next.metadata));
 
         const item = parseWithSchema(options.schemas?.workItem, next.item, "workItem");
         const mapContext: PamLoopMapContext<TInput, TState, TWorkItem> = { ...base, item, itemId: next.itemId, itemSummary: next.summary, itemMetadata: next.metadata };
@@ -328,8 +352,9 @@ export async function pamLoop<TInput, TState, TWorkItem, TProgramInput, TProgram
           record.done = true;
           record.summary ??= "until condition met";
         }
-        await recordSideEffects(record, reduction, beforeState);
-        return record;
+        const finalizedRecord = record.done || iteration.index + 1 >= options.maxIterations ? await finalizeTerminalRecord(iteration, record) : record;
+        await recordSideEffects(finalizedRecord, reduction, beforeState);
+        return finalizedRecord;
       } catch (error) {
         const failure = loopError(error);
         return terminalRecord(iteration, failure.status, undefined, failure.error);
@@ -339,15 +364,16 @@ export async function pamLoop<TInput, TState, TWorkItem, TProgramInput, TProgram
   });
 
   let status: PamLoopStatus = loop.status === "succeeded" ? (loop.last?.status as PamLoopStatus | undefined) ?? "succeeded" : loop.status;
-  let output: TOutput;
   let finalError = loop.last?.error;
-  try {
-    output = parseWithSchema(options.schemas?.output, options.finalize ? await options.finalize({ flow: options.flow, input, programRunId, label: options.label, state, iteration: loop.iterations, history: loop.history, previous: loop.last }) : state as unknown as TOutput, "output");
-  } catch (error) {
-    const failure = loopError(error);
-    status = failure.status;
-    finalError = failure.error;
-    output = undefined as TOutput;
+  if (!finalOutputComputed) {
+    try {
+      finalOutput = parseWithSchema(options.schemas?.output, options.finalize ? await options.finalize({ flow: options.flow, input, programRunId, label: options.label, state, iteration: loop.iterations, history: loop.history, previous: loop.last }) : state as unknown as TOutput, "output");
+    } catch (error) {
+      const failure = loopError(error);
+      status = failure.status;
+      finalError = failure.error;
+      finalOutput = undefined;
+    }
   }
 
   return {
@@ -355,7 +381,7 @@ export async function pamLoop<TInput, TState, TWorkItem, TProgramInput, TProgram
     status,
     iterations: loop.iterations,
     state,
-    output,
+    output: finalOutput as TOutput,
     history: loop.history as Array<PamLoopIterationRecord<TState, unknown, unknown, unknown>>,
     flowGraphRef: loop.flowGraphRef,
     checkpointIds,

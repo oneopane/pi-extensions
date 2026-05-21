@@ -155,8 +155,76 @@ describe("pamLoop", () => {
     expect(reduced).toBe(false);
   });
 
-  test("agent runner normalizes flow.call results", async () => {
-    const { flow } = await setup("pam-loop-agent-runner");
+  test("validates final output before emitting the durable terminal status", async () => {
+    const { store, flow } = await setup("invalid-final-output-loop-agent");
+    const result = await pamLoop({
+      flow,
+      input: {},
+      maxIterations: 1,
+      schemas: { output: z.object({ ok: z.boolean() }) },
+      initialState: () => ({ done: false }),
+      next: () => ({ kind: "item", item: "work" }),
+      map: ({ item }) => ({ item }),
+      run: () => ({ status: "succeeded", output: { ok: true } }),
+      reduce: () => ({ state: { done: true }, done: true }),
+      finalize: () => ({ ok: "nope" } as any)
+    });
+
+    expect(result.status).toBe("output_invalid");
+    expect(result.error).toContain("output schema validation failed");
+    const index = buildDurableExecutionIndex(await new MeshStoreExecutionLog(store).read({ eventTypePrefix: "pam." }));
+    expect(index.programRunsById.get(flow.flowId)?.status).toBe("output_invalid");
+  });
+
+  test("reports schema failures at state, work item, and program input boundaries", async () => {
+    const { flow: stateFlow } = await setup("invalid-state-loop-agent");
+    const invalidState = await pamLoop({
+      flow: stateFlow,
+      input: {},
+      maxIterations: 1,
+      schemas: { state: z.object({ count: z.number() }) },
+      initialState: () => ({ count: 0 }),
+      next: () => ({ kind: "item", item: "work" }),
+      map: ({ item }) => ({ item }),
+      run: () => ({ status: "succeeded", output: {} }),
+      reduce: () => ({ state: { count: "bad" } as any, done: true })
+    });
+    expect(invalidState.status).toBe("output_invalid");
+    expect(invalidState.error).toContain("state schema validation failed");
+
+    const { flow: workItemFlow } = await setup("invalid-work-item-loop-agent");
+    const invalidWorkItem = await pamLoop({
+      flow: workItemFlow,
+      input: {},
+      maxIterations: 1,
+      schemas: { workItem: z.number() },
+      initialState: () => ({}),
+      next: () => ({ kind: "item", item: "bad" as any }),
+      map: ({ item }) => item,
+      run: () => ({ status: "succeeded", output: {} }),
+      reduce: ({ state }) => ({ state, done: true })
+    });
+    expect(invalidWorkItem.status).toBe("output_invalid");
+    expect(invalidWorkItem.error).toContain("workItem schema validation failed");
+
+    const { flow: programInputFlow } = await setup("invalid-program-input-loop-agent");
+    const invalidProgramInput = await pamLoop({
+      flow: programInputFlow,
+      input: {},
+      maxIterations: 1,
+      schemas: { programInput: z.object({ value: z.number() }) },
+      initialState: () => ({}),
+      next: () => ({ kind: "item", item: "work" }),
+      map: () => ({ value: "bad" } as any),
+      run: () => ({ status: "succeeded", output: {} }),
+      reduce: ({ state }) => ({ state, done: true })
+    });
+    expect(invalidProgramInput.status).toBe("output_invalid");
+    expect(invalidProgramInput.error).toContain("programInput schema validation failed");
+  });
+
+  test("agent runner normalizes flow.call results and records loop child session grouping metadata", async () => {
+    const { store, flow } = await setup("pam-loop-agent-runner");
     const result = await pamLoop({
       flow,
       input: { task: "call agent" },
@@ -171,6 +239,20 @@ describe("pamLoop", () => {
     expect(result.status).toBe("succeeded");
     expect(result.state.summaries).toEqual(["agent ok"]);
     expect(result.history[0].result?.invocationId).toBeTruthy();
+
+    const index = buildDurableExecutionIndex(await new MeshStoreExecutionLog(store).read({ eventTypePrefix: "pam." }));
+    const nodes = index.nodeRunsByProgramRun.get(flow.flowId) ?? [];
+    const iterationNodeRunId = result.history[0].nodeRunId;
+    const callNode = nodes.find(node => node.nodeType === "call" && node.invocationId === result.history[0].result?.invocationId);
+    expect(callNode?.parentNodeRunId).toBe(iterationNodeRunId);
+
+    const binding = (index.sessionBindingsByRun.get(flow.flowId) ?? []).find(binding => binding.nodeRunId === callNode?.nodeRunId);
+    expect(binding?.metadata).toMatchObject({
+      loopKind: "pamLoop",
+      iteration: 0,
+      iterationNodeRunId,
+      invocationId: result.history[0].result?.invocationId
+    });
   });
 
   test("flow runner can execute existing flow compositions per work item", async () => {

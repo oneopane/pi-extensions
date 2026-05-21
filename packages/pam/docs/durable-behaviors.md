@@ -23,7 +23,7 @@ Use `pamLoop(...)` for new iterative orchestration when the reducer/state/work-i
 `ralphLikeLoopExample()` uses the existing `runRalphLikeLoop()` compatibility API. Built-in `std.ralph.loop` is now implemented as a Ralph profile over `pamLoop(...)`; the standalone compatibility helper remains available for legacy callers and recursive helpers while migration continues. Ralph behavior records:
 
 - `pam.program_run.started/completed`
-- generic `loop.iteration` NodeRuns when run through the profile, or legacy `std.ralph.iteration`/`std.ralph.reflection` NodeRuns for the compatibility helper
+- generic `loop.iteration` NodeRuns from both the profile and the `runRalphLikeLoop()` compatibility wrapper
 - per-iteration checkpoints
 - observation envelopes
 - budget consumption

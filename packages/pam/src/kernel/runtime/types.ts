@@ -1,7 +1,7 @@
 import type { Json } from "../../types";
 import type { PamExecutionEvent } from "../events";
 
-export type DurableRunStatus = "queued" | "running" | "succeeded" | "failed" | "paused" | "cancelled" | "exhausted";
+export type DurableRunStatus = "queued" | "running" | "succeeded" | "failed" | "paused" | "cancelled" | "exhausted" | "output_invalid";
 export type DurableNodeStatus = "running" | "succeeded" | "failed" | "cancelled";
 
 export interface ProgramRunProjection {

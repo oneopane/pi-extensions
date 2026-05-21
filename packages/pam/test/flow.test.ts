@@ -285,6 +285,16 @@ describe("flow.call execution objects", () => {
     expect(seen[0].untilNodeRunId).toBeUndefined();
   });
 
+  test("loop propagates timeout as a terminal status", async () => {
+    const { flow } = await setup("loop-timeout-agent");
+    const result = await flow.loop({
+      maxIterations: 3,
+      body: ctx => ({ status: "timeout" as const, index: ctx.index })
+    });
+    expect(result.status).toBe("timeout");
+    expect(result.iterations).toBe(1);
+  });
+
   test("loop maps paused control state to a paused result", async () => {
     const { store, flow } = await setup("loop-paused-agent");
     await flow.pause("operator hold");

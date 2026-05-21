@@ -37,12 +37,13 @@ export type AwaitedFlow<T> = T extends FlowCallBuilder<infer U> ? FlowCallResult
 export interface ChainBuilder<TState extends Record<string, unknown> = {}> { step<TKey extends string, TResult>(name: TKey, run: (state: TState) => TResult | Promise<TResult>): ChainBuilder<TState & Record<TKey, AwaitedFlow<TResult>>>; run(): Promise<ChainResult<TState>> }
 export interface ParallelOptions { mode?: ParallelMode; maxConcurrency?: number; quorum?: number }
 export interface LoopIterationContext<T> { index: number; nodeId: string; nodeRunId: string; previous?: T; history: T[] }
-export interface LoopOptions<T> { maxIterations: number; body: (iteration: LoopIterationContext<T>) => T | Promise<T>; until?: (result: T, iteration: LoopIterationContext<T>) => boolean | Promise<boolean> }
+export interface LoopOptions<T> { maxIterations: number; body: (iteration: LoopIterationContext<T>) => T | Promise<T>; until?: (result: T, iteration: LoopIterationContext<T>) => boolean | Promise<boolean>; loopKind?: string }
 export interface FlowCheckpointOptions { nodeRunId?: string; checkpointId?: string; stateRef?: string }
 export interface FlowObservationOptions extends ObservationEnvelopeInput {}
 export type FlowTerminalMode = "auto" | "external";
 export interface FlowRuntime { readonly flowId: Id; call<TOutput = unknown>(agentId: string, input: unknown, options?: FlowCallOptions): FlowCallBuilder<TOutput>; spawn(agentId: string, input: unknown, options?: FlowCallOptions): FlowSpawnBuilder; await<TOutput = unknown>(handle: FlowSpawnHandle | PamSpawnAgentResult["handle"] | { backgroundId?: Id; invocationId?: Id; runId?: Id }, options?: FlowAwaitOptions): Promise<FlowAwaitResult<TOutput>>; send(agentId: string, message: string, options?: FlowSendOptions): Promise<FlowSendResult>; chain(): ChainBuilder; parallel<T extends Record<string, FlowCallBuilder<any>>>(calls: T, options?: ParallelOptions): Promise<ParallelResult<T>>; loop<T>(options: LoopOptions<T>): Promise<LoopResult<T>>; checkpoint(label?: string, metadata?: Json, options?: FlowCheckpointOptions): Promise<string>; observe(input: FlowObservationOptions): Promise<ObservationEnvelopeProjection>; pause(reason?: string): Promise<void>; resume(reason?: string): Promise<void>; cancel(reason?: string): Promise<void>; thread(name: string): FlowRuntime; forkFrom(resultOrInvocation: FlowCallResult<any> | PamCallAgentResult | string): FlowRuntime }
-export interface CreateFlowOptions { store?: MeshStore; cwd?: string; flowId?: string; parentInvocationId?: string; callerAgentId?: string; threadName?: string; forkedFromInvocationId?: string; cancelRef?: { cancelled: boolean }; executionLog?: PamExecutionLog; piSessionLog?: PiSessionExecutionLogOptions; budget?: BudgetLimits; budgetLedgerId?: string; parentBudgetLedgerId?: string; programId?: string; programInput?: Json; parentProgramRunId?: string; terminalMode?: FlowTerminalMode; runState?: { programStarted: boolean; budgetAllocated?: boolean; terminalEmitted?: boolean; terminalSuppressionDepth?: number } }
+interface FlowNodeScope { parentNodeRunId: string; metadata?: Json }
+export interface CreateFlowOptions { store?: MeshStore; cwd?: string; flowId?: string; parentInvocationId?: string; callerAgentId?: string; threadName?: string; forkedFromInvocationId?: string; cancelRef?: { cancelled: boolean }; executionLog?: PamExecutionLog; piSessionLog?: PiSessionExecutionLogOptions; budget?: BudgetLimits; budgetLedgerId?: string; parentBudgetLedgerId?: string; programId?: string; programInput?: Json; parentProgramRunId?: string; terminalMode?: FlowTerminalMode; runState?: { programStarted: boolean; budgetAllocated?: boolean; terminalEmitted?: boolean; terminalSuppressionDepth?: number; nodeScopeStack?: FlowNodeScope[] } }
 
 interface FlowGraphNode { id: string; type: string; label?: string; invocationId?: string; runId?: string; status?: string }
 interface FlowGraphEdge { from: string; to: string; type: string }
@@ -130,7 +131,7 @@ class FlowCall<TOutput> implements FlowCallBuilder<TOutput> {
     const run = (async () => {
       queue.push(event(this.runtime.flowId, "flow.call.started", { agentId: this.agentId, detail: { input: asJson(this.input), thread: this.runtime.threadName, forkedFromInvocationId: this.runtime.forkedFromInvocationId } }));
       const allowAfterLocalCancel = !this.runtime.isCancelled();
-      const nodeStarted = this.runtime.startNodeRun(nodeRunId, "call", { nodeId: `call:${this.agentId}`, agentId: this.agentId, input: asJson(this.input), threadName: this.runtime.threadName, forkedFromInvocationId: this.runtime.forkedFromInvocationId }, { allowAfterLocalCancel });
+      const nodeStarted = this.runtime.startNodeRun(nodeRunId, "call", this.runtime.withCurrentNodeScope({ nodeId: `call:${this.agentId}`, agentId: this.agentId, input: asJson(this.input), threadName: this.runtime.threadName, forkedFromInvocationId: this.runtime.forkedFromInvocationId }), { allowAfterLocalCancel });
       let nodeStartedDone = false;
       try {
         await nodeStarted;
@@ -230,7 +231,7 @@ class FlowRuntimeImpl implements FlowRuntime {
   private readonly budgets: DurableBudgetService;
   private readonly sessionContext: DurableSessionContextService;
   private cancelRef: { cancelled: boolean };
-  private runState: { programStarted: boolean; budgetAllocated?: boolean; terminalEmitted?: boolean; terminalSuppressionDepth?: number };
+  private runState: NonNullable<CreateFlowOptions["runState"]>;
   constructor(private options: CreateFlowOptions = {}) { this.store = options.store ?? new MeshStore(DEFAULT_STORE_DIR, options.cwd ?? process.cwd()); this.flowId = options.flowId ?? `flow-${randomUUID()}`; this.threadName = options.threadName; this.forkedFromInvocationId = options.forkedFromInvocationId; this.cancelRef = options.cancelRef ?? { cancelled: false }; const ambient = currentServiceContextOptions(); this.executionLog = options.executionLog ?? (options.piSessionLog ? new PiSessionExecutionLog(options.piSessionLog) : ambient.executionLog ?? new MeshStoreExecutionLog(this.store)); this.control = new DurableRuntimeControlService(this.executionLog); this.budgets = new DurableBudgetService(this.executionLog); this.sessionContext = new DurableSessionContextService(this.executionLog, this.budgets); this.runState = options.runState ?? { programStarted: false }; }
   isCancelled(): boolean { return this.cancelRef.cancelled; }
   async requestCancel(reason = "Cancelled by flow execution"): Promise<void> { this.cancelRef.cancelled = true; await this.control.cancelProgramRun(this.flowId, { reason }); }
@@ -285,7 +286,7 @@ class FlowRuntimeImpl implements FlowRuntime {
       this.runState.terminalEmitted = true;
       return;
     }
-    await this.executionLog.append("pam.program_run.failed", { programRunId: this.flowId, error: status, output }, { eventId: `${this.flowId}:program_run.failed:${randomUUID()}`, causality: { programRunId: this.flowId } });
+    await this.executionLog.append("pam.program_run.failed", { programRunId: this.flowId, status, error: status, output }, { eventId: `${this.flowId}:program_run.failed:${randomUUID()}`, causality: { programRunId: this.flowId } });
     this.runState.terminalEmitted = true;
   }
   async withProgramTerminalSuppressed<T>(run: () => Promise<T>): Promise<T> {
@@ -293,13 +294,27 @@ class FlowRuntimeImpl implements FlowRuntime {
     try { return await run(); }
     finally { this.runState.terminalSuppressionDepth = Math.max(0, (this.runState.terminalSuppressionDepth ?? 1) - 1); }
   }
+  private currentNodeScope(): FlowNodeScope | undefined { return this.runState.nodeScopeStack?.[this.runState.nodeScopeStack.length - 1]; }
+  async withNodeScope<T>(scope: FlowNodeScope, run: () => Promise<T>): Promise<T> {
+    this.runState.nodeScopeStack ??= [];
+    this.runState.nodeScopeStack.push(scope);
+    try { return await run(); }
+    finally { this.runState.nodeScopeStack?.pop(); }
+  }
+  withCurrentNodeScope(detail: Record<string, unknown>): Record<string, unknown> {
+    const scope = this.currentNodeScope();
+    return scope ? { parentNodeRunId: scope.parentNodeRunId, ...detail } : detail;
+  }
+  withCurrentNodeScopeMetadata(metadata: Record<string, unknown>): Json {
+    return { ...(this.currentNodeScope()?.metadata as Record<string, unknown> | undefined), ...metadata } as Json;
+  }
   async recordBudgetUsage(nodeRunId: string, usage: Json | undefined): Promise<void> {
     const delta = budgetUsageDeltaFromUsage(usage);
     if (Object.keys(delta).length) await this.budgets.consume(this.flowId, delta, { ledgerId: this.options.budgetLedgerId, nodeRunId, primitive: "usage", enforce: false });
   }
   async recordAgentSession(nodeRunId: string, result: FlowCallResult<any>, agentId: string): Promise<void> {
     if (!result.sessionRef?.sessionId && !result.sessionRef?.sessionPath) return;
-    await this.sessionContext.selectAgentSession(this.flowId, { nodeRunId, agentId, mode: this.forkedFromInvocationId ? "fork" : "auto", sessionId: result.sessionRef.sessionId, sessionPath: result.sessionRef.sessionPath, metadata: { invocationId: result.invocationId, runId: result.runId, taskId: result.taskId, bindingStatus: result.sessionRef.bindingStatus, interactable: result.sessionRef.interactable } });
+    await this.sessionContext.selectAgentSession(this.flowId, { nodeRunId, agentId, mode: this.forkedFromInvocationId ? "fork" : "auto", sessionId: result.sessionRef.sessionId, sessionPath: result.sessionRef.sessionPath, metadata: this.withCurrentNodeScopeMetadata({ invocationId: result.invocationId, runId: result.runId, taskId: result.taskId, bindingStatus: result.sessionRef.bindingStatus, interactable: result.sessionRef.interactable }) });
   }
   async checkpoint(label?: string, metadata?: Json, options: FlowCheckpointOptions = {}): Promise<string> {
     await this.ensureProgramRunStarted();
@@ -388,7 +403,7 @@ class FlowRuntimeImpl implements FlowRuntime {
       let result: T;
       let resultStatus = "failed";
       try {
-        result = await this.withProgramTerminalSuppressed(() => Promise.resolve(options.body(iterationContext())));
+        result = await this.withNodeScope({ parentNodeRunId: nodeRunId, metadata: options.loopKind ? { loopKind: options.loopKind, iteration: index, iterationNodeRunId: nodeRunId } as Json : undefined }, () => this.withProgramTerminalSuppressed(() => Promise.resolve(options.body(iterationContext()))));
         history.push(result);
         resultStatus = typeof result === "object" && result && "status" in result ? String((result as any).status) : "succeeded";
       } catch (error) {
@@ -417,12 +432,12 @@ class FlowRuntimeImpl implements FlowRuntime {
   forkFrom(resultOrInvocation: FlowCallResult<any> | PamCallAgentResult | string): FlowRuntime { return new FlowRuntimeImpl({ ...this.options, store: this.store, flowId: this.flowId, parentInvocationId: invocationIdFrom(resultOrInvocation), forkedFromInvocationId: invocationIdFrom(resultOrInvocation), cancelRef: this.cancelRef, executionLog: this.executionLog, runState: this.runState }); }
   async spawnNow(agentId: string, input: unknown, options: FlowCallOptions): Promise<FlowSpawnHandle> {
     const nodeRunId = `node-${randomUUID()}`;
-    await this.startNodeRun(nodeRunId, "spawn", { nodeId: `spawn:${agentId}`, agentId, input: asJson(input), threadName: this.threadName, forkedFromInvocationId: this.forkedFromInvocationId });
+    await this.startNodeRun(nodeRunId, "spawn", this.withCurrentNodeScope({ nodeId: `spawn:${agentId}`, agentId, input: asJson(input), threadName: this.threadName, forkedFromInvocationId: this.forkedFromInvocationId }));
     try {
       const request = await this.spawnRequest(agentId, input, options);
       const raw = await spawnAgentService(serviceContext(this.store, { executionLog: this.executionLog }), request);
       const handle: FlowSpawnHandle = { backgroundId: raw.backgroundId, invocationId: raw.invocationId, runId: raw.runId, taskId: raw.taskId, agent: raw.agent, status: raw.status, session: raw.session, manifestRef: raw.manifestRef, raw };
-      await this.sessionContext.selectAgentSession(this.flowId, { nodeRunId, agentId, mode: this.forkedFromInvocationId ? "fork" : "auto", sessionId: raw.session.sessionId, sessionPath: raw.session.sessionPath, metadata: { invocationId: raw.invocationId, runId: raw.runId, taskId: raw.taskId, backgroundId: raw.backgroundId, bindingStatus: raw.session.bindingStatus, interactable: raw.session.interactable } });
+      await this.sessionContext.selectAgentSession(this.flowId, { nodeRunId, agentId, mode: this.forkedFromInvocationId ? "fork" : "auto", sessionId: raw.session.sessionId, sessionPath: raw.session.sessionPath, metadata: this.withCurrentNodeScopeMetadata({ invocationId: raw.invocationId, runId: raw.runId, taskId: raw.taskId, backgroundId: raw.backgroundId, bindingStatus: raw.session.bindingStatus, interactable: raw.session.interactable }) });
       await this.store.record("pam.flow.child_invocation", [{ flowId: this.flowId, invocationId: raw.invocationId, runId: raw.runId, taskId: raw.taskId, backgroundId: raw.backgroundId, agentId, status: raw.status, parentInvocationId: this.options.parentInvocationId, threadName: this.threadName, forkedFromInvocationId: this.forkedFromInvocationId }], { runId: raw.runId, inputs: [{ flowId: this.flowId, agentId, backgroundId: raw.backgroundId }], causality: { runId: raw.runId, taskId: raw.taskId } });
       await this.finishNodeRun(nodeRunId, "succeeded", { nodeId: `spawn:${agentId}`, nodeType: "spawn", agentId, invocationId: raw.invocationId, runId: raw.runId, taskId: raw.taskId, backgroundId: raw.backgroundId, output: asJson(handle) });
       return handle;

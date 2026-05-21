@@ -125,7 +125,8 @@ function updateProgramRun(index: DurableExecutionIndex, event: PamExecutionEvent
   };
   if (event.eventType === "pam.program_run.started" && run.lastEventId === event.eventId) run.status = "running";
   else if (terminal[event.eventType]) {
-    const next = terminal[event.eventType];
+    const failedStatus = str(p.status) ?? str(p.error);
+    const next = event.eventType === "pam.program_run.failed" && failedStatus === "output_invalid" ? "output_invalid" as DurableRunStatus : terminal[event.eventType];
     if (!(run.status === "cancelled" && next !== "cancelled")) run.status = next;
     if (next === "running") run.completedAt = undefined;
   }
