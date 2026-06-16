@@ -3,6 +3,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { workflowRunRegistry } from "../src/run-registry.js";
 import { createWorkflowTool } from "../src/workflow-tool.js";
 
 test("createWorkflowTool describes phases as optional and dynamic", () => {
@@ -83,13 +84,17 @@ test("createWorkflowTool still rejects scripts with no agent or loop work", asyn
     () =>
       tool.execute(
         "tool-call",
-        { script: "export const meta = { name: 'noop', description: 'No work' }\nreturn { ok: true }" },
+        { script: "export const meta = { name: 'noop_registry_failure', description: 'No work' }\nreturn { ok: true }" },
         undefined,
         undefined,
         { cwd: root } as any,
       ),
     /must call agent\(\) or loop\(\) at least once/,
   );
+  const run = workflowRunRegistry.list().find((item) => item.snapshot.name === "noop_registry_failure");
+  assert.ok(run);
+  assert.equal(run.status, "failed");
+  assert.match(run.error ?? "", /must call agent\(\) or loop\(\)/);
 });
 
 function loopOnlyScript(key: string): string {

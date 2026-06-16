@@ -45,6 +45,19 @@ The model will write a workflow script and call the `workflow` tool. Live progre
 
 Press `Esc` to cancel a running workflow. Active subagents are aborted and surfaced as skipped.
 
+### Workflow dashboard
+
+The dashboard server starts automatically when a workflow starts, and the live workflow box includes the dashboard URL and run id. Use `/workflows` or `/workflows:dashboard` to open the read-only browser dashboard for live and recent workflow runs. The view shows a sidebar of runs, run status/duration, phases, agents, durable loop actions, logs, and result previews.
+
+Security/lifecycle notes:
+
+- The server binds only to `127.0.0.1` and uses a random per-process query token for API and SSE access.
+- It has no mutating endpoints; it is a monitor, not an approval or management UI.
+- Run history is in-memory and current-process-only. Completed runs are retained with a bounded history and disappear when Pi exits.
+- When no workflows are active and no dashboard browser is connected, the server shuts down after an idle timeout (`PI_WORKFLOW_DASHBOARD_IDLE_MS`, default 10 minutes).
+- API payloads are preview/truncated for dashboard use. Prompts, logs, and results can still contain sensitive repository context, so avoid sharing dashboard URLs or browser history.
+- On macOS `/workflows` asks the system to open the browser automatically; elsewhere it prints/notifies the URL. Workflow start only auto-opens the browser when `PI_WORKFLOW_DASHBOARD_AUTO_OPEN=1` or `true`.
+
 ## Workflow script shape
 
 A workflow is plain JavaScript. The first statement must export literal metadata. `name` and `description` are required; `phases` is optional documentation for an expected outline. The live progress view is driven by `phase(...)` calls at runtime:
@@ -234,6 +247,8 @@ Subagents run in fresh in-memory Pi sessions. Direct `agent()` uses the standard
 | --- | --- |
 | `src/workflow.ts` | AST-validated parser and sandboxed workflow runtime. |
 | `src/workflow-tool.ts` | The Pi `workflow` tool, prompt guidelines, rendering, abort handling. |
+| `src/run-registry.ts` | In-memory, bounded workflow run registry used by the dashboard. |
+| `src/dashboard-server.ts` | Tokenized localhost read-only workflow dashboard and API/SSE server. |
 | `src/agent.ts` | `WorkflowAgent`, an in-memory Pi subagent runner. |
 | `src/structured-output.ts` | Terminating structured-output tool backed by TypeBox/JSON Schema. |
 | `src/loop.ts` | Durable loop runtime and agent-action execution. |
@@ -254,7 +269,7 @@ Parser unit tests live in `tests/workflow-parser.test.ts` and cover both accepte
 
 ## Status
 
-This is a prototype. It implements dynamic workflow scripts, subagents, parallel/pipeline, phases, abort, structured output, and the MVP durable `loop(...)` primitive. It does not yet implement a `/workflows` manager, approval gates, parallel loop actions, or worktree isolation.
+This is a prototype. It implements dynamic workflow scripts, subagents, parallel/pipeline, phases, abort, structured output, the MVP durable `loop(...)` primitive, and a read-only `/workflows` dashboard. It does not yet implement workflow management/mutation, approval gates, parallel loop actions, or worktree isolation.
 
 ## License
 

@@ -12,6 +12,7 @@ import {
   type WorkflowSnapshot,
 } from "./display.js";
 import type { LoopRuntimeEvent } from "./loop.js";
+import { ensureWorkflowDashboardServer, maybeOpenWorkflowDashboard, scheduleWorkflowDashboardIdleShutdown } from "./dashboard-server.js";
 import { workflowRunRegistry } from "./run-registry.js";
 import { parseWorkflowScript, runWorkflow, type WorkflowRunOptions, type WorkflowRunResult } from "./workflow.js";
 
@@ -83,7 +84,9 @@ export function createWorkflowTool(options: WorkflowToolOptions = {}): ToolDefin
     async execute(_toolCallId, params, signal, onUpdate, ctx) {
       const script = normalizeWorkflowScript(params.script);
       const parsed = parseWorkflowScript(script);
-      let snapshot: WorkflowSnapshot = createWorkflowSnapshot(parsed.meta);
+      const dashboard = await ensureWorkflowDashboardServer();
+      maybeOpenWorkflowDashboard(dashboard);
+      let snapshot: WorkflowSnapshot = { ...createWorkflowSnapshot(parsed.meta), dashboardUrl: dashboard.url };
       const runRecord = workflowRunRegistry.start(snapshot);
       snapshot = runRecord.snapshot;
       const display = createToolUpdateWorkflowDisplay(onUpdate, undefined, workflowDisplayOptions);
@@ -162,23 +165,28 @@ export function createWorkflowTool(options: WorkflowToolOptions = {}): ToolDefin
           }
           snapshot = recomputeWorkflowSnapshot(snapshot);
           workflowRunRegistry.complete(runRecord.runId, snapshot, "aborted", "Workflow was aborted");
+          scheduleWorkflowDashboardIdleShutdown();
           display.complete(snapshot);
           throw new Error("Workflow was aborted");
         }
         workflowRunRegistry.complete(runRecord.runId, snapshot, "failed", error instanceof Error ? error.message : String(error));
+        scheduleWorkflowDashboardIdleShutdown();
         throw error;
       }
 
       if (result.agentCount === 0 && result.loopCount === 0) {
-        throw new Error(
-          "workflow scripts must call agent() or loop() at least once; this workflow declared phases but did not run any subagents or durable loops",
-        );
+        const message =
+          "workflow scripts must call agent() or loop() at least once; this workflow declared phases but did not run any subagents or durable loops";
+        workflowRunRegistry.complete(runRecord.runId, snapshot, "failed", message);
+        scheduleWorkflowDashboardIdleShutdown();
+        throw new Error(message);
       }
 
       snapshot.result = result.result;
       snapshot.durationMs = result.durationMs;
       snapshot = recomputeWorkflowSnapshot(snapshot);
       workflowRunRegistry.complete(runRecord.runId, snapshot, "completed");
+      scheduleWorkflowDashboardIdleShutdown();
       display.complete(snapshot);
 
       return {

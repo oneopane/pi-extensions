@@ -40,6 +40,7 @@ export interface WorkflowLoopSnapshot {
 export interface WorkflowSnapshot {
   runId?: string;
   status?: "running" | "completed" | "failed" | "aborted";
+  dashboardUrl?: string;
   name: string;
   description?: string;
   phases: string[];
@@ -170,9 +171,11 @@ export function renderWorkflowLines(snapshot: WorkflowSnapshot, options: Workflo
   const loopSummary = snapshot.loops.length
     ? `, ${snapshot.loops.length} loop${snapshot.loops.length === 1 ? "" : "s"}`
     : "";
+  const ids = [snapshot.runId ? `run ${snapshot.runId}` : undefined, snapshot.dashboardUrl ? "web dashboard" : undefined].filter(Boolean).join(" · ");
   const lines = [
-    `◆ Workflow: ${snapshot.name} (${snapshot.doneCount}/${snapshot.agentCount} done${state}${loopSummary})`,
+    `◆ Workflow: ${snapshot.name} (${snapshot.doneCount}/${snapshot.agentCount} done${state}${loopSummary})${ids ? ` · ${ids}` : ""}`,
   ];
+  if (snapshot.dashboardUrl) lines.push(`  dashboard: ${snapshot.dashboardUrl}`);
 
   const agentPhaseNames = snapshot.agents
     .map((agent) => agent.phase)
