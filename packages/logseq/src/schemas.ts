@@ -34,6 +34,23 @@ export const SearchSchema = Type.Object(
   strict,
 );
 
+export const PageBlocksSchema = Type.Object(
+  {
+    graphRoot: Type.Optional(Type.String({ description: "Explicit Logseq graph root." })),
+    page: Type.String({ description: "Logseq page title." }),
+  },
+  strict,
+);
+
+export const BlockSearchSchema = Type.Object(
+  {
+    graphRoot: Type.Optional(Type.String({ description: "Explicit Logseq graph root." })),
+    query: Type.String({ description: "Literal text query for parsed Logseq blocks." }),
+    limit: Type.Optional(Type.Integer({ minimum: 1, maximum: 100, description: "Maximum block matches to return." })),
+  },
+  strict,
+);
+
 export const BlockInputSchema = Type.Object(
   {
     text: Type.String({ minLength: 1, description: "Block text." }),
@@ -77,6 +94,8 @@ export type GraphRefInput = { graphRoot?: string };
 export type PageRefInput = GraphRefInput & { page: string };
 export type JournalRefInput = GraphRefInput & { date?: string };
 export type SearchInput = GraphRefInput & { query: string; limit?: number };
+export type PageBlocksInput = GraphRefInput & { page: string };
+export type BlockSearchInput = GraphRefInput & { query: string; limit?: number };
 export type BlockInput = string | { text: string; children?: BlockInput[] };
 export type CreatePageInput = GraphRefInput & { page: string; content?: string; dryRun?: boolean };
 export type AppendToPageInput = GraphRefInput & { page: string; blocks: BlockInput[]; createIfMissing?: boolean; dryRun?: boolean };

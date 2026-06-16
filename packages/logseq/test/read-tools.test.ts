@@ -14,13 +14,16 @@ describe("Logseq read tools", () => {
       },
     } as any);
 
-    expect(tools.map((tool) => tool.name).slice(0, 5)).toEqual([
+    expect(tools.map((tool) => tool.name).slice(0, 8)).toEqual([
       "logseq_graph_info",
       "logseq_list_pages",
+      "logseq_list_journals",
       "logseq_read_page",
+      "logseq_get_page_blocks",
+      "logseq_search_blocks",
       "logseq_read_journal",
       "logseq_search",
     ]);
-    expect(commands).toEqual(["logseq", "logseq:bridge"]);
+    expect(commands).toEqual(["logseq"]);
   });
 });

@@ -3,8 +3,8 @@
 ## 1. Package role
 
 - Pi extension for safe Logseq graph interaction.
-- Phase 1 is filesystem-backed and treats Markdown/Org files in the selected graph root as source of truth.
-- Phase 2 live bridge work is forbidden until the Step 8 stop gate is explicitly approved by the user.
+- Direct graph tooling is filesystem-backed and treats Markdown/Org files in the selected graph root as source of truth.
+- Live bridge/plugin behavior has been removed from the package direction; do not add it back unless explicitly requested.
 
 ## 2. Surfaces
 
@@ -15,8 +15,8 @@
 ## 3. Operational boundary
 
 - Never mutate `~/.logseq/graphs/*.transit`, IndexedDB, Electron app support cache, or Logseq app source.
-- Do not inject JavaScript into Logseq outside the official plugin system.
-- Phase 1 mutations are limited to creating pages and appending to pages/journals under the graph root.
+- Do not inject JavaScript into Logseq.
+- Mutations are limited to creating pages and appending to pages/journals under the graph root until richer direct graph tools exist.
 - Keep path containment fail-closed, including traversal, absolute paths, and symlink escapes.
 
 ## 4. Testing
@@ -29,6 +29,6 @@
 ## 5. Common pitfalls
 
 - Hardcoding `~/Documents/logseq` as the only graph.
-- Writing outside `pages/` or `journals/` in Phase 1.
-- Reimplementing full mldoc parsing.
-- Starting Phase 2 bridge/plugin files before explicit approval.
+- Writing outside `pages/` or `journals/`.
+- Reimplementing full mldoc parsing before fixtures and direct graph semantics are documented.
+- Reintroducing live bridge/plugin files.
