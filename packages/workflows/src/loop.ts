@@ -1,6 +1,6 @@
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { TSchema } from "typebox";
-import type { AgentRunOptions, WorkflowAgent } from "./agent.js";
+import type { AgentRunOptions, WorkflowAgent, WorkflowAgentSessionEvent } from "./agent.js";
 import { hashLoopAction, isIncompleteWriteAction, LoopStore } from "./loop-store.js";
 import type {
   AgentLoopAction,
@@ -32,6 +32,7 @@ export interface LoopRuntimeOptions {
   now?: () => string;
   onAgentStart?: (event: { label: string; prompt: string; action: AgentLoopAction }) => void;
   onAgentEnd?: (event: { label: string; result: unknown; action: AgentLoopAction }) => void;
+  onAgentSessionEvent?: (event: { label: string; event: WorkflowAgentSessionEvent; action: AgentLoopAction }) => void;
   onLoopEvent?: (event: LoopRuntimeEvent) => void;
   log?: (message: string) => void;
 }
@@ -220,6 +221,9 @@ async function executeAgentAction<TState>(
       signal: options.signal,
       tools: createToolsForMode(options.cwd, action.mode),
       replaceTools: true,
+      onSessionEvent(event) {
+        options.onAgentSessionEvent?.({ label, event, action });
+      },
     } satisfies AgentRunOptions<any>);
     throwIfAborted(options.signal);
     await store.writeActionResult(action, result);

@@ -2,7 +2,7 @@ import vm from "node:vm";
 import type { Node } from "acorn";
 import { parse } from "acorn";
 import type { TSchema } from "typebox";
-import { WorkflowAgent, type WorkflowAgentOptions } from "./agent.js";
+import { WorkflowAgent, type WorkflowAgentOptions, type WorkflowAgentSessionEvent } from "./agent.js";
 import { createLoopRuntime, type LoopRuntimeEvent, type LoopRuntimeResult } from "./loop.js";
 import type { LoopSpec } from "./loop-types.js";
 import { sha256Json } from "./stable-json.js";
@@ -41,6 +41,7 @@ export interface WorkflowRunOptions extends WorkflowAgentOptions {
   onPhase?: (title: string) => void;
   onAgentStart?: (event: { label: string; phase?: string; prompt: string }) => void;
   onAgentEnd?: (event: { label: string; phase?: string; result: unknown }) => void;
+  onAgentSessionEvent?: (event: { label: string; phase?: string; event: WorkflowAgentSessionEvent }) => void;
   onLoopEvent?: (event: LoopRuntimeEvent) => void;
 }
 
@@ -150,6 +151,9 @@ export async function runWorkflow<T = unknown>(
           schema: normalizedOptions.schema,
           signal: options.signal,
           instructions: buildAgentInstructions(assignedPhase, normalizedOptions),
+          onSessionEvent(event: WorkflowAgentSessionEvent) {
+            options.onAgentSessionEvent?.({ label, phase: assignedPhase, event });
+          },
         } as any);
         throwIfAborted();
         state.spent += estimateTokens(result);
@@ -209,6 +213,10 @@ export async function runWorkflow<T = unknown>(
       loopAgentPhases.delete(event.label);
       state.spent += estimateTokens(event.result);
       options.onAgentEnd?.({ label: event.label, phase, result: event.result });
+    },
+    onAgentSessionEvent(event) {
+      const phase = loopAgentPhases.get(event.label) ?? state.currentPhase;
+      options.onAgentSessionEvent?.({ label: event.label, phase, event: event.event });
     },
   });
 

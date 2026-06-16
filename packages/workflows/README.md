@@ -47,7 +47,7 @@ Press `Esc` to cancel a running workflow. Active subagents are aborted and surfa
 
 ### Workflow dashboard
 
-The dashboard server starts automatically when a workflow starts, and the live workflow box includes the dashboard URL and run id. Use `/workflows` or `/workflows:dashboard` to open the read-only browser dashboard for live and recent workflow runs. The view shows a sidebar of runs, run status/duration, phases, agents, durable loop actions, logs, and result previews.
+The dashboard server starts automatically when a workflow starts, and the live workflow box includes the dashboard URL and run id. Use `/workflows` or `/workflows:dashboard` to open the read-only browser dashboard for live and recent workflow runs. The view shows a sidebar of runs, run status/duration, phases, agents, durable loop actions, logs, live subagent session events, tool activity, and result previews.
 
 Security/lifecycle notes:
 

@@ -150,6 +150,10 @@ export function createWorkflowTool(options: WorkflowToolOptions = {}): ToolDefin
             }
             update();
           },
+          onAgentSessionEvent(event) {
+            appendAgentSessionEvent(snapshot, event.label, event.event);
+            update();
+          },
           onLoopEvent(event) {
             applyLoopEvent(snapshot, event);
             update();
@@ -223,6 +227,14 @@ export function createWorkflowTool(options: WorkflowToolOptions = {}): ToolDefin
       return new Text(text?.type === "text" ? text.text : theme.fg("muted", "workflow"), 0, 0);
     },
   });
+}
+
+function appendAgentSessionEvent(snapshot: WorkflowSnapshot, label: string, event: Omit<NonNullable<WorkflowSnapshot["agents"][number]["sessionEvents"]>[number], "id">): void {
+  const agent = [...snapshot.agents].reverse().find((item) => item.label === label && item.status === "running") ?? [...snapshot.agents].reverse().find((item) => item.label === label);
+  if (!agent) return;
+  const events = agent.sessionEvents ?? [];
+  const next = { id: events.length + 1, ...event };
+  agent.sessionEvents = [...events, next].slice(-200);
 }
 
 function applyLoopEvent(snapshot: WorkflowSnapshot, event: LoopRuntimeEvent): void {

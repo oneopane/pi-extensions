@@ -5,6 +5,18 @@ export type WorkflowAgentStatus = "queued" | "running" | "done" | "error" | "ski
 export type WorkflowLoopStatus = "running" | "complete" | "blocked" | "failed" | "unknown";
 export type WorkflowLoopActionStatus = "running" | "done" | "cached" | "error" | "blocked" | "unknown";
 
+export interface WorkflowAgentSessionEventSnapshot {
+  id: number;
+  at: number;
+  type: string;
+  text?: string;
+  toolCallId?: string;
+  toolName?: string;
+  argsPreview?: string;
+  resultPreview?: string;
+  isError?: boolean;
+}
+
 export interface WorkflowAgentSnapshot {
   id: number;
   label: string;
@@ -17,6 +29,7 @@ export interface WorkflowAgentSnapshot {
   startedAt?: number;
   endedAt?: number;
   durationMs?: number;
+  sessionEvents?: WorkflowAgentSessionEventSnapshot[];
 }
 
 export interface WorkflowLoopActionSnapshot {
