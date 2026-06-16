@@ -21,6 +21,6 @@ describe("Logseq read tools", () => {
       "logseq_read_journal",
       "logseq_search",
     ]);
-    expect(commands).toEqual(["logseq"]);
+    expect(commands).toEqual(["logseq", "logseq:bridge"]);
   });
 });

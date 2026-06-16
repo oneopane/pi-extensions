@@ -128,10 +128,10 @@ Documentation expectations for every step:
 
 These are not blockers for Phase 1, but must be resolved before or during Step 9:
 
-- Whether Phase 2 uses WebSocket-only, HTTP+WebSocket, or a small JSON-RPC-like protocol over WebSocket.
-- Whether the Logseq plugin is build-free JavaScript or TypeScript bundled by a package-local build step.
-- Whether live bridge installation is manual documentation only or supported by a future helper command.
-- Whether live mutating tools should call `logseq.Editor.*` exclusively or expose a narrower high-level command set.
+- **Resolved recommendation:** Phase 2 should start with a small JSON-RPC-like protocol over a single localhost WebSocket. Keep HTTP+WebSocket as a fallback only if WebSocket-only debugging or plugin constraints prove problematic.
+- **Resolved recommendation:** Start with package-local plugin source and manual install documentation. Use build-free JavaScript only if the first plugin remains tiny; prefer a package-local TypeScript bundle once protocol/client code grows.
+- **Resolved recommendation:** Do not auto-install the Logseq plugin initially. A future helper command may copy/symlink the plugin only after the trust model and manual smoke are proven.
+- **Resolved recommendation:** Expose narrow high-level live tools only. Do not provide a generic `logseq.Editor.*` passthrough.
 
 ## Forbidden shortcuts
 
@@ -741,7 +741,7 @@ The bridge must expose local live Logseq capabilities without opening an unauthe
 
 ## Recommendation
 
-Use a JSON-RPC-like message envelope over WebSocket with:
+Use a JSON-RPC-like message envelope over a single localhost WebSocket. Pi should host the server on `127.0.0.1`; the Logseq plugin should connect outbound. Include:
 
 - protocol version;
 - request id;
@@ -752,13 +752,16 @@ Use a JSON-RPC-like message envelope over WebSocket with:
 - auth token/pairing secret;
 - explicit capabilities advertised by the plugin.
 
+Keep HTTP+WebSocket as a rejected/default-deferred alternative because it adds a second local control surface without clear initial value.
+
 ## Execution steps
 
 1. Define message schemas and TypeScript types.
 2. Define capability names, e.g. `current-context`, `editor-read`, `editor-write`, `datascript-query`.
 3. Define auth/token handling and local-only binding assumptions.
-4. Build fake server/client tests with no Logseq dependency.
-5. Record protocol decision and rejected alternatives.
+4. Define bounded serialization rules for Logseq entities, DataScript query results, errors, and truncation.
+5. Build fake server/client tests with no Logseq dependency.
+6. Record protocol decision and rejected alternatives.
 
 ## Acceptance criteria
 
@@ -815,7 +818,7 @@ The Pi extension runs inside Pi and can register tools/commands. It should start
 
 ## Recommendation
 
-Add commands such as `/logseq:bridge-start`, `/logseq:bridge-stop`, and `/logseq:bridge-status`. Do not automatically bind a port on extension load unless the user has opted in through documented configuration.
+Add commands such as `/logseq:bridge-start`, `/logseq:bridge-stop`, and `/logseq:bridge-status`. Do not automatically bind a port on extension load unless the user has opted in through documented configuration. Bind to `127.0.0.1` only, generate a high-entropy pairing token, and store the token in a user-private Pi-owned state/config location rather than in the Logseq graph.
 
 ## Execution steps
 
@@ -877,19 +880,20 @@ The plugin is the only approved way to access live Logseq state. It should not b
 
 ## Recommendation
 
-Start with a minimal plugin that connects, authenticates, advertises capabilities, and supports read-only live methods. Add write methods only after read-only bridge tests pass.
+Start with a minimal plugin that connects outbound to the Pi WebSocket bridge, authenticates, advertises capabilities, and supports read-only live methods. Add write methods only after read-only bridge tests pass. Manual install under `~/.logseq/plugins/pi-bridge` is the first packaging target; do not auto-install during Phase 2.
 
 ## Execution steps
 
 1. Choose build-free JS or TypeScript bundling and record the choice.
 2. Implement plugin connect/reconnect with backoff.
 3. Advertise capabilities and Logseq app/plugin metadata.
-4. Implement read-only methods:
-   - current graph;
-   - current page;
-   - current block;
-   - selected blocks;
-   - basic DataScript query if enabled.
+4. Implement read-only methods using official Logseq plugin APIs:
+   - current graph via `logseq.App.getCurrentGraph()`;
+   - current page via `logseq.Editor.getCurrentPage()`;
+   - current block via `logseq.Editor.getCurrentBlock()`;
+   - selected blocks via `logseq.Editor.getSelectedBlocks()`;
+   - editing block/content via `logseq.Editor.checkEditing()` and `logseq.Editor.getEditingBlockContent()` where useful;
+   - basic DataScript query via `logseq.DB.datascriptQuery()` if enabled.
 5. Document manual install under `~/.logseq/plugins/pi-bridge`.
 
 ## Acceptance criteria
@@ -953,16 +957,17 @@ Register these live-aware tools:
 - `logseq_live_insert_block`
 - `logseq_live_update_block`
 
-For mutation tools, require bridge connection and do not silently fallback to filesystem unless the operation is semantically identical.
+Back mutations with official Logseq editor APIs such as `logseq.Editor.insertBlock()`, `logseq.Editor.appendBlockInPage()`, and `logseq.Editor.updateBlock()`. For mutation tools, require bridge connection and do not silently fallback to filesystem unless the operation is semantically identical.
 
 ## Execution steps
 
 1. Implement status and current-context tools first.
 2. Add DataScript query with result truncation and clear warnings.
-3. Add live insert/update tools through `logseq.Editor` methods.
+3. Add live insert/update tools through narrow `logseq.Editor` wrappers only.
 4. Ensure no live tool hangs when the plugin disconnects.
-5. Add fake bridge tests for success, timeout, disconnected, and error cases.
-6. Update prompt guidelines to choose filesystem vs live tools correctly.
+5. Include `details.source` metadata such as `"live-bridge"` or `"filesystem"` so agents can tell whether data came from live Logseq or Phase 1 fallback.
+6. Add fake bridge tests for success, timeout, disconnected, and error cases.
+7. Update prompt guidelines to choose filesystem vs live tools correctly.
 
 ## Acceptance criteria
 
@@ -1128,9 +1133,11 @@ Implement the Logseq Pi extension plan in `docs/plans/logseq-extension-implement
 | Filename mismatch | New pages may not map to Logseq titles | Existing file scan first; conservative triple-lowbar helper; docs deferrals | Step 4 |
 | Lost updates during append | User notes could be overwritten | Per-file mutation queue, read/append/write tests | Step 6 |
 | Phase 1 insufficient value | Bridge complexity may be unnecessary | Treat Phase 1 as shippable and stop after gate | Step 7/8 |
-| Unauthorized local bridge access | Local malicious process could control Logseq | Token/pairing auth, localhost binding, capability limits | Step 9/10 |
+| Unauthorized local bridge access | Local malicious process could control Logseq | Bind `127.0.0.1` only; require high-entropy pairing token; advertise capabilities after auth | Step 9/10 |
 | Plugin packaging drift | Manual install may break | Keep plugin minimal and document exact supported version | Step 11 |
-| Live write corruption | Incorrect block operations may damage graph state | Use official `logseq.Editor` APIs only; fake tests; manual disposable graph smoke | Step 12/13 |
+| Live write corruption | Incorrect block operations may damage graph state | Use narrow official `logseq.Editor` wrappers only; fake tests; manual disposable graph smoke | Step 12/13 |
+| Plugin sandbox/network mismatch | Real Logseq plugin may restrict or behave unexpectedly with localhost WebSocket | Prove with minimal manual smoke before live tool expansion; keep filesystem fallback | Step 11/13 |
+| DataScript result volume/shape | Query results may be huge or contain non-JSON-friendly values | Bounded serialization, truncation, fake tests with representative nested values | Step 9/12 |
 | Root validation instability | Existing unrelated changes may obscure failures | Record unrelated `jj status`; use package-local validation first | Every step |
 
 ## Acceptance matrix

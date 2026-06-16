@@ -288,9 +288,213 @@ Decision needed from user:
 2. Continue to Phase 2 live bridge now.
 3. Defer Phase 2 and record open questions.
 
-No Phase 2 bridge/plugin files have been created or modified.
+Phase 2 was later authorized by the user for workflow-orchestrated implementation of Steps 9–12. See `docs/decisions/logseq-phase-2-authorization.md`.
 
 Active gate state:
 
 - Phase 1 complete.
-- Phase 2 is blocked until explicit user approval.
+- Phase 2 Steps 9–12 authorized and in progress/implemented.
+
+### 2026-06-15 — Step 12 live bridge tools registered
+
+Status: Step 12 implementation complete; Phase 1 filesystem fallback tools remain registered.
+
+Changes:
+
+- Registered live bridge tools in `packages/logseq/index.ts`:
+  - `logseq_bridge_status`
+  - `logseq_current_context`
+  - `logseq_datascript_query`
+  - `logseq_live_insert_block`
+  - `logseq_live_update_block`
+- Added live tool implementation in `packages/logseq/src/tools/liveTools.ts` with bridge capability checks, disconnected/auth/capability errors, source metadata, and bounded serialization.
+- Added fake bridge coverage in `packages/logseq/test/live-tools.test.ts` for disconnected, success, structured error, truncation, and live mutation method dispatch.
+- Updated `packages/logseq/README.md` with live bridge tool names, fallback expectations, and bounded DataScript/context behavior.
+
+Validation:
+
+```text
+bun run typecheck:logseq — pass
+bun run typecheck:test:logseq — pass
+bun run test:logseq — pass (63 tests)
+```
+
+Step 12 `jj status --no-pager` notes:
+
+- Logseq Phase 2 bridge/protocol/plugin files are present in the working copy along with live tool changes.
+- Pre-existing documentation changes under `docs/decisions/` and `docs/plans/` remain uncommitted.
+
+### 2026-06-15 — Step 9 bridge protocol/auth harness complete
+
+Status: Step 9 complete.
+
+Authorization record:
+
+- `docs/decisions/logseq-phase-2-authorization.md`
+
+Primary outputs:
+
+- `packages/logseq/src/bridge/protocol.ts`
+- `packages/logseq/src/bridge/auth.ts`
+- `packages/logseq/test/bridge-protocol.test.ts`
+- `packages/logseq/test/bridge-auth.test.ts`
+
+Validation:
+
+```text
+bun run typecheck:logseq — pass
+bun run typecheck:test:logseq — pass
+bun run test:logseq — pass (63 tests)
+cd packages/logseq && bun test test/bridge-protocol.test.ts test/bridge-auth.test.ts — pass (14 tests)
+```
+
+Auth/protocol evidence:
+
+- Malformed protocol envelopes fail closed.
+- Auth rejects missing, incorrect, malformed, and non-auth first requests.
+- Fake in-memory request/response/event flow is covered without requiring Logseq or a real WebSocket.
+- Bounded serialization covers circular, oversized, and truncated Logseq-like values.
+
+`jj status --no-pager` notes:
+
+- Phase 2 bridge/plugin/live-tool files are present in the working copy alongside the Step 9 files; preserve any concurrent work not owned by this step.
+
+### 2026-06-15 — Step 10 Pi-side WebSocket bridge service complete
+
+Status: Step 10 complete.
+
+Changes:
+
+- Added opt-in Bun WebSocket bridge server in `packages/logseq/src/bridge/server.ts`.
+- Added singleton lifecycle/client service in `packages/logseq/src/bridge/service.ts`.
+- Wired `/logseq:bridge status|start|stop` without starting the bridge on extension load.
+- Registered live tools against the singleton bridge service so `/logseq:bridge start` enables the in-process live tool connection once a plugin authenticates.
+- Added WebSocket fake-plugin tests in `packages/logseq/test/bridge-service.test.ts` for lifecycle, loopback binding, token auth, capability advertisement, request routing, and request counting.
+
+Validation:
+
+```text
+bun run typecheck:logseq — pass
+bun run typecheck:test:logseq — pass
+bun run test:logseq — pass (63 tests)
+```
+
+Notes:
+
+- The bridge endpoint is `ws://127.0.0.1:<port>/v1/bridge`.
+- The server binds loopback only and rejects weak explicit pairing tokens.
+- The server requires plugin authentication before reporting connected status or sending live requests.
+
+### 2026-06-15 — Step 11 manual Logseq plugin bridge client complete
+
+Status: Step 11 complete.
+
+Changes:
+
+- Added manual-install plugin package under `packages/logseq/logseq-plugin`.
+- Plugin connects outbound to the Pi WebSocket bridge, authenticates with the local pairing token, advertises capabilities, and serves narrow official Logseq API methods.
+- Added plugin protocol/fake-host coverage in `packages/logseq/test/logseq-plugin-protocol.test.ts`.
+- Documented manual build/install/configuration in `packages/logseq/logseq-plugin/README.md` and `packages/logseq/README.md`.
+
+Validation:
+
+```text
+cd packages/logseq/logseq-plugin && bun run build — pass
+bun run typecheck:logseq — pass
+bun run typecheck:test:logseq — pass
+bun run test:logseq — pass (63 tests)
+```
+
+Skipped:
+
+- Real Logseq manual smoke was not run; it remains opt-in and should use a disposable graph.
+
+### 2026-06-15 — Phase 2 package/root validation
+
+Status: Steps 9–12 integrated in working copy; Step 13 manual smoke/acceptance remains open.
+
+Validation:
+
+```text
+bun run typecheck:logseq — pass
+bun run typecheck:test:logseq — pass
+bun run test:logseq — pass (63 tests)
+cd packages/logseq/logseq-plugin && bun run build — pass
+bun run typecheck — pass
+bun run test — pass
+bash scripts/check-generated-artifacts.sh — pass
+bun run test:local-gate — pass
+```
+
+Skipped:
+
+- Real Logseq plugin manual smoke was not run.
+
+Current `jj status --no-pager` notes:
+
+- Phase 2 files are present under `packages/logseq/src/bridge`, `packages/logseq/src/tools/liveTools.ts`, `packages/logseq/logseq-plugin`, and Phase 2 tests.
+- Pre-existing documentation changes remain uncommitted in `docs/plans/logseq-extension-implementation-plan.md` and `docs/decisions/logseq-live-bridge-protocol.md`.
+
+### 2026-06-15 — Step 13 Phase 2 closure docs complete
+
+Status: Step 13 deterministic closure complete; real Logseq manual smoke deferred.
+
+Changes:
+
+- Added manual smoke guide: `packages/logseq/docs/manual-smoke.md`.
+- Added acceptance decision: `docs/decisions/logseq-phase-2-acceptance.md`.
+- Linked manual smoke guide from `packages/logseq/README.md`.
+
+Validation evidence remains:
+
+```text
+bun run typecheck — pass
+bun run test — pass
+bash scripts/check-generated-artifacts.sh — pass
+bun run test:local-gate — pass
+```
+
+Skipped:
+
+- Real Logseq manual smoke; requires explicit opt-in and a disposable/test graph.
+
+### 2026-06-15 — RMH Logseq graph smoke
+
+Target graph: `/Users/oneopane/Documents/code/rmh/docs/logseq`.
+
+Filesystem smoke:
+
+- `logseq_graph_info` — pass; graph has `pages/`, `journals/`, and `logseq/`.
+- `logseq_list_pages` — pass; listed RMH pages.
+- `logseq_read_page` for `contents` — pass.
+- `logseq_search` for `Program` with limit 5 — pass with truncation marker.
+- `logseq_create_page` dry-run for `Pi Bridge Smoke Test` — pass; no file written.
+- `logseq_append_to_journal` dry-run for `2026-06-15` — pass; no file written.
+
+Bridge smoke:
+
+- Built plugin bundle after correcting the default bridge URL to include `/v1/bridge`.
+- Ran an end-to-end WebSocket bridge smoke using the real Pi bridge service and real plugin bridge client with a fake Logseq API whose current graph path was `/Users/oneopane/Documents/code/rmh/docs/logseq`.
+- Verified authenticated connection, capability advertisement, `context.current`, `datascript.query`, `editor.appendBlockInPage`, and `editor.updateBlock` request routing.
+
+Skipped:
+
+- Real running Logseq UI/plugin smoke against the RMH graph was not performed because it requires manual plugin loading and pairing-token configuration inside Logseq. No RMH graph files were mutated by this smoke.
+
+Validation:
+
+```text
+bun run typecheck:logseq — pass
+cd packages/logseq/logseq-plugin && bun run build — pass
+```
+
+### 2026-06-15 — Installed Pi Bridge plugin into local Logseq plugin directory
+
+Installed/symlinked the plugin for manual loading:
+
+- Source: `packages/logseq/logseq-plugin`
+- Target: `/Users/oneopane/.logseq/plugins/pi-bridge`
+
+Also rebuilt the plugin bundle and corrected `package.json` bridge default URL to `ws://127.0.0.1:52317/v1/bridge`.
+
+Logseq was activated, but final plugin enable/load still requires Logseq's plugin UI/developer-mode flow because classic Logseq does not expose a stable local CLI for enabling unpacked plugins.
