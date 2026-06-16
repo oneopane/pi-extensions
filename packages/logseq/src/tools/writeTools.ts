@@ -1,4 +1,4 @@
-import { mkdir, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
 import { dirname, relative } from "node:path";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { withFileQueue } from "../fileQueue";
@@ -15,6 +15,7 @@ import {
   CreatePageSchema,
   InsertChildBlockSchema,
   InsertSiblingBlockSchema,
+  RenamePageSchema,
   UpdateBlockSchema,
   type AppendToJournalInput,
   type AppendToPageInput,
@@ -22,6 +23,7 @@ import {
   type CreatePageInput,
   type InsertChildBlockInput,
   type InsertSiblingBlockInput,
+  type RenamePageInput,
   type UpdateBlockInput,
 } from "../schemas";
 import { textContent } from "./format";
@@ -74,6 +76,40 @@ export function registerWriteTools(pi: ExtensionAPI) {
         });
       }
       return { content: textContent(`${input.dryRun ? "Would append" : "Appended"} ${input.blocks.length} block(s) to ${relative(graph.root, path)}`), details: { graphRoot: graph.root, path, appended, dryRun: Boolean(input.dryRun) } };
+    },
+  });
+
+  pi.registerTool({
+    name: "logseq_rename_page",
+    label: "Logseq Rename Page",
+    description: "Rename a Logseq page file under pages/ without updating backlinks.",
+    promptSnippet: "Rename a Logseq page file under pages/.",
+    promptGuidelines: ["This renames the page file and optional leading title:: property only; it does not rewrite backlinks/references."],
+    parameters: RenamePageSchema,
+    async execute(_id, params) {
+      const input = params as RenamePageInput;
+      const graph = await resolveGraph(input);
+      if (input.fromPage.trim() === input.toPage.trim()) throw new Error("New page title must differ from existing page title.");
+      const source = await findPageFile(graph, input.fromPage);
+      if (!source) throw new Error(`Logseq page not found: ${input.fromPage}`);
+      const existingTarget = await findPageFile(graph, input.toPage);
+      if (existingTarget) throw new Error(`Target Logseq page already exists: ${input.toPage}`);
+      const fileName = titleToPageFileName(input.toPage, source.extension, await writeFileNameFormat(graph));
+      const targetPath = await safeJoinForCreate(graph, `pages/${fileName}`, { createParent: !input.dryRun });
+      if (await exists(targetPath)) throw new Error(`Target Logseq page file already exists: ${relative(graph.root, targetPath)}`);
+      const originalContent = await readFile(source.path, "utf8");
+      const nextContent = input.updateTitleProperty === false ? originalContent : replaceLeadingTitleProperty(originalContent, input.toPage);
+      if (!input.dryRun) {
+        await withFileQueue(source.path, async () => {
+          await mkdir(dirname(targetPath), { recursive: true });
+          await rename(source.path, targetPath);
+          if (nextContent !== originalContent) await writeFile(targetPath, nextContent, "utf8");
+        });
+      }
+      return {
+        content: textContent(`${input.dryRun ? "Would rename" : "Renamed"} Logseq page ${input.fromPage} to ${input.toPage}`),
+        details: { graphRoot: graph.root, fromPath: source.path, toPath: targetPath, fileName, titlePropertyUpdated: nextContent !== originalContent, dryRun: Boolean(input.dryRun) },
+      };
     },
   });
 
@@ -150,6 +186,17 @@ async function writeFileNameFormat(graph: Awaited<ReturnType<typeof resolveGraph
 function normalizeInitialContent(content: string): string {
   if (!content) return "";
   return content.endsWith("\n") ? content : `${content}\n`;
+}
+
+function replaceLeadingTitleProperty(content: string, title: string): string {
+  const lines = content.split(/\r?\n/u);
+  const newline = content.includes("\r\n") ? "\r\n" : "\n";
+  for (let index = 0; index < Math.min(lines.length, 20); index += 1) {
+    if (!/^\s*title::/iu.test(lines[index])) continue;
+    lines[index] = lines[index].replace(/^(\s*title::\s*).*/iu, `$1${title}`);
+    return lines.join(newline);
+  }
+  return content;
 }
 
 async function exists(path: string): Promise<boolean> {

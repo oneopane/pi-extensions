@@ -146,6 +146,17 @@ export const AppendToJournalSchema = Type.Object(
   strict,
 );
 
+export const RenamePageSchema = Type.Object(
+  {
+    graphRoot: Type.Optional(Type.String({ description: "Explicit Logseq graph root." })),
+    fromPage: Type.String({ description: "Existing Logseq page title to rename." }),
+    toPage: Type.String({ description: "New Logseq page title." }),
+    updateTitleProperty: Type.Optional(Type.Boolean({ description: "Update a leading title:: property when present. Defaults to true." })),
+    dryRun: Type.Optional(Type.Boolean({ description: "Preview the rename without changing files." })),
+  },
+  strict,
+);
+
 export const UpdateBlockSchema = Type.Object(
   {
     graphRoot: Type.Optional(Type.String({ description: "Explicit Logseq graph root." })),
@@ -193,6 +204,7 @@ export type BlockInput = string | { text: string; children?: BlockInput[] };
 export type CreatePageInput = GraphRefInput & { page: string; content?: string; dryRun?: boolean };
 export type AppendToPageInput = GraphRefInput & { page: string; blocks: BlockInput[]; createIfMissing?: boolean; dryRun?: boolean };
 export type AppendToJournalInput = GraphRefInput & { date?: string; blocks: BlockInput[]; dryRun?: boolean };
+export type RenamePageInput = GraphRefInput & { fromPage: string; toPage: string; updateTitleProperty?: boolean; dryRun?: boolean };
 export type UpdateBlockInput = GraphRefInput & { uuid: string; text: string; dryRun?: boolean };
 export type InsertChildBlockInput = GraphRefInput & { parentUuid: string; text: string; dryRun?: boolean };
 export type InsertSiblingBlockInput = GraphRefInput & { siblingUuid: string; text: string; position?: "before" | "after"; dryRun?: boolean };

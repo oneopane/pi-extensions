@@ -37,6 +37,7 @@ describe("Logseq write tools", () => {
     expect(tools.map((tool) => tool.name)).toContain("logseq_create_page");
     expect(tools.map((tool) => tool.name)).toContain("logseq_append_to_page");
     expect(tools.map((tool) => tool.name)).toContain("logseq_append_to_journal");
+    expect(tools.map((tool) => tool.name)).toContain("logseq_rename_page");
     expect(tools.map((tool) => tool.name)).toContain("logseq_update_block");
     expect(tools.map((tool) => tool.name)).toContain("logseq_insert_child_block");
     expect(tools.map((tool) => tool.name)).toContain("logseq_insert_sibling_block");
@@ -112,6 +113,28 @@ describe("Logseq write tools", () => {
     const tools = collectWriteTools();
     await tools.get("logseq_append_to_journal").execute("id", { graphRoot: root, date: "2026-06-15", blocks: ["preview"], dryRun: true });
     await expect(stat(join(root, "journals"))).rejects.toThrow();
+  });
+
+  test("renames a page file and updates leading title property", async () => {
+    const root = await makeGraph();
+    await writeFile(join(root, "pages", "Old.md"), "title:: Old\n\n- content\n");
+    const tools = collectWriteTools();
+    const result = await tools.get("logseq_rename_page").execute("id", { graphRoot: root, fromPage: "Old", toPage: "New/Name" });
+    expect(result.details.titlePropertyUpdated).toBe(true);
+    await expect(stat(join(root, "pages", "Old.md"))).rejects.toThrow();
+    expect(await readFile(join(root, "pages", "New___Name.md"), "utf8")).toBe("title:: New/Name\n\n- content\n");
+  });
+
+  test("rename page dry run does not move files and rejects target conflicts", async () => {
+    const root = await makeGraph();
+    await writeFile(join(root, "pages", "Old.md"), "- old\n");
+    await writeFile(join(root, "pages", "New.md"), "- new\n");
+    const tools = collectWriteTools();
+    await expect(tools.get("logseq_rename_page").execute("id", { graphRoot: root, fromPage: "Old", toPage: "New" })).rejects.toThrow(/already exists/);
+    const dry = await tools.get("logseq_rename_page").execute("id", { graphRoot: root, fromPage: "Old", toPage: "Preview", dryRun: true });
+    expect(dry.details.dryRun).toBe(true);
+    expect(await readFile(join(root, "pages", "Old.md"), "utf8")).toBe("- old\n");
+    await expect(stat(join(root, "pages", "Preview.md"))).rejects.toThrow();
   });
 
   test("updates a markdown block by UUID and preserves children", async () => {
