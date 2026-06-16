@@ -32,7 +32,7 @@ export function registerWriteTools(pi: ExtensionAPI) {
       const existing = await findPageFile(graph, input.page);
       if (existing) throw new Error(`Logseq page already exists: ${input.page}`);
       const fileName = titleToPageFileName(input.page);
-      const path = await safeJoinForCreate(graph, `pages/${fileName}`);
+      const path = await safeJoinForCreate(graph, `pages/${fileName}`, { createParent: !input.dryRun });
       const content = normalizeInitialContent(input.content ?? "");
       if (!input.dryRun) {
         await withFileQueue(path, async () => {
@@ -56,7 +56,7 @@ export function registerWriteTools(pi: ExtensionAPI) {
       const graph = await resolveGraph(input);
       const existing = await findPageFile(graph, input.page);
       if (!existing && !input.createIfMissing) throw new Error(`Logseq page not found: ${input.page}`);
-      const path = existing?.path ?? (await safeJoinForCreate(graph, `pages/${titleToPageFileName(input.page)}`));
+      const path = existing?.path ?? (await safeJoinForCreate(graph, `pages/${titleToPageFileName(input.page)}`, { createParent: !input.dryRun }));
       const appended = formatLogseqBlocks(toMarkdownBlocks(input.blocks));
       if (!input.dryRun) {
         await withFileQueue(path, async () => {
@@ -78,7 +78,7 @@ export function registerWriteTools(pi: ExtensionAPI) {
       const input = params as AppendToJournalInput;
       const graph = await resolveGraph(input);
       const fileName = journalFileName(input.date);
-      const path = await safeJoinForCreate(graph, `journals/${fileName}`);
+      const path = await safeJoinForCreate(graph, `journals/${fileName}`, { createParent: !input.dryRun });
       const appended = formatLogseqBlocks(toMarkdownBlocks(input.blocks));
       if (!input.dryRun) {
         await withFileQueue(path, async () => {

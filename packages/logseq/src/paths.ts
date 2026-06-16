@@ -39,13 +39,19 @@ export async function safeJoinExisting(graph: ResolvedGraph, relativePath: strin
   return candidate;
 }
 
-export async function safeJoinForCreate(graph: ResolvedGraph, relativePath: string): Promise<string> {
+export async function safeJoinForCreate(graph: ResolvedGraph, relativePath: string, options: { createParent?: boolean } = {}): Promise<string> {
   rejectAbsoluteOrTraversal(relativePath);
   const candidate = resolve(graph.root, relativePath);
   const parent = dirname(candidate);
-  await mkdir(parent, { recursive: true });
-  const realParent = await realpath(parent);
-  if (!isInsideRealRoot(graph.realRoot, realParent)) {
+  if (options.createParent !== false) {
+    await mkdir(parent, { recursive: true });
+  }
+  const realParent = await realpath(parent).catch(() => undefined);
+  if (realParent) {
+    if (!isInsideRealRoot(graph.realRoot, realParent)) {
+      throw new LogseqPathError("Parent directory escapes the selected Logseq graph root.");
+    }
+  } else if (!isInsideRealRoot(graph.root, parent)) {
     throw new LogseqPathError("Parent directory escapes the selected Logseq graph root.");
   }
   return candidate;

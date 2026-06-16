@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdtemp, mkdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import registerLogseqExtension from "../index";
@@ -7,10 +7,16 @@ import { registerWriteTools } from "../src/tools/writeTools";
 
 const roots: string[] = [];
 async function makeGraph() {
-  const root = await mkdtemp(join(tmpdir(), "pi-logseq-write-"));
-  roots.push(root);
+  const root = await makeBareGraph();
   await mkdir(join(root, "pages"), { recursive: true });
   await mkdir(join(root, "journals"), { recursive: true });
+  return root;
+}
+
+async function makeBareGraph() {
+  const root = await mkdtemp(join(tmpdir(), "pi-logseq-write-"));
+  roots.push(root);
+  await mkdir(join(root, "logseq"), { recursive: true });
   return root;
 }
 
@@ -68,10 +74,24 @@ describe("Logseq write tools", () => {
     expect(await readFile(join(root, "journals", "2026_06_15.md"), "utf8")).toBe("- parent\n\t- child\n");
   });
 
-  test("dry run does not write", async () => {
-    const root = await makeGraph();
+  test("create page dry run does not create pages directory or file", async () => {
+    const root = await makeBareGraph();
     const tools = collectWriteTools();
     await tools.get("logseq_create_page").execute("id", { graphRoot: root, page: "Dry", dryRun: true });
-    await expect(readFile(join(root, "pages", "Dry.md"), "utf8")).rejects.toThrow();
+    await expect(stat(join(root, "pages"))).rejects.toThrow();
+  });
+
+  test("append to missing page dry run does not create pages directory or file", async () => {
+    const root = await makeBareGraph();
+    const tools = collectWriteTools();
+    await tools.get("logseq_append_to_page").execute("id", { graphRoot: root, page: "Dry", blocks: ["preview"], createIfMissing: true, dryRun: true });
+    await expect(stat(join(root, "pages"))).rejects.toThrow();
+  });
+
+  test("append to journal dry run does not create journals directory or file", async () => {
+    const root = await makeBareGraph();
+    const tools = collectWriteTools();
+    await tools.get("logseq_append_to_journal").execute("id", { graphRoot: root, date: "2026-06-15", blocks: ["preview"], dryRun: true });
+    await expect(stat(join(root, "journals"))).rejects.toThrow();
   });
 });
