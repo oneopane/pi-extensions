@@ -1,0 +1,196 @@
+/**
+ * Ambient globals available inside pi-dynamic-workflows workflow scripts.
+ *
+ * Add this to a JavaScript or TypeScript workflow file for editor IntelliSense:
+ *
+ *   /// <reference types="pi-dynamic-workflows/workflow" />
+ */
+
+export {};
+
+declare global {
+  /** Literal workflow metadata. Must be the first statement: `export const meta = { ... }`. */
+  interface WorkflowMeta {
+    name: string;
+    description: string;
+    whenToUse?: string;
+    /** Optional documentation for an expected outline. Live progress is driven by `phase(...)`. */
+    phases?: WorkflowMetaPhase[];
+    /** Durable workflow metadata required by future resumable primitives such as `loop(...)`. */
+    durable?: WorkflowDurableMeta;
+  }
+
+  interface WorkflowDurableMeta {
+    loop?: WorkflowDurableLoopMeta;
+  }
+
+  interface WorkflowDurableLoopMeta {
+    /** State schema compatibility version. Change this when persisted loop state is incompatible. */
+    stateVersion: string;
+    /** JSON Schema object for the fixed durable loop state shape. */
+    stateSchema: JsonSchema;
+  }
+
+  interface WorkflowMetaPhase {
+    title: string;
+    detail?: string;
+    model?: string;
+  }
+
+  interface WorkflowAgentOptions<TSchema = JsonSchema> {
+    /** Short label shown in the live progress UI. */
+    label?: string;
+    /** Override the current runtime phase for this agent. */
+    phase?: string;
+    /** JSON Schema for structured output. When present, the returned value is typed as unknown unless you provide a generic. */
+    schema?: TSchema;
+    /** Requested model name. Currently passed as subagent guidance. */
+    model?: string;
+    /** Requested isolation mode. */
+    isolation?: "worktree";
+    /** Requested subagent role/type. */
+    agentType?: string;
+  }
+
+  type JsonPrimitive = string | number | boolean | null;
+  type JsonValue = JsonPrimitive | JsonObject | JsonValue[];
+  interface JsonObject {
+    [key: string]: JsonValue;
+  }
+
+  interface JsonSchema {
+    type?: string | string[];
+    properties?: Record<string, JsonSchema>;
+    items?: JsonSchema | JsonSchema[];
+    required?: string[];
+    additionalProperties?: boolean | JsonSchema;
+    enum?: JsonValue[];
+    const?: JsonValue;
+    description?: string;
+    [key: string]: unknown;
+  }
+
+  interface WorkflowBudget {
+    total: number | null;
+    spent(): number;
+    remaining(): number;
+  }
+
+  type AgentToolMode = "read" | "verify" | "write";
+  type LoopStatus = "running" | "complete" | "blocked" | "failed";
+
+  interface LoopPolicy {
+    /** Maximum agent actions to route in one run before failing the loop. */
+    maxActions?: number;
+    /** Maximum route/reduce iterations to run before failing the loop. */
+    maxIterations?: number;
+    /** Stop the loop immediately when an agent action fails. Defaults to true. */
+    stopOnAgentFailure?: boolean;
+    /** Block rather than auto-retry an incomplete write action from a previous run. Defaults to true. */
+    blockOnIncompleteWriteAction?: boolean;
+  }
+
+  interface LoopSpec<TState = JsonValue, TResult = JsonValue> {
+    key: string;
+    initialState: TState;
+    /** Synchronously choose the next action from current durable state. */
+    route(state: TState): LoopAction<TResult>;
+    /** Synchronously derive the next durable state from an event. */
+    reduce(state: TState, event: LoopEvent): TState;
+    policy?: LoopPolicy;
+  }
+
+  interface AgentLoopAction {
+    type: "agent";
+    key: string;
+    /** Opaque user-defined action kind; PDW does not interpret this string. */
+    kind: string;
+    mode: AgentToolMode;
+    label?: string;
+    prompt: string;
+    schema?: JsonSchema;
+    version?: string;
+  }
+
+  interface CompleteLoopAction<TResult = JsonValue> {
+    type: "complete";
+    result: TResult;
+  }
+
+  interface BlockedLoopAction<TResult = JsonValue> {
+    type: "blocked";
+    reason: string;
+    result?: TResult;
+  }
+
+  interface FailedLoopAction<TResult = JsonValue> {
+    type: "failed";
+    reason: string;
+    result?: TResult;
+  }
+
+  type LoopAction<TResult = JsonValue> =
+    | AgentLoopAction
+    | CompleteLoopAction<TResult>
+    | BlockedLoopAction<TResult>
+    | FailedLoopAction<TResult>;
+
+  interface LoopEvent {
+    type: string;
+    actionKey?: string;
+    actionHash?: string;
+    kind?: string;
+    mode?: AgentToolMode;
+    result?: unknown;
+    error?: string;
+    reason?: string;
+    [key: string]: unknown;
+  }
+
+  interface LoopRuntimeResult<TResult = unknown> {
+    key: string;
+    status: LoopStatus;
+    revision: number;
+    result?: TResult;
+    reason?: string;
+    actionCount: number;
+    executedActionCount: number;
+    cachedActionCount: number;
+    iterationCount: number;
+  }
+
+  /** Spawn a subagent. Returns final text unless a structured-output schema is used with an explicit generic. */
+  function agent<T = string>(prompt: string, options?: WorkflowAgentOptions): Promise<T>;
+
+  /** Run independent async tasks concurrently. Pass functions, not already-created promises. */
+  function parallel<T>(thunks: Array<() => Promise<T>>): Promise<T[]>;
+
+  /** Run each item through sequential async stages while different items may run concurrently. */
+  function pipeline<TItem, TResult = unknown>(
+    items: TItem[],
+    ...stages: Array<(previous: unknown, original: TItem, index: number) => TResult | Promise<TResult>>
+  ): Promise<TResult[]>;
+
+  /** Run or resume a durable loop backed by `.pdw/loops/<safe-loop-key>/`. */
+  function loop<TState = JsonValue, TResult = JsonValue>(
+    spec: LoopSpec<TState, TResult>,
+  ): Promise<LoopRuntimeResult<TResult>>;
+
+  /** Mark the current workflow phase for progress grouping. */
+  function phase(title: string): void;
+
+  /** Append a workflow-level log line. */
+  function log(message: unknown): void;
+
+  /** Optional JSON args passed to the workflow tool. Narrow with a local type assertion when needed. */
+  const args: unknown;
+
+  /** Current working directory for the workflow/subagents. */
+  const cwd: string;
+
+  /** Deterministic process shim exposing only cwd(). */
+  const process: { cwd(): string };
+
+  /** Simple token-budget estimate for workflow runs. */
+  const budget: WorkflowBudget;
+}

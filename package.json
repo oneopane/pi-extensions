@@ -19,10 +19,12 @@
       "./packages/prompt-workbench/index.ts",
       "./packages/hunkdiff/pi-extension/index.ts",
       "./packages/handoff/index.ts",
-      "./packages/logseq/index.ts"
+      "./packages/logseq/index.ts",
+      "./packages/workflows/extensions/workflow.ts"
     ],
     "skills": [
-      "./packages/hunkdiff/skills"
+      "./packages/hunkdiff/skills",
+      "./packages/logseq/skills"
     ],
     "prompts": [
       "./commands"
@@ -30,7 +32,7 @@
   },
   "scripts": {
     "typecheck": "bun run typecheck:src && bun run typecheck:test",
-    "typecheck:src": "bun run typecheck:improvement-kit && bun run typecheck:pam && bun run typecheck:prompt-workbench && bun run typecheck:shared && bun run typecheck:hunkdiff && bun run typecheck:handoff && bun run typecheck:dummy-model && bun run typecheck:logseq",
+    "typecheck:src": "bun run typecheck:improvement-kit && bun run typecheck:pam && bun run typecheck:prompt-workbench && bun run typecheck:shared && bun run typecheck:hunkdiff && bun run typecheck:handoff && bun run typecheck:dummy-model && bun run typecheck:logseq && bun run typecheck:workflows",
     "typecheck:shared": "tsc -p packages/shared/tsconfig.json",
     "typecheck:improvement-kit": "tsc -p packages/improvement-kit/tsconfig.json",
     "typecheck:pam": "tsc -p packages/pam/tsconfig.json",
@@ -41,7 +43,7 @@
     "typecheck:test:pam": "tsc -p packages/pam/tsconfig.test.json",
     "typecheck:test:prompt-workbench": "tsc -p packages/prompt-workbench/tsconfig.test.json",
     "typecheck:test:dummy-model": "tsc -p packages/dummy-model/tsconfig.test.json",
-    "test": "bun run test:shared && bun run test:prompt-workbench && bun run test:improvement-kit && bun run test:pam && bun run test:hunkdiff && bun run test:handoff && bun run test:dummy-model && bun run test:logseq",
+    "test": "bun run test:shared && bun run test:prompt-workbench && bun run test:improvement-kit && bun run test:pam && bun run test:hunkdiff && bun run test:handoff && bun run test:dummy-model && bun run test:logseq && bun run test:workflows",
     "test:shared": "cd packages/shared && bun test test",
     "test:improvement-kit": "cd packages/improvement-kit && bun test test",
     "test:improvement-kit:rpc": "cd packages/improvement-kit && PI_IMPROVEMENT_KIT_RPC_SMOKE=1 bun test test/rpc-commands.test.ts",
@@ -67,6 +69,8 @@
     "coverage:prompt-workbench": "cd packages/prompt-workbench && bun test --coverage test",
     "typecheck:logseq": "tsc -p packages/logseq/tsconfig.json",
     "typecheck:test:logseq": "tsc -p packages/logseq/tsconfig.test.json",
-    "test:logseq": "cd packages/logseq && bun test test"
+    "test:logseq": "cd packages/logseq && bun test test",
+    "typecheck:workflows": "tsc -p packages/workflows/tsconfig.json",
+    "test:workflows": "cd packages/workflows && bun test tests"
   }
 }

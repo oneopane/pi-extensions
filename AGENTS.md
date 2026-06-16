@@ -13,6 +13,8 @@
   - `packages/prompt-workbench/index.ts`
   - `packages/hunkdiff/pi-extension/index.ts`
   - `packages/handoff/index.ts`
+  - `packages/logseq/index.ts`
+  - `packages/workflows/extensions/workflow.ts`
 - Non-loaded support packages:
   - `packages/shared`
   - `packages/dummy-model`
@@ -40,6 +42,7 @@ Before editing:
 | `hunkdiff` | Hunk live-review Pi integration | `packages/hunkdiff/AGENTS.md` |
 | `handoff` | Variant-aware handoff prompt/session extension | `packages/handoff/AGENTS.md` |
 | `dummy-model` | Deterministic provider/model test harness | `packages/dummy-model/AGENTS.md` |
+| `workflows` | Dynamic workflow orchestration tool/runtime | `packages/workflows/AGENTS.md` |
 
 ### 4. Architectural boundaries
 
