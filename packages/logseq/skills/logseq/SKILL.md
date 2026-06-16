@@ -11,7 +11,7 @@ Use Pi's first-class `logseq_*` tools for Logseq work. These tools operate direc
 
 - Never mutate `~/.logseq/graphs/*.transit`, IndexedDB, Electron app support cache, or Logseq app source files.
 - Do not inject JavaScript into Logseq.
-- Writes are limited to creating pages under `pages/` and appending blocks to files under `pages/` or `journals/` until richer block-aware tools exist.
+- Writes are limited to creating pages under `pages/`, appending blocks to files under `pages/` or `journals/`, and UUID-targeted Markdown block mutations. Block-aware tools reject Org mutation and duplicate UUID ambiguity.
 - When graph location is ambiguous, call `logseq_graph_info` first or ask for `graphRoot`.
 - Prefer `dryRun: true` before create/append operations when the user has not explicitly approved writing.
 
@@ -37,8 +37,15 @@ A valid classic Logseq graph contains at least one of `pages/`, `journals/`, or 
 | Parse page block tree | `logseq_get_page_blocks` |
 | Search graph text | `logseq_search` |
 | Search parsed blocks | `logseq_search_blocks` |
+| Query open tasks | `logseq_query_tasks` |
+| Query scheduled/deadline blocks | `logseq_query_agenda` |
+| Query page refs/backlinks | `logseq_query_page_refs`, `logseq_query_backlinks` |
+| Query block backlinks | `logseq_query_block_backlinks` |
+| Query properties/namespaces | `logseq_query_properties`, `logseq_query_namespaces` |
 | Create a new page | `logseq_create_page` |
 | Append blocks to page | `logseq_append_to_page` |
+| Update Markdown block by UUID | `logseq_update_block` |
+| Insert Markdown child/sibling block | `logseq_insert_child_block`, `logseq_insert_sibling_block` |
 | Append blocks to journal | `logseq_append_to_journal` |
 
 ## Typical workflow
@@ -46,9 +53,9 @@ A valid classic Logseq graph contains at least one of `pages/`, `journals/`, or 
 1. Resolve the graph: `logseq_graph_info`.
 2. Discover content: `logseq_list_pages`, `logseq_list_journals`, or `logseq_search`.
 3. Read relevant files: `logseq_read_page` or `logseq_read_journal`.
-4. Use `logseq_get_page_blocks` or `logseq_search_blocks` when block structure, refs, tags, properties, UUIDs, or task markers matter.
+4. Use `logseq_get_page_blocks`, `logseq_search_blocks`, or `logseq_query_*` tools when block structure, refs, tags, properties, UUIDs, agenda metadata, or task markers matter.
 5. Preview intended writes with `dryRun: true` when appropriate.
-5. Apply narrow create/append operations only after intent is clear.
+6. Apply narrow create/append/block operations only after intent is clear.
 
 ## Block formatting
 
@@ -93,4 +100,5 @@ The tool formats blocks as Logseq-style bullets and child blocks.
 
 - **No graph root provided**: ask for `graphRoot`, set `LOGSEQ_GRAPH_ROOT`, or ensure `~/Documents/logseq` exists.
 - **Page exists during create**: use `logseq_append_to_page` instead of creating.
-- **Need to edit existing Markdown content**: avoid broad rewrites; prefer append tools or ask for explicit approval and use normal file tools only if the requested edit is outside the Logseq extension's narrow write tools.
+- **Need to edit existing Markdown content**: prefer UUID-targeted block write tools with `dryRun`; avoid broad rewrites unless the user explicitly asks for an edit outside the Logseq extension's narrow write tools.
+- **Need live Logseq app state**: this package intentionally uses direct graph files only; do not reintroduce bridge/plugin behavior.

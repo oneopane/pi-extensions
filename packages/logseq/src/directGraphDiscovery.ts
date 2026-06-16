@@ -7,6 +7,7 @@ export type LogseqFileNameFormat = "legacy" | "triple-lowbar";
 export interface DirectGraphConfig {
   hidden: string[];
   fileNameFormat: LogseqFileNameFormat;
+  fileNameFormatExplicit: boolean;
   journalPageTitleFormat?: string;
   dateFormatter?: string;
 }
@@ -42,9 +43,11 @@ export async function readDirectGraphConfig(graph: ResolvedGraph): Promise<Direc
 }
 
 export function parseDirectGraphConfig(raw: string): DirectGraphConfig {
+  const fileNameFormatExplicit = /:file\/name-format\s+:(?:triple-lowbar|legacy)/u.test(raw);
   return {
     hidden: parseHidden(raw),
     fileNameFormat: /:file\/name-format\s+:triple-lowbar/u.test(raw) ? "triple-lowbar" : "legacy",
+    fileNameFormatExplicit,
     journalPageTitleFormat: parseStringValue(raw, ":journal/page-title-format"),
     dateFormatter: parseStringValue(raw, ":date-formatter"),
   };

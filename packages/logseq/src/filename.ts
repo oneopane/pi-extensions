@@ -1,5 +1,5 @@
-import { readdir, readFile } from "node:fs/promises";
-import { basename, extname, join } from "node:path";
+import { readFile } from "node:fs/promises";
+import { readDirectGraphConfig, listDirectPages, type LogseqFileNameFormat } from "./directGraphDiscovery";
 import type { ResolvedGraph } from "./types";
 
 const SUPPORTED_EXTENSIONS = new Set([".md", ".markdown", ".org"]);
@@ -11,21 +11,22 @@ export interface PageFile {
   extension: string;
 }
 
-export function titleToFileStem(title: string): string {
+export function titleToFileStem(title: string, format: LogseqFileNameFormat = "triple-lowbar"): string {
   const trimmed = title.trim();
   if (!trimmed) throw new Error("Page title must be non-empty.");
+  const namespaceSeparator = format === "legacy" ? "." : "___";
   return trimmed
-    .replace(/[/\\]+/gu, "___")
+    .replace(/[/\\]+/gu, namespaceSeparator)
     .replace(/[\u0000-\u001f<>:"|?*]+/gu, "_")
     .replace(/\s+/gu, " ")
     .replace(/^\.+$/u, "_")
     .trim();
 }
 
-export function titleToPageFileName(title: string, extension = ".md"): string {
+export function titleToPageFileName(title: string, extension = ".md", format: LogseqFileNameFormat = "triple-lowbar"): string {
   const normalizedExtension = extension.startsWith(".") ? extension : `.${extension}`;
   if (!SUPPORTED_EXTENSIONS.has(normalizedExtension)) throw new Error(`Unsupported Logseq page extension: ${extension}`);
-  return `${titleToFileStem(title)}${normalizedExtension}`;
+  return `${titleToFileStem(title, format)}${normalizedExtension}`;
 }
 
 export function fileStemToTitle(stem: string): string {
@@ -33,20 +34,16 @@ export function fileStemToTitle(stem: string): string {
 }
 
 export async function listPageFiles(graph: ResolvedGraph): Promise<PageFile[]> {
-  const entries = await readdir(graph.pagesDir, { withFileTypes: true }).catch(() => []);
-  const pages = entries
-    .filter((entry) => entry.isFile() && SUPPORTED_EXTENSIONS.has(extname(entry.name)))
-    .map((entry) => {
-      const extension = extname(entry.name);
-      const stem = basename(entry.name, extension);
-      return { title: fileStemToTitle(stem), path: join(graph.pagesDir, entry.name), fileName: entry.name, extension };
-    });
-  return pages.sort((a, b) => a.title.localeCompare(b.title));
+  const config = await readDirectGraphConfig(graph);
+  const pages = await listDirectPages(graph, config);
+  return pages.map((page) => ({ title: page.title, path: page.absolutePath, fileName: page.fileName, extension: page.extension }));
 }
 
 export async function findPageFile(graph: ResolvedGraph, title: string): Promise<PageFile | undefined> {
   const normalized = normalizeTitle(title);
-  const pages = await listPageFiles(graph);
+  const config = await readDirectGraphConfig(graph);
+  const directPages = await listDirectPages(graph, config);
+  const pages = directPages.map((page) => ({ title: page.title, path: page.absolutePath, fileName: page.fileName, extension: page.extension }));
   const byFileName = pages.find((page) => normalizeTitle(page.title) === normalized);
   if (byFileName) return byFileName;
 

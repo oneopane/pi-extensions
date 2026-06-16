@@ -1,0 +1,1 @@
+- hidden fixture should not be indexed

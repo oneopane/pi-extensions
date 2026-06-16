@@ -11,6 +11,7 @@ async function graph() {
   roots.push(root);
   await mkdir(join(root, "pages"), { recursive: true });
   await mkdir(join(root, "journals"), { recursive: true });
+  await mkdir(join(root, "logseq"), { recursive: true });
   await writeFile(join(root, "pages", "Inbox.md"), "- TODO capture\n- later\n");
   await writeFile(join(root, "journals", "2026_06_15.md"), "- todo journal\n");
   return resolveGraphRoot(root);
@@ -29,5 +30,41 @@ describe("Logseq search", () => {
     const result = await searchGraph(await graph(), "todo", 1);
     expect(result.matches).toHaveLength(1);
     expect(result.truncated).toBe(true);
+  });
+
+  test("discovers recursive page and journal files", async () => {
+    const root = await graph();
+    await mkdir(join(root.root, "pages", "Projects"), { recursive: true });
+    await mkdir(join(root.root, "journals", "archive", "2026"), { recursive: true });
+    await writeFile(join(root.root, "pages", "Projects", "Nested.md"), "recursive needle page\n");
+    await writeFile(join(root.root, "journals", "archive", "2026", "2026_06_16.md"), "recursive needle journal\n");
+
+    const result = await searchGraph(root, "recursive needle");
+
+    expect(result.matches.map((match) => match.path)).toEqual(["journals/archive/2026/2026_06_16.md", "pages/Projects/Nested.md"]);
+  });
+
+  test("searches markdown and org files", async () => {
+    const root = await graph();
+    await writeFile(join(root.root, "pages", "Reference.markdown"), "format needle markdown\n");
+    await writeFile(join(root.root, "journals", "2026-06-16.org"), "format needle org\n");
+
+    const result = await searchGraph(root, "format needle");
+
+    expect(result.matches.map((match) => match.path)).toEqual(["journals/2026-06-16.org", "pages/Reference.markdown"]);
+  });
+
+  test("respects hidden config when discovering search files", async () => {
+    const root = await graph();
+    await writeFile(join(root.root, "logseq", "config.edn"), '{:hidden ["pages/private" "journals/private"]}');
+    await mkdir(join(root.root, "pages", "private"), { recursive: true });
+    await mkdir(join(root.root, "journals", "private"), { recursive: true });
+    await writeFile(join(root.root, "pages", "private", "Secret.md"), "hidden needle page\n");
+    await writeFile(join(root.root, "journals", "private", "2026_06_16.md"), "hidden needle journal\n");
+    await writeFile(join(root.root, "pages", "Public.md"), "hidden needle public\n");
+
+    const result = await searchGraph(root, "hidden needle");
+
+    expect(result.matches.map((match) => match.path)).toEqual(["pages/Public.md"]);
   });
 });

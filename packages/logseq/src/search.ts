@@ -1,8 +1,7 @@
-import { readFile, readdir } from "node:fs/promises";
-import { extname, join, relative } from "node:path";
+import { readFile } from "node:fs/promises";
+import type { DirectGraphConfig } from "./directGraphDiscovery";
+import { discoverDirectGraphFiles } from "./directGraphDiscovery";
 import type { ResolvedGraph } from "./types";
-
-const SEARCH_EXTENSIONS = new Set([".md", ".markdown", ".org"]);
 
 export interface SearchMatch {
   path: string;
@@ -16,31 +15,19 @@ export interface SearchResult {
   truncated: boolean;
 }
 
-export async function searchGraph(graph: ResolvedGraph, query: string, limit = 25): Promise<SearchResult> {
+export async function searchGraph(graph: ResolvedGraph, query: string, limit = 25, config?: DirectGraphConfig): Promise<SearchResult> {
   const needle = query.trim();
   if (!needle) throw new Error("Search query must be non-empty.");
-  const files = await listSearchFiles(graph);
+  const files = (await discoverDirectGraphFiles(graph, config)).filter((file) => file.kind === "page" || file.kind === "journal");
   const matches: SearchMatch[] = [];
   for (const file of files) {
-    const content = await readFile(file, "utf8").catch(() => "");
+    const content = await readFile(file.absolutePath, "utf8").catch(() => "");
     const lines = content.split(/\r?\n/u);
     for (const [index, line] of lines.entries()) {
       if (!line.toLowerCase().includes(needle.toLowerCase())) continue;
-      matches.push({ path: relative(graph.root, file), line: index + 1, preview: line.trim().slice(0, 240) });
+      matches.push({ path: file.relativePath, line: index + 1, preview: line.trim().slice(0, 240) });
       if (matches.length >= limit) return { query: needle, matches, truncated: true };
     }
   }
   return { query: needle, matches, truncated: false };
-}
-
-async function listSearchFiles(graph: ResolvedGraph): Promise<string[]> {
-  const roots = [graph.pagesDir, graph.journalsDir];
-  const all: string[] = [];
-  for (const root of roots) {
-    const entries = await readdir(root, { withFileTypes: true }).catch(() => []);
-    for (const entry of entries) {
-      if (entry.isFile() && SEARCH_EXTENSIONS.has(extname(entry.name))) all.push(join(root, entry.name));
-    }
-  }
-  return all.sort();
 }

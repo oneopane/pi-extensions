@@ -4,7 +4,7 @@ Safe, local Pi extension for interacting directly with classic/OG Logseq graph f
 
 ## Status
 
-Direct graph filesystem-backed read/search and create/append tools are implemented. Live Logseq bridge behavior has been removed from this package direction; the extension should work with a graph root directly without requiring Logseq to be running.
+Direct graph filesystem-backed read/search/query and conservative write tools are implemented. Live Logseq bridge behavior has been removed from this package direction; the extension works with a graph root directly without requiring Logseq to be running. See `docs/direct/live-bridge-removal-decision.md` for the superseding decision.
 
 ## Graph selection and path safety
 
@@ -22,14 +22,16 @@ The extension uses Markdown/Org files under a selected graph root to:
 - parse page block trees with `logseq_get_page_blocks`;
 - search graph files with bounded output using `logseq_search`;
 - search parsed blocks with `logseq_search_blocks`;
+- query direct graph task, agenda, ref, backlink, property, and namespace indexes with `logseq_query_*` tools;
 - create pages with `logseq_create_page`;
-- append blocks to pages and journals with `logseq_append_to_page` and `logseq_append_to_journal`.
+- append blocks to pages and journals with `logseq_append_to_page` and `logseq_append_to_journal`;
+- conservatively update Markdown blocks by UUID or insert child/sibling Markdown blocks with block-aware write tools.
 
-Mutation tools are intentionally narrow: they only create pages under `pages/` and append to files under `pages/` or `journals/`. Use `dryRun` to preview create/append operations without writing.
+Mutation tools are intentionally narrow: they only create pages under `pages/`, append to files under `pages/` or `journals/`, or perform UUID-targeted Markdown block mutations. Block mutations reject Org files and duplicate UUID ambiguity. Use `dryRun` to preview operations without writing.
 
 ## Direct graph discovery
 
-Direct graph discovery now handles more Logseq semantics than the original simple page-file listing:
+Direct graph discovery and parser semantics are documented with deterministic fixtures and goldens under `docs/direct/`. Direct graph discovery now handles more Logseq semantics than the original simple page-file listing:
 
 - recursive graph file discovery;
 - Logseq ignore paths such as `logseq/.recycle`, `logseq/bak`, `logseq/version-files`, `node_modules`, and hidden files;
@@ -43,7 +45,7 @@ Direct graph discovery now handles more Logseq semantics than the original simpl
 - Namespaced page creation uses triple-lowbar file stems, e.g. `Projects/Pi` -> `Projects___Pi.md`.
 - Journals use classic `yyyy_MM_dd.md` names for writes.
 - Block append formatting uses Logseq-style `- ` bullets and tab-indented child blocks.
-- Direct block parsing currently supports Markdown `- ` outline blocks, nesting by indentation, simple properties, `id::` UUIDs, page refs, tags, block refs, and task markers.
+- Direct block parsing currently supports Markdown `- ` outline blocks, basic Org headings, nesting by indentation, simple properties, `id::` / `CUSTOM_ID` UUIDs, page refs, tags, block refs, priorities, scheduled/deadline dates, and task markers.
 
 ## Current commands and tools
 
@@ -57,10 +59,20 @@ Direct graph tools:
 - `logseq_read_page`
 - `logseq_get_page_blocks`
 - `logseq_search_blocks`
+- `logseq_query_tasks`
+- `logseq_query_agenda`
+- `logseq_query_page_refs`
+- `logseq_query_backlinks`
+- `logseq_query_block_backlinks`
+- `logseq_query_properties`
+- `logseq_query_namespaces`
 - `logseq_read_journal`
 - `logseq_search`
 - `logseq_create_page`
 - `logseq_append_to_page`
+- `logseq_update_block`
+- `logseq_insert_child_block`
+- `logseq_insert_sibling_block`
 - `logseq_append_to_journal`
 
 ## Development

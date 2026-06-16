@@ -1,0 +1,148 @@
+[
+  {
+    "page": "Beta",
+    "canonicalPage": "beta",
+    "filePath": "pages/projects/Beta.org",
+    "metadata": {
+      "aliases": [],
+      "tags": [],
+      "properties": {},
+      "pathRefs": [
+        "projects"
+      ]
+    },
+    "warnings": [],
+    "blocks": [
+      {
+        "id": "pages/projects/Beta.org:1",
+        "content": "TODO Org heading [[Project/Alpha]]\nCUSTOM_ID:: 22222222-2222-2222-2222-222222222222\nEffort:: 2",
+        "level": 0,
+        "lineStart": 1,
+        "lineEnd": 4,
+        "page": "Beta",
+        "filePath": "pages/projects/Beta.org",
+        "refs": [
+          "projects",
+          "Project/Alpha"
+        ],
+        "tags": [],
+        "blockRefs": [],
+        "properties": {
+          "id": "22222222-2222-2222-2222-222222222222",
+          "effort": 2
+        },
+        "children": [
+          {
+            "id": "pages/projects/Beta.org:6",
+            "content": "DONE Org child",
+            "level": 1,
+            "lineStart": 6,
+            "lineEnd": 6,
+            "page": "Beta",
+            "filePath": "pages/projects/Beta.org",
+            "refs": [
+              "projects"
+            ],
+            "tags": [],
+            "blockRefs": [],
+            "properties": {},
+            "children": [],
+            "marker": "DONE"
+          }
+        ],
+        "uuid": "22222222-2222-2222-2222-222222222222",
+        "marker": "TODO"
+      }
+    ]
+  },
+  {
+    "page": "Project/Alpha",
+    "canonicalPage": "project/alpha",
+    "filePath": "pages/Project___Alpha.md",
+    "metadata": {
+      "aliases": [
+        "Alpha Project"
+      ],
+      "tags": [
+        "logseq",
+        "Direct Graph"
+      ],
+      "properties": {
+        "aliases": "Alpha Project",
+        "tags": "#logseq [[Direct Graph]]"
+      },
+      "pathRefs": [
+        "Project"
+      ]
+    },
+    "warnings": [],
+    "blocks": [
+      {
+        "id": "pages/Project___Alpha.md:4",
+        "content": "TODO [#A] ship [[Milestone]] SCHEDULED: <2026-06-16 Tue>\n  owner:: [[Alice]]\n  id:: 11111111-1111-1111-1111-111111111111",
+        "level": 0,
+        "lineStart": 4,
+        "lineEnd": 6,
+        "page": "Project/Alpha",
+        "filePath": "pages/Project___Alpha.md",
+        "refs": [
+          "Project",
+          "Milestone",
+          "Alice"
+        ],
+        "tags": [],
+        "blockRefs": [],
+        "properties": {
+          "owner": "[[Alice]]",
+          "id": "11111111-1111-1111-1111-111111111111"
+        },
+        "children": [
+          {
+            "id": "pages/Project___Alpha.md:7",
+            "content": "child mentions ((22222222-2222-2222-2222-222222222222)) #child",
+            "level": 1,
+            "lineStart": 7,
+            "lineEnd": 7,
+            "page": "Project/Alpha",
+            "filePath": "pages/Project___Alpha.md",
+            "refs": [
+              "Project"
+            ],
+            "tags": [
+              "child"
+            ],
+            "blockRefs": [
+              "22222222-2222-2222-2222-222222222222"
+            ],
+            "properties": {},
+            "children": []
+          }
+        ],
+        "uuid": "11111111-1111-1111-1111-111111111111",
+        "marker": "TODO",
+        "priority": "A",
+        "scheduled": {
+          "raw": "<2026-06-16 Tue>",
+          "normalized": "2026-06-16"
+        }
+      },
+      {
+        "id": "pages/Project___Alpha.md:8",
+        "content": "DONE archive note",
+        "level": 0,
+        "lineStart": 8,
+        "lineEnd": 8,
+        "page": "Project/Alpha",
+        "filePath": "pages/Project___Alpha.md",
+        "refs": [
+          "Project"
+        ],
+        "tags": [],
+        "blockRefs": [],
+        "properties": {},
+        "children": [],
+        "marker": "DONE"
+      }
+    ]
+  }
+]

@@ -2,25 +2,43 @@ import { readFile } from "node:fs/promises";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { findPageFile } from "../filename";
 import { resolveGraph } from "../graph";
-import { listDirectJournals, listDirectPages, readDirectGraphConfig } from "../directGraphDiscovery";
-import { getDirectPageBlocks, searchDirectBlocks } from "../directGraphIndex";
-import { journalPath } from "../journal";
+import { journalDayFromTitle, listDirectJournals, listDirectPages, readDirectGraphConfig } from "../directGraphDiscovery";
+import { getDirectPageBlocks, queryDirectAgenda, queryDirectBacklinks, queryDirectBlockBacklinks, queryDirectNamespaces, queryDirectPageRefs, queryDirectProperties, queryDirectTasks, searchDirectBlocks } from "../directGraphIndex";
+import { journalFileName } from "../journal";
 import { searchGraph } from "../search";
 import {
+  AgendaQuerySchema,
+  BlockBacklinksSchema,
   BlockSearchSchema,
   GraphRefSchema,
   JournalRefSchema,
+  NamespaceQuerySchema,
   PageBlocksSchema,
+  PageRefQuerySchema,
   PageRefSchema,
+  PropertyQuerySchema,
+  QueryLimitSchema,
   SearchSchema,
+  type AgendaQueryInput,
+  type BlockBacklinksInput,
   type BlockSearchInput,
   type GraphRefInput,
   type JournalRefInput,
+  type NamespaceQueryInput,
   type PageBlocksInput,
   type PageRefInput,
+  type PageRefQueryInput,
+  type PropertyQueryInput,
+  type QueryLimitInput,
   type SearchInput,
 } from "../schemas";
 import { formatList, textContent, truncateText } from "./format";
+
+function blockQueryResponse(graphRoot: string, result: { query: string; matches: Array<{ filePath: string; lineStart: number; page: string; content: string }>; truncated: boolean }) {
+  const lines = result.matches.map((match) => `${match.filePath}:${match.lineStart}: [${match.page}] ${match.content.split(/\r?\n/u)[0]}`);
+  const suffix = result.truncated ? "\n… [match limit reached]" : "";
+  return { content: textContent(lines.length ? `${lines.join("\n")}${suffix}` : `No Logseq matches for: ${result.query}`), details: { graphRoot, ...result } };
+}
 
 export function registerReadTools(pi: ExtensionAPI) {
   pi.registerTool({
@@ -80,8 +98,9 @@ export function registerReadTools(pi: ExtensionAPI) {
       const page = await findPageFile(graph, input.page);
       if (!page) throw new Error(`Logseq page not found: ${input.page}`);
       const raw = await readFile(page.path, "utf8");
-      const truncated = truncateText(raw);
-      return { content: textContent(`# ${page.title}\n\n${truncated.text}`), details: { graphRoot: graph.root, page, truncated: truncated.truncated, omittedChars: truncated.omittedChars } };
+      const maxChars = input.maxChars;
+      const truncated = truncateText(raw, maxChars);
+      return { content: textContent(`# ${page.title}\n\n${truncated.text}`), details: { graphRoot: graph.root, page, bounds: { maxChars: maxChars ?? null }, truncated: truncated.truncated, omittedChars: truncated.omittedChars } };
     },
   });
 
@@ -96,8 +115,9 @@ export function registerReadTools(pi: ExtensionAPI) {
       const graph = await resolveGraph(input);
       const pageBlocks = await getDirectPageBlocks(graph, input.page);
       if (!pageBlocks) throw new Error(`Logseq page not found: ${input.page}`);
-      const bounded = truncateText(JSON.stringify(pageBlocks.blocks, null, 2));
-      return { content: textContent(`# Blocks for ${pageBlocks.page}\n\n${bounded.text}`), details: { graphRoot: graph.root, ...pageBlocks, truncated: bounded.truncated, omittedChars: bounded.omittedChars } };
+      const maxChars = input.maxChars;
+      const bounded = truncateText(JSON.stringify(pageBlocks.blocks, null, 2), maxChars);
+      return { content: textContent(`# Blocks for ${pageBlocks.page}\n\n${bounded.text}`), details: { graphRoot: graph.root, ...pageBlocks, bounds: { maxChars: maxChars ?? null }, truncated: bounded.truncated, omittedChars: bounded.omittedChars } };
     },
   });
 
@@ -118,6 +138,98 @@ export function registerReadTools(pi: ExtensionAPI) {
   });
 
   pi.registerTool({
+    name: "logseq_query_tasks",
+    label: "Logseq Task Query",
+    description: "Query open Logseq task blocks.",
+    promptSnippet: "Query open Logseq task blocks.",
+    parameters: QueryLimitSchema,
+    async execute(_id, params) {
+      const input = params as QueryLimitInput;
+      const graph = await resolveGraph(input);
+      return blockQueryResponse(graph.root, await queryDirectTasks(graph, input.limit ?? 25));
+    },
+  });
+
+  pi.registerTool({
+    name: "logseq_query_agenda",
+    label: "Logseq Agenda Query",
+    description: "Query scheduled/deadline Logseq blocks.",
+    promptSnippet: "Query scheduled/deadline Logseq blocks.",
+    parameters: AgendaQuerySchema,
+    async execute(_id, params) {
+      const input = params as AgendaQueryInput;
+      const graph = await resolveGraph(input);
+      return blockQueryResponse(graph.root, await queryDirectAgenda(graph, input.date, input.limit ?? 25));
+    },
+  });
+
+  pi.registerTool({
+    name: "logseq_query_page_refs",
+    label: "Logseq Page References",
+    description: "Query blocks that reference a Logseq page.",
+    promptSnippet: "Query blocks that reference a Logseq page.",
+    parameters: PageRefQuerySchema,
+    async execute(_id, params) {
+      const input = params as PageRefQueryInput;
+      const graph = await resolveGraph(input);
+      return blockQueryResponse(graph.root, await queryDirectPageRefs(graph, input.page, input.limit ?? 25));
+    },
+  });
+
+  pi.registerTool({
+    name: "logseq_query_backlinks",
+    label: "Logseq Backlinks",
+    description: "Query page backlinks in direct graph files.",
+    promptSnippet: "Query page backlinks in direct graph files.",
+    parameters: PageRefQuerySchema,
+    async execute(_id, params) {
+      const input = params as PageRefQueryInput;
+      const graph = await resolveGraph(input);
+      return blockQueryResponse(graph.root, await queryDirectBacklinks(graph, input.page, input.limit ?? 25));
+    },
+  });
+
+  pi.registerTool({
+    name: "logseq_query_block_backlinks",
+    label: "Logseq Block Backlinks",
+    description: "Query blocks that reference a block UUID.",
+    promptSnippet: "Query blocks that reference a block UUID.",
+    parameters: BlockBacklinksSchema,
+    async execute(_id, params) {
+      const input = params as BlockBacklinksInput;
+      const graph = await resolveGraph(input);
+      return blockQueryResponse(graph.root, await queryDirectBlockBacklinks(graph, input.uuid, input.limit ?? 25));
+    },
+  });
+
+  pi.registerTool({
+    name: "logseq_query_properties",
+    label: "Logseq Property Query",
+    description: "Query blocks by Logseq property key and optional value.",
+    promptSnippet: "Query blocks by Logseq property key and optional value.",
+    parameters: PropertyQuerySchema,
+    async execute(_id, params) {
+      const input = params as PropertyQueryInput;
+      const graph = await resolveGraph(input);
+      return blockQueryResponse(graph.root, await queryDirectProperties(graph, input.key, input.value, input.limit ?? 25));
+    },
+  });
+
+  pi.registerTool({
+    name: "logseq_query_namespaces",
+    label: "Logseq Namespaces",
+    description: "List/query namespaced Logseq pages.",
+    promptSnippet: "List/query namespaced Logseq pages.",
+    parameters: NamespaceQuerySchema,
+    async execute(_id, params) {
+      const input = params as NamespaceQueryInput;
+      const graph = await resolveGraph(input);
+      const result = await queryDirectNamespaces(graph, input.namespace, input.limit ?? 100);
+      return { content: textContent(formatList(result.matches, "No Logseq namespaces found.")), details: { graphRoot: graph.root, ...result } };
+    },
+  });
+
+  pi.registerTool({
     name: "logseq_read_journal",
     label: "Logseq Read Journal",
     description: "Read a Logseq journal file by date from graph Markdown files.",
@@ -126,12 +238,13 @@ export function registerReadTools(pi: ExtensionAPI) {
     async execute(_id, params) {
       const input = params as JournalRefInput;
       const graph = await resolveGraph(input);
-      const path = journalPath(graph, input.date);
-      const raw = await readFile(path, "utf8").catch(() => {
-        throw new Error(`Logseq journal not found: ${input.date ?? "today"}`);
-      });
+      const requestedTitle = journalFileName(input.date).replace(/\.md$/u, "");
+      const requestedDay = journalDayFromTitle(requestedTitle);
+      const journal = (await listDirectJournals(graph)).find((entry) => entry.journalDay === requestedDay);
+      if (!journal) throw new Error(`Logseq journal not found: ${input.date ?? "today"}`);
+      const raw = await readFile(journal.absolutePath, "utf8");
       const truncated = truncateText(raw);
-      return { content: textContent(`# Journal ${input.date ?? "today"}\n\n${truncated.text}`), details: { graphRoot: graph.root, path, truncated: truncated.truncated, omittedChars: truncated.omittedChars } };
+      return { content: textContent(`# Journal ${input.date ?? "today"}\n\n${truncated.text}`), details: { graphRoot: graph.root, journal, path: journal.absolutePath, truncated: truncated.truncated, omittedChars: truncated.omittedChars } };
     },
   });
 
