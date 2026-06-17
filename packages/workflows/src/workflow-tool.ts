@@ -232,9 +232,21 @@ export function createWorkflowTool(options: WorkflowToolOptions = {}): ToolDefin
 function appendAgentSessionEvent(snapshot: WorkflowSnapshot, label: string, event: Omit<NonNullable<WorkflowSnapshot["agents"][number]["sessionEvents"]>[number], "id">): void {
   const agent = [...snapshot.agents].reverse().find((item) => item.label === label && item.status === "running") ?? [...snapshot.agents].reverse().find((item) => item.label === label);
   if (!agent) return;
+  if (event.type === "text_delta" && event.text) {
+    agent.sessionText = truncateLiveText(`${agent.sessionText ?? ""}${event.text}`);
+    return;
+  }
+  if (event.type === "thinking_delta" && event.text) {
+    agent.thinkingText = truncateLiveText(`${agent.thinkingText ?? ""}${event.text}`);
+    return;
+  }
   const events = agent.sessionEvents ?? [];
   const next = { id: events.length + 1, ...event };
   agent.sessionEvents = [...events, next].slice(-200);
+}
+
+function truncateLiveText(text: string, max = 20000): string {
+  return text.length > max ? `${text.slice(text.length - max)}\n[older live text truncated]` : text;
 }
 
 function applyLoopEvent(snapshot: WorkflowSnapshot, event: LoopRuntimeEvent): void {

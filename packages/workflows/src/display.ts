@@ -30,6 +30,8 @@ export interface WorkflowAgentSnapshot {
   endedAt?: number;
   durationMs?: number;
   sessionEvents?: WorkflowAgentSessionEventSnapshot[];
+  sessionText?: string;
+  thinkingText?: string;
 }
 
 export interface WorkflowLoopActionSnapshot {
