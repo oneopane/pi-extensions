@@ -20,6 +20,7 @@
       "./packages/hunkdiff/pi-extension/index.ts",
       "./packages/handoff/index.ts",
       "./packages/logseq/index.ts",
+      "./packages/obsidian-axi/index.ts",
       "./packages/workflows/extensions/workflow.ts"
     ],
     "skills": [
@@ -32,7 +33,7 @@
   },
   "scripts": {
     "typecheck": "bun run typecheck:src && bun run typecheck:test",
-    "typecheck:src": "bun run typecheck:improvement-kit && bun run typecheck:pam && bun run typecheck:prompt-workbench && bun run typecheck:shared && bun run typecheck:hunkdiff && bun run typecheck:handoff && bun run typecheck:dummy-model && bun run typecheck:logseq && bun run typecheck:workflows",
+    "typecheck:src": "bun run typecheck:improvement-kit && bun run typecheck:pam && bun run typecheck:prompt-workbench && bun run typecheck:shared && bun run typecheck:hunkdiff && bun run typecheck:handoff && bun run typecheck:dummy-model && bun run typecheck:logseq && bun run typecheck:obsidian-axi && bun run typecheck:workflows",
     "typecheck:shared": "tsc -p packages/shared/tsconfig.json",
     "typecheck:improvement-kit": "tsc -p packages/improvement-kit/tsconfig.json",
     "typecheck:pam": "tsc -p packages/pam/tsconfig.json",
@@ -71,6 +72,7 @@
     "typecheck:test:logseq": "tsc -p packages/logseq/tsconfig.test.json",
     "test:logseq": "cd packages/logseq && bun test test",
     "typecheck:workflows": "tsc -p packages/workflows/tsconfig.json",
-    "test:workflows": "cd packages/workflows && bun test tests"
+    "test:workflows": "cd packages/workflows && bun test tests",
+    "typecheck:obsidian-axi": "tsc -p packages/obsidian-axi/tsconfig.json"
   }
 }

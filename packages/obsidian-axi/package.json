@@ -1,0 +1,20 @@
+{
+  "name": "@oneopane/pi-obsidian-axi",
+  "version": "0.1.0",
+  "description": "AXI-inspired consolidated Pi tools for Obsidian vault reading, querying, and reporting.",
+  "type": "module",
+  "keywords": ["pi-package", "pi", "pi-extension", "obsidian", "axi"],
+  "license": "MIT",
+  "private": true,
+  "files": ["index.ts", "README.md", "LICENSE"],
+  "scripts": { "typecheck": "tsc -p tsconfig.json --noEmit" },
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "0.74.1",
+    "typebox": "^1.1.24"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "typebox": "*"
+  },
+  "pi": { "extensions": ["./index.ts"] }
+}
