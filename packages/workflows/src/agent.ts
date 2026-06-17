@@ -74,7 +74,11 @@ function normalizeSessionEvent(event: AgentSessionEvent): WorkflowAgentSessionEv
       const update = event.assistantMessageEvent as any;
       if (update.type === "text_delta") return { at, type: "text_delta", text: String(update.delta ?? "") };
       if (update.type === "thinking_delta") return { at, type: "thinking_delta", text: String(update.delta ?? "") };
-      return { at, type: `message_update.${String(update.type ?? "unknown")}` };
+      // Tool-call deltas are usually tiny argument/name fragments and become noisy when
+      // rendered directly. The structured tool_execution_* events below provide the
+      // readable lifecycle rows the dashboard needs.
+      if (String(update.type ?? "").includes("toolcall_delta")) return undefined;
+      return { at, type: `message_update.${String(update.type ?? "unknown")}`, resultPreview: previewValue(update, 500) };
     }
     case "tool_execution_start":
       return { at, type: "tool_start", toolCallId: event.toolCallId, toolName: event.toolName, argsPreview: previewValue(event.args) };

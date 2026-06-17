@@ -39,7 +39,7 @@ export interface WorkflowRunOptions extends WorkflowAgentOptions {
   loopStoreRoot?: string;
   onLog?: (message: string) => void;
   onPhase?: (title: string) => void;
-  onAgentStart?: (event: { label: string; phase?: string; prompt: string }) => void;
+  onAgentStart?: (event: { label: string; phase?: string; prompt: string; model?: string }) => void;
   onAgentEnd?: (event: { label: string; phase?: string; result: unknown }) => void;
   onAgentSessionEvent?: (event: { label: string; phase?: string; event: WorkflowAgentSessionEvent }) => void;
   onLoopEvent?: (event: LoopRuntimeEvent) => void;
@@ -143,7 +143,7 @@ export async function runWorkflow<T = unknown>(
     const run = limiter(async () => {
       state.agentCount++;
       const label = requestedLabel || defaultAgentLabel(assignedPhase, state.agentCount);
-      options.onAgentStart?.({ label, phase: assignedPhase, prompt: taskPrompt });
+      options.onAgentStart?.({ label, phase: assignedPhase, prompt: taskPrompt, model: normalizedOptions.model });
       try {
         throwIfAborted();
         const result = await agentRunner.run(taskPrompt, {

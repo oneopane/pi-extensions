@@ -133,6 +133,9 @@ export function createWorkflowTool(options: WorkflowToolOptions = {}): ToolDefin
               phase: event.phase,
               prompt: event.prompt,
               status: "running",
+              model: event.model ?? modelLabel(ctx),
+              thinkingLevel: thinkingLevelLabel(ctx),
+              cwd: ctx.cwd,
               startedAt: Date.now(),
             });
             update();
@@ -215,8 +218,11 @@ export function createWorkflowTool(options: WorkflowToolOptions = {}): ToolDefin
         },
       };
     },
-    renderCall(_args, theme) {
-      return new Text(theme.fg("toolTitle", theme.bold("workflow")), 0, 0);
+    renderCall(args, theme) {
+      const script = typeof args?.script === "string" ? normalizeWorkflowScript(args.script) : "";
+      const title = theme.fg("toolTitle", theme.bold("workflow"));
+      const body = script ? `\n\nScript submitted:\n${previewScript(script)}` : "";
+      return new Text(`${title}${body}`, 0, 0);
     },
     renderResult(result, { isPartial }, theme) {
       const snapshot = result.details as WorkflowSnapshot | undefined;
@@ -229,7 +235,17 @@ export function createWorkflowTool(options: WorkflowToolOptions = {}): ToolDefin
   });
 }
 
-function appendAgentSessionEvent(snapshot: WorkflowSnapshot, label: string, event: Omit<NonNullable<WorkflowSnapshot["agents"][number]["sessionEvents"]>[number], "id">): void {
+function modelLabel(ctx: any): string | undefined {
+  const model = ctx?.model;
+  return typeof model === "string" ? model : model?.id ?? model?.name ?? model?.model ?? model?.label;
+}
+
+function thinkingLevelLabel(ctx: any): string | undefined {
+  const level = ctx?.thinkingLevel ?? ctx?.session?.thinkingLevel ?? ctx?.model?.thinkingLevel;
+  return level === undefined ? undefined : String(level);
+}
+
+function appendAgentSessionEvent(snapshot: WorkflowSnapshot, label: string, event: { at: number; type: string; text?: string; toolCallId?: string; toolName?: string; argsPreview?: string; resultPreview?: string; isError?: boolean }): void {
   const agent = [...snapshot.agents].reverse().find((item) => item.label === label && item.status === "running") ?? [...snapshot.agents].reverse().find((item) => item.label === label);
   if (!agent) return;
   if (event.type === "text_delta" && event.text) {
@@ -240,9 +256,39 @@ function appendAgentSessionEvent(snapshot: WorkflowSnapshot, label: string, even
     agent.thinkingText = truncateLiveText(`${agent.thinkingText ?? ""}${event.text}`);
     return;
   }
-  const events = agent.sessionEvents ?? [];
-  const next = { id: events.length + 1, ...event };
-  agent.sessionEvents = [...events, next].slice(-200);
+  if (event.type === "tool_start" && event.toolCallId && event.toolName) {
+    const active = agent.activeTools ?? [];
+    if (!active.some((tool) => tool.toolCallId === event.toolCallId)) {
+      agent.activeTools = [...active, { id: active.length + 1, toolCallId: event.toolCallId, toolName: event.toolName, status: "running" as const, startedAt: event.at, updatedAt: event.at, argsPreview: event.argsPreview }].slice(-20);
+    }
+    return;
+  }
+  if (event.type === "tool_update" && event.toolCallId) {
+    const tool = (agent.activeTools ?? []).find((item) => item.toolCallId === event.toolCallId);
+    if (tool) {
+      tool.updatedAt = event.at;
+      if (event.resultPreview) tool.resultPreview = event.resultPreview;
+      if (event.argsPreview) tool.argsPreview = event.argsPreview;
+    }
+    return;
+  }
+  if (event.type === "tool_end" && event.toolCallId) {
+    const active = agent.activeTools ?? [];
+    const found = active.find((item) => item.toolCallId === event.toolCallId);
+    const completed = agent.completedTools ?? [];
+    const done = found ?? { id: completed.length + 1, toolCallId: event.toolCallId, toolName: event.toolName ?? "tool", status: "running" as const, startedAt: event.at, updatedAt: event.at };
+    done.status = event.isError ? "error" : "done";
+    done.updatedAt = event.at;
+    done.isError = event.isError;
+    if (event.resultPreview) done.resultPreview = event.resultPreview;
+    agent.activeTools = active.filter((item) => item.toolCallId !== event.toolCallId);
+    agent.completedTools = [...completed, { ...done, id: completed.length + 1 }].slice(-50);
+    return;
+  }
+  if (["agent_start", "agent_end", "turn_start", "turn_end", "message_start", "message_end", "queue_update", "session_info_changed", "thinking_level_changed", "compaction_start", "compaction_end", "auto_retry_start", "auto_retry_end"].includes(event.type)) {
+    const notices = agent.notices ?? [];
+    agent.notices = [...notices, { id: notices.length + 1, at: event.at, type: event.type, text: event.text ?? event.resultPreview }].slice(-50);
+  }
 }
 
 function truncateLiveText(text: string, max = 20000): string {
@@ -330,6 +376,13 @@ function normalizeWorkflowScript(script: string): string {
   const fence = text.match(/^```(?:js|javascript)?\s*\n([\s\S]*?)\n```$/i);
   if (fence) text = fence[1].trim();
   return text;
+}
+
+function previewScript(script: string, maxLines = 80, maxChars = 6000): string {
+  const lines = script.split("\n");
+  const clippedLines = lines.length > maxLines ? [...lines.slice(0, maxLines), `… ${lines.length - maxLines} more line(s)`] : lines;
+  const text = clippedLines.join("\n");
+  return text.length > maxChars ? `${text.slice(0, maxChars)}\n… script preview truncated` : text;
 }
 
 function isAbortError(error: unknown): boolean {
