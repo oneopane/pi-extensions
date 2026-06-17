@@ -30,18 +30,93 @@ function snapshot(name = "dashboard_test", value: unknown = "ok"): WorkflowSnaps
   };
 }
 
+function traceSnapshot(): WorkflowSnapshot {
+  return {
+    name: "dashboard_trace",
+    description: "dashboard trace test",
+    phases: ["Inspect"],
+    logs: [],
+    agents: [
+      {
+        id: 1,
+        label: "reader",
+        phase: "Inspect",
+        prompt: "Read README",
+        status: "running",
+        model: "dummy-rule-stream",
+        thinkingLevel: "medium",
+        cwd: "/repo",
+        sessionText: "Reading the file.",
+        thinkingText: "Need to inspect first.",
+        activeTools: [
+          {
+            id: 1,
+            toolCallId: "call-1",
+            toolName: "read",
+            status: "running",
+            startedAt: 1,
+            updatedAt: 2,
+            argsPreview: JSON.stringify({ path: "README.md", offset: 0, limit: 20 }),
+          },
+        ],
+        completedTools: [
+          {
+            id: 2,
+            toolCallId: "call-2",
+            toolName: "read",
+            status: "done",
+            startedAt: 3,
+            updatedAt: 4,
+            resultPreview: JSON.stringify({ content: [{ type: "text", text: "Readable file body" }] }),
+          },
+        ],
+        notices: [{ id: 1, at: 5, type: "turn_start" }],
+      },
+    ],
+    loops: [],
+    agentCount: 1,
+    runningCount: 1,
+    doneCount: 0,
+    errorCount: 0,
+  };
+}
+
 test("dashboard serves tokenized HTML and rejects missing/wrong API tokens", async () => {
   const app = await server();
   const html = await fetch(app.url);
   assert.equal(html.status, 200);
   assert.match(html.headers.get("content-type") ?? "", /text\/html/);
-  assert.match(await html.text(), /Pi Workflow Dashboard/);
+  const body = await html.text();
+  assert.match(body, /Pi Workflow Dashboard/);
+  assert.match(body, /function renderToolPreview/);
+  assert.match(body, /function toolCards/);
+  assert.match(body, /content\[0\]\.type==='text'/);
+  assert.match(body, /No assistant response yet; the subagent may still be thinking or using tools\./);
 
   for (const url of [`http://127.0.0.1:${app.port}/api/runs`, `http://127.0.0.1:${app.port}/api/runs?token=wrong`]) {
     const res = await fetch(url);
     assert.equal(res.status, 403);
     assert.deepEqual(await res.json(), { error: "forbidden" });
   }
+});
+
+test("dashboard API preserves bounded semantic trace fields for renderer consumption", async () => {
+  const app = await server();
+  const run = workflowRunRegistry.start(traceSnapshot());
+
+  const res = await fetch(`http://127.0.0.1:${app.port}/api/runs/${encodeURIComponent(run.runId)}?token=${encodeURIComponent(app.token)}`);
+  assert.equal(res.status, 200);
+  const body = await res.json() as any;
+  const agent = body.run.snapshot.agents[0];
+
+  assert.equal(agent.model, "dummy-rule-stream");
+  assert.equal(agent.thinkingLevel, "medium");
+  assert.equal(agent.cwd, "/repo");
+  assert.equal(agent.sessionText, "Reading the file.");
+  assert.equal(agent.thinkingText, "Need to inspect first.");
+  assert.equal(agent.activeTools[0].argsPreview, JSON.stringify({ path: "README.md", offset: 0, limit: 20 }));
+  assert.equal(agent.completedTools[0].resultPreview, JSON.stringify({ content: [{ type: "text", text: "Readable file body" }] }));
+  assert.equal(agent.notices[0].type, "turn_start");
 });
 
 test("dashboard API returns sanitized runs and single-run 404", async () => {

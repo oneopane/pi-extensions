@@ -105,6 +105,20 @@ test("renderWorkflowText respects log limits", () => {
   assert.match(text, /log: third/);
 });
 
+test("renderWorkflowLines includes run id and dashboard URL metadata", () => {
+  const lines = renderWorkflowLines(
+    snapshot({
+      runId: "run_123",
+      dashboardUrl: "http://127.0.0.1:1234/workflows?token=secret",
+      agents: [agent()],
+    }),
+  );
+
+  assert.match(lines[0] ?? "", /run run_123/);
+  assert.match(lines[0] ?? "", /web dashboard/);
+  assert.ok(lines.some((line) => line.includes("dashboard: http://127.0.0.1:1234/workflows?token=secret")));
+});
+
 test("renderWorkflowLines separates logs from progress", () => {
   const lines = renderWorkflowLines(
     snapshot({

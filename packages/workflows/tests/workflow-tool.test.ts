@@ -3,8 +3,9 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import type { WorkflowSnapshot } from "../src/display.js";
 import { workflowRunRegistry } from "../src/run-registry.js";
-import { createWorkflowTool } from "../src/workflow-tool.js";
+import { appendAgentSessionEvent, createWorkflowTool } from "../src/workflow-tool.js";
 
 test("createWorkflowTool describes phases as optional and dynamic", () => {
   const tool = createWorkflowTool();
@@ -97,6 +98,84 @@ test("createWorkflowTool still rejects scripts with no agent or loop work", asyn
   assert.match(run.error ?? "", /must call agent\(\) or loop\(\)/);
 });
 
+test("appendAgentSessionEvent coalesces text and thinking into bounded fields", () => {
+  const value = traceSnapshot();
+
+  appendAgentSessionEvent(value, "trace agent", { at: 1, type: "text_delta", text: "hello " });
+  appendAgentSessionEvent(value, "trace agent", { at: 2, type: "text_delta", text: "world" });
+  appendAgentSessionEvent(value, "trace agent", { at: 3, type: "thinking_delta", text: "checking" });
+  appendAgentSessionEvent(value, "trace agent", { at: 4, type: "thinking_delta", text: " files" });
+
+  assert.equal(value.agents[0]?.sessionText, "hello world");
+  assert.equal(value.agents[0]?.thinkingText, "checking files");
+
+  appendAgentSessionEvent(value, "trace agent", { at: 5, type: "text_delta", text: "x".repeat(21000) });
+  assert.ok((value.agents[0]?.sessionText?.length ?? 0) < 21050);
+  assert.match(value.agents[0]?.sessionText ?? "", /older live text truncated/);
+});
+
+test("appendAgentSessionEvent tracks active and completed tools without raw toolcall rows", () => {
+  const value = traceSnapshot();
+
+  appendAgentSessionEvent(value, "trace agent", {
+    at: 1,
+    type: "tool_start",
+    toolCallId: "tool-1",
+    toolName: "read",
+    argsPreview: JSON.stringify({ path: "README.md" }),
+  });
+  appendAgentSessionEvent(value, "trace agent", {
+    at: 2,
+    type: "message_update.toolcall_delta",
+    resultPreview: "raw fragment",
+  });
+  appendAgentSessionEvent(value, "trace agent", {
+    at: 3,
+    type: "tool_update",
+    toolCallId: "tool-1",
+    resultPreview: JSON.stringify({ content: [{ type: "text", text: "file body" }] }),
+  });
+  appendAgentSessionEvent(value, "trace agent", {
+    at: 4,
+    type: "tool_end",
+    toolCallId: "tool-1",
+    toolName: "read",
+    resultPreview: JSON.stringify({ content: [{ type: "text", text: "file body" }] }),
+  });
+
+  assert.deepEqual(value.agents[0]?.activeTools, []);
+  assert.equal(value.agents[0]?.completedTools?.length, 1);
+  assert.equal(value.agents[0]?.completedTools?.[0]?.toolName, "read");
+  assert.equal(value.agents[0]?.completedTools?.[0]?.status, "done");
+  assert.equal(value.agents[0]?.notices?.length ?? 0, 0);
+});
+
+test("appendAgentSessionEvent bounds tool and notice history", () => {
+  const value = traceSnapshot();
+
+  for (let i = 0; i < 25; i++) {
+    appendAgentSessionEvent(value, "trace agent", {
+      at: i,
+      type: "tool_start",
+      toolCallId: `active-${i}`,
+      toolName: "bash",
+    });
+  }
+  for (let i = 0; i < 55; i++) {
+    appendAgentSessionEvent(value, "trace agent", {
+      at: i,
+      type: "tool_end",
+      toolCallId: `completed-${i}`,
+      toolName: "read",
+    });
+    appendAgentSessionEvent(value, "trace agent", { at: i, type: "turn_start" });
+  }
+
+  assert.equal(value.agents[0]?.activeTools?.length, 20);
+  assert.equal(value.agents[0]?.completedTools?.length, 50);
+  assert.equal(value.agents[0]?.notices?.length, 50);
+});
+
 function loopOnlyScript(key: string): string {
   return `export const meta = {
   name: 'tool_loop_only',
@@ -129,4 +208,25 @@ return await loop({
     return state
   }
 })`;
+}
+
+function traceSnapshot(): WorkflowSnapshot {
+  return {
+    name: "trace_workflow",
+    phases: [],
+    logs: [],
+    agents: [
+      {
+        id: 1,
+        label: "trace agent",
+        prompt: "trace",
+        status: "running",
+      },
+    ],
+    loops: [],
+    agentCount: 1,
+    runningCount: 1,
+    doneCount: 0,
+    errorCount: 0,
+  };
 }

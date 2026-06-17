@@ -245,7 +245,7 @@ function thinkingLevelLabel(ctx: any): string | undefined {
   return level === undefined ? undefined : String(level);
 }
 
-function appendAgentSessionEvent(snapshot: WorkflowSnapshot, label: string, event: { at: number; type: string; text?: string; toolCallId?: string; toolName?: string; argsPreview?: string; resultPreview?: string; isError?: boolean }): void {
+export function appendAgentSessionEvent(snapshot: WorkflowSnapshot, label: string, event: { at: number; type: string; text?: string; toolCallId?: string; toolName?: string; argsPreview?: string; resultPreview?: string; isError?: boolean }): void {
   const agent = [...snapshot.agents].reverse().find((item) => item.label === label && item.status === "running") ?? [...snapshot.agents].reverse().find((item) => item.label === label);
   if (!agent) return;
   if (event.type === "text_delta" && event.text) {
