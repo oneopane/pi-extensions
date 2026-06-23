@@ -43,7 +43,7 @@ describe("Logseq read tools", () => {
       },
     } as any);
 
-    expect(tools.map((tool) => tool.name).slice(0, 15)).toEqual([
+    expect(tools.map((tool) => tool.name).slice(0, 16)).toEqual([
       "logseq_graph_info",
       "logseq_list_pages",
       "logseq_list_journals",
@@ -57,6 +57,7 @@ describe("Logseq read tools", () => {
       "logseq_query_block_backlinks",
       "logseq_query_properties",
       "logseq_query_namespaces",
+      "logseq_query_mutations",
       "logseq_read_journal",
       "logseq_search",
     ]);
@@ -72,7 +73,7 @@ describe("Logseq read tools", () => {
     expect(readPage.properties.maxChars).toMatchObject({ type: "integer", minimum: 1, maximum: 100_000 });
     expect(pageBlocks.additionalProperties).toBe(false);
     expect(pageBlocks.properties.maxChars).toMatchObject({ type: "integer", minimum: 1, maximum: 100_000 });
-    for (const name of ["logseq_query_tasks", "logseq_query_agenda", "logseq_query_page_refs", "logseq_query_backlinks", "logseq_query_block_backlinks", "logseq_query_properties", "logseq_query_namespaces"]) {
+    for (const name of ["logseq_query_tasks", "logseq_query_agenda", "logseq_query_page_refs", "logseq_query_backlinks", "logseq_query_block_backlinks", "logseq_query_properties", "logseq_query_namespaces", "logseq_query_mutations"]) {
       expect(tools.get(name)!.parameters.additionalProperties).toBe(false);
       expect(tools.get(name)!.parameters.properties.limit).toMatchObject({ type: "integer", minimum: 1, maximum: 100 });
     }
@@ -89,6 +90,35 @@ describe("Logseq read tools", () => {
     expect(result.details.bounds).toEqual({ maxChars: 5 });
     expect(result.details.truncated).toBe(true);
     expect(result.details.omittedChars).toBe(11);
+  });
+
+  test("read page resolves nested page path titles and returns structured not-found results", async () => {
+    const root = await makeGraph();
+    await mkdir(join(root, "pages", "Docs"), { recursive: true });
+    await writeFile(join(root, "pages", "Docs", "Home.md"), "- docs home\n");
+    const readPage = registeredTools().get("logseq_read_page")!;
+
+    const found = await readPage.execute("id", { graphRoot: root, page: " [[Docs/Home]] " });
+    expect(found.content[0].text).toContain("# Docs/Home");
+    expect(found.content[0].text).toContain("- docs home");
+    expect(found.details.input).toMatchObject({ page: "Docs/Home", unwrappedPageRef: true });
+
+    const missing = await readPage.execute("id", { graphRoot: root, page: "Docs/Hom" });
+    expect(missing.content[0].text).toContain("Logseq page not found: Docs/Hom");
+    expect(missing.content[0].text).toContain("Docs/Home (pages/Docs/Home.md)");
+    expect(missing.details.found).toBe(false);
+    expect(missing.details.suggestions[0]).toMatchObject({ title: "Docs/Home", relativePath: "pages/Docs/Home.md" });
+  });
+
+  test("read page resolves title property page refs", async () => {
+    const root = await makeGraph();
+    await writeFile(join(root, "pages", "Opaque.md"), "title:: [[Docs/Home]]\n- docs home\n");
+
+    const result = await registeredTools().get("logseq_read_page")!.execute("id", { graphRoot: root, page: "Docs/Home" });
+
+    expect(result.content[0].text).toContain("# Docs/Home");
+    expect(result.content[0].text).toContain("- docs home");
+    expect(result.details.page).toMatchObject({ title: "Docs/Home", relativePath: "pages/Opaque.md" });
   });
 
   test("get page blocks applies caller-controlled maxChars to serialized output and keeps full details", async () => {
@@ -124,7 +154,14 @@ describe("Logseq read tools", () => {
     expect((await tools.get("logseq_query_backlinks")!.execute("id", { graphRoot: root, page: "Alice" })).details.matches[0].content).toContain("owner:: [[Alice]]");
     expect((await tools.get("logseq_query_block_backlinks")!.execute("id", { graphRoot: root, uuid: "22222222-2222-2222-2222-222222222222" })).details.matches[0].content).toContain("mention");
     expect((await tools.get("logseq_query_properties")!.execute("id", { graphRoot: root, key: "owner", value: "[[Alice]]" })).details.matches[0].content).toContain("owner:: [[Alice]]");
-    expect((await tools.get("logseq_query_namespaces")!.execute("id", { graphRoot: root, namespace: "projects" })).details.matches).toEqual(["projects/Alpha"]);
+    expect((await tools.get("logseq_query_namespaces")!.execute("id", { graphRoot: root, namespace: "[[projects]]" })).details.matches).toEqual(["projects/Alpha"]);
+  });
+
+  test("rejects malformed page ref wrappers", async () => {
+    const root = await makeGraph();
+    await writeFile(join(root, "pages", "Docs.md"), "- docs\n");
+
+    await expect(registeredTools().get("logseq_read_page")!.execute("id", { graphRoot: root, page: "[[Docs]] extra" })).rejects.toThrow(/exactly one full Logseq page ref/);
   });
 
   test("reads discovered markdown journals by yyyy-MM-dd date", async () => {

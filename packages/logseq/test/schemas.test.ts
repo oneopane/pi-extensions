@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { GraphRefSchema, JournalRefSchema, PageRefSchema, SearchSchema } from "../src/schemas";
+import { EditPageSchema, GraphRefSchema, JournalRefSchema, PageRefSchema, SearchSchema } from "../src/schemas";
 
 const asSchema = (schema: unknown) => schema as any;
 
@@ -31,5 +31,13 @@ describe("Logseq schemas", () => {
     expect(schema.required).toContain("query");
     expect(schema.properties.limit.minimum).toBe(1);
     expect(schema.properties.limit.maximum).toBe(100);
+  });
+
+  test("edit page schema requires exact replacements", () => {
+    const schema = asSchema(EditPageSchema);
+    expect(schema.additionalProperties).toBe(false);
+    expect(schema.required).toContain("edits");
+    expect(schema.properties.edits.minItems).toBe(1);
+    expect(schema.properties.edits.items.properties.oldText.minLength).toBe(1);
   });
 });

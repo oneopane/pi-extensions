@@ -122,12 +122,21 @@ export async function queryDirectProperties(graph: ResolvedGraph, key: string, v
 export async function queryDirectNamespaces(graph: ResolvedGraph, namespace?: string, limit = 100) {
   const pages = await indexDirectGraphBlocks(graph);
   const prefix = namespace ? `${namespace.replace(/\/+$/u, "")}/` : undefined;
-  const matches = pages
-    .map((page) => page.page.includes("/") ? page.page : page.filePath.replace(/^pages\//u, "").replace(/\.[^.]+$/u, "").replace(/___/gu, "/"))
+  const matches = unique(pages
+    .flatMap((page) => namespaceLookupTitles(page))
     .filter((page) => page.includes("/"))
-    .filter((page) => !prefix || page === namespace || page.startsWith(prefix))
+    .filter((page) => !prefix || page === namespace || page.startsWith(prefix)))
     .slice(0, limit);
   return { query: namespace ? `namespace:${namespace}` : "namespaces", matches, truncated: matches.length >= limit };
+}
+
+function namespaceLookupTitles(page: DirectPageBlocks): string[] {
+  const stem = page.filePath.replace(/^pages\//u, "").replace(/\.[^.]+$/u, "");
+  return unique([
+    page.page,
+    stem.replace(/___/gu, "/"),
+    stem.replace(/\./gu, "/"),
+  ]);
 }
 
 async function queryBlocks(graph: ResolvedGraph, limit: number, predicate: (block: DirectBlock) => boolean, extra: { query: string }): Promise<{ query: string; matches: DirectBlockSearchMatch[]; truncated: boolean }> {

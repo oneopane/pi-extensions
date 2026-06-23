@@ -14,7 +14,7 @@ This package now treats classic/OG Logseq graph files as the integration boundar
 The fixture in `fixtures/basic-graph` documents the current deterministic subset:
 
 - triple-lowbar namespace filenames (`Project___Alpha.md` -> `Project/Alpha`);
-- path-derived namespace refs for nested pages;
+- path-derived namespace refs and lookup aliases for nested pages;
 - page metadata from `aliases::` and `tags::`;
 - Markdown outline blocks, task markers, priorities, refs, block refs, UUIDs, and properties;
 - basic Org heading/property parsing;

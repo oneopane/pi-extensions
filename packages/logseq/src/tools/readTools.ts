@@ -1,10 +1,12 @@
 import { readFile } from "node:fs/promises";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { findPageFile } from "../filename";
+import { findPageFile, suggestPageFiles, type PageFile } from "../filename";
 import { resolveGraph } from "../graph";
 import { journalDayFromTitle, listDirectJournals, listDirectPages, readDirectGraphConfig } from "../directGraphDiscovery";
 import { getDirectPageBlocks, queryDirectAgenda, queryDirectBacklinks, queryDirectBlockBacklinks, queryDirectNamespaces, queryDirectPageRefs, queryDirectProperties, queryDirectTasks, searchDirectBlocks } from "../directGraphIndex";
 import { journalFileName } from "../journal";
+import { readLogseqMutations } from "../mutationAudit";
+import { normalizeOptionalPageArg, normalizePageArg } from "../pageArgs";
 import { searchGraph } from "../search";
 import {
   AgendaQuerySchema,
@@ -12,6 +14,7 @@ import {
   BlockSearchSchema,
   GraphRefSchema,
   JournalRefSchema,
+  MutationQuerySchema,
   NamespaceQuerySchema,
   PageBlocksSchema,
   PageRefQuerySchema,
@@ -24,6 +27,7 @@ import {
   type BlockSearchInput,
   type GraphRefInput,
   type JournalRefInput,
+  type MutationQueryInput,
   type NamespaceQueryInput,
   type PageBlocksInput,
   type PageRefInput,
@@ -34,10 +38,22 @@ import {
 } from "../schemas";
 import { formatList, textContent, truncateText } from "./format";
 
-function blockQueryResponse(graphRoot: string, result: { query: string; matches: Array<{ filePath: string; lineStart: number; page: string; content: string }>; truncated: boolean }) {
+function blockQueryResponse(graphRoot: string, result: { query: string; matches: Array<{ filePath: string; lineStart: number; page: string; content: string }>; truncated: boolean }, extraDetails: Record<string, unknown> = {}) {
   const lines = result.matches.map((match) => `${match.filePath}:${match.lineStart}: [${match.page}] ${match.content.split(/\r?\n/u)[0]}`);
   const suffix = result.truncated ? "\n… [match limit reached]" : "";
-  return { content: textContent(lines.length ? `${lines.join("\n")}${suffix}` : `No Logseq matches for: ${result.query}`), details: { graphRoot, ...result } };
+  return { content: textContent(lines.length ? `${lines.join("\n")}${suffix}` : `No Logseq matches for: ${result.query}`), details: { graphRoot, ...extraDetails, ...result } };
+}
+
+type GenericToolResult = { content: ReturnType<typeof textContent>; details: Record<string, unknown> };
+
+function pageNotFoundResponse(graphRoot: string, page: string, suggestions: PageFile[], extraDetails: Record<string, unknown> = {}): GenericToolResult {
+  const suggestionText = suggestions.length > 0
+    ? `Closest page matches:\n${suggestions.map((suggestion) => `- ${suggestion.title} (${suggestion.relativePath})`).join("\n")}`
+    : "No close page-title matches found.";
+  return {
+    content: textContent(`Logseq page not found: ${page}\n${suggestionText}\nTry logseq_list_pages, logseq_query_namespaces, or logseq_search before retrying a guessed title.`),
+    details: { graphRoot, page, found: false, suggestions, ...extraDetails },
+  };
 }
 
 export function registerReadTools(pi: ExtensionAPI) {
@@ -95,12 +111,13 @@ export function registerReadTools(pi: ExtensionAPI) {
     async execute(_id, params) {
       const input = params as PageRefInput;
       const graph = await resolveGraph(input);
-      const page = await findPageFile(graph, input.page);
-      if (!page) throw new Error(`Logseq page not found: ${input.page}`);
+      const pageArg = normalizePageArg(input.page);
+      const page = await findPageFile(graph, pageArg.page);
+      if (!page) return pageNotFoundResponse(graph.root, pageArg.page, await suggestPageFiles(graph, pageArg.page), { input: pageArg, bounds: { maxChars: input.maxChars ?? null } });
       const raw = await readFile(page.path, "utf8");
       const maxChars = input.maxChars;
       const truncated = truncateText(raw, maxChars);
-      return { content: textContent(`# ${page.title}\n\n${truncated.text}`), details: { graphRoot: graph.root, page, bounds: { maxChars: maxChars ?? null }, truncated: truncated.truncated, omittedChars: truncated.omittedChars } };
+      return { content: textContent(`# ${page.title}\n\n${truncated.text}`), details: { graphRoot: graph.root, input: pageArg, page, bounds: { maxChars: maxChars ?? null }, truncated: truncated.truncated, omittedChars: truncated.omittedChars } };
     },
   });
 
@@ -113,11 +130,12 @@ export function registerReadTools(pi: ExtensionAPI) {
     async execute(_id, params) {
       const input = params as PageBlocksInput;
       const graph = await resolveGraph(input);
-      const pageBlocks = await getDirectPageBlocks(graph, input.page);
-      if (!pageBlocks) throw new Error(`Logseq page not found: ${input.page}`);
+      const pageArg = normalizePageArg(input.page);
+      const pageBlocks = await getDirectPageBlocks(graph, pageArg.page);
+      if (!pageBlocks) return pageNotFoundResponse(graph.root, pageArg.page, await suggestPageFiles(graph, pageArg.page), { input: pageArg, bounds: { maxChars: input.maxChars ?? null } });
       const maxChars = input.maxChars;
       const bounded = truncateText(JSON.stringify(pageBlocks.blocks, null, 2), maxChars);
-      return { content: textContent(`# Blocks for ${pageBlocks.page}\n\n${bounded.text}`), details: { graphRoot: graph.root, ...pageBlocks, bounds: { maxChars: maxChars ?? null }, truncated: bounded.truncated, omittedChars: bounded.omittedChars } };
+      return { content: textContent(`# Blocks for ${pageBlocks.page}\n\n${bounded.text}`), details: { graphRoot: graph.root, input: pageArg, ...pageBlocks, bounds: { maxChars: maxChars ?? null }, truncated: bounded.truncated, omittedChars: bounded.omittedChars } };
     },
   });
 
@@ -172,7 +190,8 @@ export function registerReadTools(pi: ExtensionAPI) {
     async execute(_id, params) {
       const input = params as PageRefQueryInput;
       const graph = await resolveGraph(input);
-      return blockQueryResponse(graph.root, await queryDirectPageRefs(graph, input.page, input.limit ?? 25));
+      const pageArg = normalizePageArg(input.page);
+      return blockQueryResponse(graph.root, await queryDirectPageRefs(graph, pageArg.page, input.limit ?? 25), { input: pageArg });
     },
   });
 
@@ -185,7 +204,8 @@ export function registerReadTools(pi: ExtensionAPI) {
     async execute(_id, params) {
       const input = params as PageRefQueryInput;
       const graph = await resolveGraph(input);
-      return blockQueryResponse(graph.root, await queryDirectBacklinks(graph, input.page, input.limit ?? 25));
+      const pageArg = normalizePageArg(input.page);
+      return blockQueryResponse(graph.root, await queryDirectBacklinks(graph, pageArg.page, input.limit ?? 25), { input: pageArg });
     },
   });
 
@@ -224,8 +244,24 @@ export function registerReadTools(pi: ExtensionAPI) {
     async execute(_id, params) {
       const input = params as NamespaceQueryInput;
       const graph = await resolveGraph(input);
-      const result = await queryDirectNamespaces(graph, input.namespace, input.limit ?? 100);
-      return { content: textContent(formatList(result.matches, "No Logseq namespaces found.")), details: { graphRoot: graph.root, ...result } };
+      const namespaceArg = normalizeOptionalPageArg(input.namespace, "namespace");
+      const result = await queryDirectNamespaces(graph, namespaceArg?.page, input.limit ?? 100);
+      return { content: textContent(formatList(result.matches, "No Logseq namespaces found.")), details: { graphRoot: graph.root, input: namespaceArg, ...result } };
+    },
+  });
+
+  pi.registerTool({
+    name: "logseq_query_mutations",
+    label: "Logseq Mutation Audit",
+    description: "Query Pi session provenance records for Logseq graph mutations.",
+    promptSnippet: "Query Pi session provenance records for Logseq graph mutations.",
+    parameters: MutationQuerySchema,
+    async execute(_id, params) {
+      const input = params as MutationQueryInput;
+      const graph = await resolveGraph(input);
+      const result = await readLogseqMutations(graph, { sessionFile: input.sessionFile, limit: input.limit ?? 25 });
+      const lines = result.records.map((record) => `${record.timestamp} ${record.toolName} ${record.paths.join(", ")}${record.sessionFile ? ` (${record.sessionFile})` : ""}`);
+      return { content: textContent(formatList(lines, "No Logseq mutation records found.")), details: { graphRoot: graph.root, ...result } };
     },
   });
 

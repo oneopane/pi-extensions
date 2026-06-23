@@ -16,7 +16,8 @@
 
 - Never mutate `~/.logseq/graphs/*.transit`, IndexedDB, Electron app support cache, or Logseq app source.
 - Do not inject JavaScript into Logseq.
-- Mutations are limited to creating pages and appending to pages/journals under the graph root until richer direct graph tools exist.
+- Mutations are limited to Logseq extension tools, including exact page-reference rewrites during page rename and exact page/journal text replacements; direct `write`/`edit` calls into graph roots are blocked and agents should use `logseq_*` tools instead.
+- Successful non-dry-run Logseq mutation tools may append extension-owned provenance records to `logseq/pi-mutations.jsonl` inside the graph.
 - Keep path containment fail-closed, including traversal, absolute paths, and symlink escapes.
 
 ## 4. Testing
