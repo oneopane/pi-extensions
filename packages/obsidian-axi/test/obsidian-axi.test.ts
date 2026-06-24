@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, realpathSync, rmSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 
@@ -34,6 +34,23 @@ describe("vault-relative and heading refs", () => {
 			{ path: "Overview.md", line: 3, target: "Missing", heading: "Nope", headingPath: ["Nope"], issue: "missing_page" },
 			{ path: "Overview.md", line: 6, target: "", heading: undefined, headingPath: [], issue: "heading_search" },
 		]);
+	});
+});
+
+describe("repo-local vault resolution", () => {
+	test("resolves .agent/project.json docs symlink to canonical vault realpath", () => {
+		const project = mkdtempSync(join(tmpdir(), "obsidian-axi-project-"));
+		try {
+			mkdirSync(join(project, ".agent"), { recursive: true });
+			const link = join(project, "docs");
+			symlinkSync(root, link);
+			writeFileSync(join(project, ".agent", "project.json"), JSON.stringify({ project: "rmh", docs: { path: "docs", kind: "obsidian-vault", vaultId: "rmh-docs" } }), "utf-8");
+			const found = __testing.findActiveVault(project);
+			expect(found).toEqual({ id: "rmh-docs", path: realpathSync(root) });
+			expect(__testing.isInsideVault(found!, "docs/Overview.md", project)).toBe(true);
+		} finally {
+			rmSync(project, { recursive: true, force: true });
+		}
 	});
 });
 

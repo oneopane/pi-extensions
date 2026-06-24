@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 
@@ -41,20 +41,55 @@ function obsidianConfigPath(): string {
 	return join(home, ".config/obsidian/obsidian.json");
 }
 
-function findActiveVault(): VaultInfo | undefined {
+function expandHome(path: string): string {
+	return path.replace(/^~(?=$|\/)/, homedir());
+}
+
+function normalizeVaultInfo(vault: VaultInfo, baseDir = process.cwd()): VaultInfo {
+	const expanded = expandHome(vault.path);
+	const abs = resolve(baseDir, expanded);
+	return { ...vault, path: existsSync(abs) ? realpathSync(abs) : abs };
+}
+
+function findRepoLocalVault(cwd = process.cwd()): VaultInfo | undefined {
+	let dir = resolve(cwd);
+	while (true) {
+		const configPath = join(dir, ".agent", "project.json");
+		if (existsSync(configPath)) {
+			try {
+				const data = JSON.parse(readFileSync(configPath, "utf-8"));
+				const docs = data?.docs;
+				const obsidian = data?.obsidian?.vault ?? data?.obsidian;
+				const candidate = docs?.kind === "obsidian-vault" ? docs : obsidian;
+				const vaultPath = candidate?.path ?? candidate?.vaultPath;
+				if (typeof vaultPath === "string") {
+					return normalizeVaultInfo({ id: String(candidate?.vaultId ?? data?.project ?? "repo-vault"), path: vaultPath }, dir);
+				}
+			} catch {}
+		}
+		const parent = dirname(dir);
+		if (parent === dir) break;
+		dir = parent;
+	}
+	return undefined;
+}
+
+function findActiveVault(cwd = process.cwd()): VaultInfo | undefined {
+	const repoVault = findRepoLocalVault(cwd);
+	if (repoVault) return repoVault;
 	const override = process.env.PI_OBSIDIAN_VAULT_ID;
 	if (override) {
 		const overridePath = process.env.PI_OBSIDIAN_VAULT_PATH;
-		if (overridePath) return { id: override, path: overridePath };
+		if (overridePath) return normalizeVaultInfo({ id: override, path: overridePath });
 	}
 	const cfg = obsidianConfigPath();
 	if (!existsSync(cfg)) return undefined;
 	try {
 		const data = JSON.parse(readFileSync(cfg, "utf-8"));
 		const vaults: Record<string, { path: string; ts?: number; open?: boolean }> = data.vaults ?? {};
-		for (const [id, v] of Object.entries(vaults)) if (v.open) return { id, path: v.path };
+		for (const [id, v] of Object.entries(vaults)) if (v.open) return normalizeVaultInfo({ id, path: v.path });
 		const entries = Object.entries(vaults).sort((a, b) => (b[1].ts ?? 0) - (a[1].ts ?? 0));
-		if (entries.length > 0) return { id: entries[0][0], path: entries[0][1].path };
+		if (entries.length > 0) return normalizeVaultInfo({ id: entries[0][0], path: entries[0][1].path });
 	} catch {}
 	return undefined;
 }
@@ -123,7 +158,7 @@ function vaultFile(vault: VaultInfo, rel: string): string {
 }
 function isInsideVault(vault: VaultInfo, path: string, cwd = process.cwd()): boolean {
 	const root = resolve(vault.path);
-	const abs = resolve(cwd, path.replace(/^~(?=$|\/)/, homedir()));
+	const abs = existsSync(resolve(cwd, expandHome(path))) ? realpathSync(resolve(cwd, expandHome(path))) : resolve(cwd, expandHome(path));
 	return abs === root || abs.startsWith(root + "/");
 }
 function isMutatingBash(command: string): boolean {
@@ -135,7 +170,7 @@ function shellCdVaultCwd(vault: VaultInfo, command: string, cwd = process.cwd())
 	if (!m) return undefined;
 	const target = m[1] ?? m[2] ?? m[3];
 	if (!target || !isInsideVault(vault, target, cwd)) return undefined;
-	return resolve(cwd, target.replace(/^~(?=$|\/)/, homedir()));
+	return existsSync(resolve(cwd, expandHome(target))) ? realpathSync(resolve(cwd, expandHome(target))) : resolve(cwd, expandHome(target));
 }
 function commandTouchesVault(vault: VaultInfo, command: string, cwd = process.cwd()): boolean {
 	const root = resolve(vault.path);
@@ -459,7 +494,7 @@ function expirePendingSuggestions(vault: VaultInfo | undefined, ctx: any, sequen
 function beginUsageToolCall(toolName: string, toolCallId: string, params: unknown, ctx: any): UsageCallState {
 	const now = Date.now();
 	const sequence = ++usageToolSequence;
-	const vault = findActiveVault();
+	const vault = findActiveVault(ctx?.cwd ?? process.cwd());
 	expirePendingSuggestions(vault, ctx, sequence, now);
 	const match = pendingSuggestions.filter((s) => !s.followed && suggestionMatchesCall(s, toolName, params)).at(-1);
 	const followedSuggestionIds: string[] = [];
@@ -934,11 +969,11 @@ function textPart(result: { content?: Array<{ type: string; text?: string }> }):
 	return result.content?.filter((part) => part.type === "text").map((part) => part.text ?? "").join("\n") ?? "";
 }
 
-export const __testing = { isVaultRelative, parseNoteRef, splitHeadingPath, isMutatingBash, commandTouchesVault, wikilinkRefs, headingLinkIssuesFromPage, headingPathFor, findHeadingPath, headingCandidates, resolveHeadingLink, expandHeadingLinkPlaceholders, pathTouchesForToolCall, formatPathTrajectoryStats };
+export const __testing = { isVaultRelative, parseNoteRef, splitHeadingPath, findActiveVault, isInsideVault, isMutatingBash, commandTouchesVault, wikilinkRefs, headingLinkIssuesFromPage, headingPathFor, findHeadingPath, headingCandidates, resolveHeadingLink, expandHeadingLinkPlaceholders, pathTouchesForToolCall, formatPathTrajectoryStats };
 
 export default function obsidianAxiExtension(pi: ExtensionAPI) {
-	const vault = findActiveVault();
 	pi.on("session_start", (_event, ctx) => {
+		const vault = findActiveVault(ctx?.cwd ?? process.cwd());
 		if (!vault) return;
 		let dashboard = "";
 		let dashboardStats: Record<string, unknown> = {};
@@ -956,7 +991,7 @@ export default function obsidianAxiExtension(pi: ExtensionAPI) {
 	});
 
 	pi.on("tool_call", async (event, ctx) => {
-		const v = findActiveVault();
+		const v = findActiveVault(ctx?.cwd ?? process.cwd());
 		if (!v) return undefined;
 		recordPathTouchesForToolCall(v, ctx, event.toolName, event.input, ctx.cwd ?? process.cwd(), (event as any).toolCallId ?? (event as any).id);
 		if (event.toolName === "write" || event.toolName === "edit") {
@@ -985,8 +1020,8 @@ export default function obsidianAxiExtension(pi: ExtensionAPI) {
 		promptSnippet: "Read Obsidian notes compactly by full content, outline, section list, one section, or heading context.",
 		promptGuidelines: ["Use obsidian_read for note content, outlines, section lists, specific sections, or heading context inside the active Obsidian vault.", "Use vault-relative paths only; use generic file tools for absolute paths or files outside the vault.", "Prefer mode=sections or mode=section before reading an entire long note."],
 		parameters: Type.Object({ path: Type.String(), mode: Type.Optional(Type.Union([Type.Literal("full"), Type.Literal("outline"), Type.Literal("sections"), Type.Literal("section"), Type.Literal("context")])), heading: Type.Optional(Type.String()), includeSubsections: Type.Optional(Type.Boolean()), beforeLines: Type.Optional(Type.Number()), afterLines: Type.Optional(Type.Number()), maxChars: Type.Optional(Type.Number()), full: Type.Optional(Type.Boolean()) }),
-		execute: instrumentTool("obsidian_read", async (_id: string, p: ReadParams) => {
-			const v = findActiveVault(); if (!v) throw new Error("No active Obsidian vault found."); guardVaultPath("obsidian_read", p.path);
+		execute: instrumentTool("obsidian_read", async (_id: string, p: ReadParams, _signal, _onUpdate, ctx) => {
+			const v = findActiveVault(ctx?.cwd ?? process.cwd()); if (!v) throw new Error("No active Obsidian vault found."); guardVaultPath("obsidian_read", p.path);
 			const ref = parseNoteRef(p.path); const path = ref.path; const requestedHeading = p.heading ?? ref.heading;
 			const mode = p.mode ?? (requestedHeading ? "section" : "full"); const text = readVaultMarkdown(v, path); const lines = text.split(/\r?\n/); const headings = parseHeadings(text);
 			if (mode === "outline") {
@@ -1019,8 +1054,8 @@ export default function obsidianAxiExtension(pi: ExtensionAPI) {
 		promptSnippet: "Ask factual read-only questions about the active Obsidian vault.",
 		promptGuidelines: ["Use obsidian_query for read-only vault facts, searches, markers, tasks, backlinks, and graph hygiene.", "Use obsidian_report when you need combined context from several query kinds.", "Use vault-relative paths only."],
 		parameters: Type.Object({ kind: Type.Union([Type.Literal("home"), Type.Literal("files"), Type.Literal("folders"), Type.Literal("search"), Type.Literal("markers"), Type.Literal("tasks"), Type.Literal("links"), Type.Literal("backlinks"), Type.Literal("unresolved"), Type.Literal("orphans"), Type.Literal("deadends"), Type.Literal("wordcount")]), path: Type.Optional(Type.String()), folder: Type.Optional(Type.String()), query: Type.Optional(Type.String()), marker: Type.Optional(Type.String()), namespace: Type.Optional(Type.String()), limit: Type.Optional(Type.Number()), full: Type.Optional(Type.Boolean()) }),
-		execute: instrumentTool("obsidian_query", async (_id: string, p: QueryParams) => {
-			const v = findActiveVault(); if (!v) throw new Error("No active Obsidian vault found."); if (p.path) guardVaultPath("obsidian_query", p.path); if (p.folder) guardVaultPath("obsidian_query", p.folder);
+		execute: instrumentTool("obsidian_query", async (_id: string, p: QueryParams, _signal, _onUpdate, ctx) => {
+			const v = findActiveVault(ctx?.cwd ?? process.cwd()); if (!v) throw new Error("No active Obsidian vault found."); if (p.path) guardVaultPath("obsidian_query", p.path); if (p.folder) guardVaultPath("obsidian_query", p.folder);
 			const limit = p.limit ?? (p.kind === "search" ? DEFAULT_SEARCH_LIMIT : DEFAULT_LIMIT);
 			if (p.kind === "home") {
 				const files = listMarkdown(v); const folders = listFolders(v); const mm = MARKERS.map((m) => ({ name: m, count: markerMatches(v, m, undefined, 0).total }));
@@ -1063,7 +1098,7 @@ export default function obsidianAxiExtension(pi: ExtensionAPI) {
 			return new Text(output, 0, 0);
 		},
 		execute: instrumentTool("obsidian_write", async (toolCallId: string, p: WriteParams, _signal, _onUpdate, ctx) => {
-			const v = findActiveVault(); if (!v) throw new Error("No active Obsidian vault found."); guardVaultPath("obsidian_write", p.path); if (p.to) guardVaultPath("obsidian_write", p.to);
+			const v = findActiveVault(ctx?.cwd ?? process.cwd()); if (!v) throw new Error("No active Obsidian vault found."); guardVaultPath("obsidian_write", p.path); if (p.to) guardVaultPath("obsidian_write", p.to);
 			const pathRef = parseNoteRef(p.path); p = { ...p, path: pathRef.path, heading: p.heading ?? pathRef.heading };
 			const abs = vaultFile(v, p.path); const existed = existsSync(abs); let changed = false; let summary = ""; let previewTitle = ""; let previewContent = ""; let headingLinkExpansions: ReturnType<typeof expandHeadingLinkPlaceholders>["expansions"] = [];
 			if (["create", "append", "prepend", "insert_section", "replace_section"].includes(p.action) && p.content) { const expanded = expandHeadingLinkPlaceholders(v, p.content); p = { ...p, content: expanded.text }; headingLinkExpansions = expanded.expansions; }
@@ -1097,8 +1132,8 @@ export default function obsidianAxiExtension(pi: ExtensionAPI) {
 		promptSnippet: "Get combined compact Obsidian context before editing, refactoring, or planning.",
 		promptGuidelines: ["Use obsidian_report when multiple read-only facts are needed together, especially before editing or reorganizing notes.", "Use page_context before substantial edits to a page and impact before rename/move/extract operations.", "Reports are read-only."],
 		parameters: Type.Object({ kind: Type.Union([Type.Literal("page_context"), Type.Literal("impact"), Type.Literal("namespace_summary"), Type.Literal("marker_dashboard"), Type.Literal("divergence_report"), Type.Literal("status_report"), Type.Literal("reading_path"), Type.Literal("route_suggestion"), Type.Literal("post_write_summary"), Type.Literal("docs_contract_check"), Type.Literal("spec_implementation_map"), Type.Literal("marker_lifecycle_check"), Type.Literal("vault_protocol_check"), Type.Literal("usage_stats"), Type.Literal("suggestion_stats"), Type.Literal("safety_stats"), Type.Literal("path_trajectory_stats"), Type.Literal("heading_resolver"), Type.Literal("format_heading_links")]), path: Type.Optional(Type.String()), topic: Type.Optional(Type.String()), namespace: Type.Optional(Type.String()), content: Type.Optional(Type.String()), limit: Type.Optional(Type.Number()), full: Type.Optional(Type.Boolean()) }),
-		execute: instrumentTool("obsidian_report", async (_id: string, p: ReportParams) => {
-			const v = findActiveVault(); if (!v) throw new Error("No active Obsidian vault found."); if (p.path) { guardVaultPath("obsidian_report", p.path); const ref = parseNoteRef(p.path); p = { ...p, path: ref.path, topic: p.topic ?? ref.heading }; } const limit = p.limit ?? DEFAULT_LIMIT;
+		execute: instrumentTool("obsidian_report", async (_id: string, p: ReportParams, _signal, _onUpdate, ctx) => {
+			const v = findActiveVault(ctx?.cwd ?? process.cwd()); if (!v) throw new Error("No active Obsidian vault found."); if (p.path) { guardVaultPath("obsidian_report", p.path); const ref = parseNoteRef(p.path); p = { ...p, path: ref.path, topic: p.topic ?? ref.heading }; } const limit = p.limit ?? DEFAULT_LIMIT;
 			if (p.kind === "page_context" || p.kind === "impact" || p.kind === "post_write_summary") {
 				if (!p.path) throw new Error(`obsidian_report kind=${p.kind} requires path.`);
 				const t = readVaultMarkdown(v, p.path); const heads = parseHeadings(t); const links = wikilinks(t); const unresolved = unresolvedFromPage(v, t); const headingIssues = headingLinkIssuesFromPage(v, p.path, t); const markerCounts = MARKERS.map((m) => ({ name: m, count: (t.match(new RegExp(`\\[\\[${m}\\]\\]`, "g")) ?? []).length })).filter((m) => m.count > 0);

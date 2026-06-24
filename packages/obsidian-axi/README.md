@@ -9,6 +9,26 @@ Tools:
 - `obsidian_report` — combined context reports: page context, impact, marker dashboard, status, namespace summary, divergence report, reading path, route suggestion, post-write summary, docs contract checks, spec implementation maps, marker lifecycle checks, vault protocol checks, heading resolver, heading-link formatter, usage stats, suggestion stats, safety stats, and path trajectory stats.
 - `obsidian_write` — one consolidated mutation tool for explicit writes only.
 
+## Vault resolution
+
+The extension first looks for repo-local project metadata by walking up from the Pi session/tool cwd and reading `.agent/project.json`. This lets every Jujutsu workspace point at one canonical vault through a tracked `docs` symlink instead of cloning the vault per workspace.
+
+Supported shape:
+
+```json
+{
+  "project": "rmh",
+  "docs": {
+    "path": "docs",
+    "kind": "obsidian-vault",
+    "vaultId": "rmh-docs",
+    "realPathPolicy": "follow-symlink"
+  }
+}
+```
+
+`docs.path` is resolved relative to the directory containing `.agent/project.json`; if it is a symlink, the extension follows it with `realpath` and uses the resolved path as the vault root. If no repo-local config is found, the extension falls back to `PI_OBSIDIAN_VAULT_ID`/`PI_OBSIDIAN_VAULT_PATH` and then Obsidian's application config.
+
 ## Write safety
 
 When an active vault is detected, this extension protects it from generic mutation tools:
