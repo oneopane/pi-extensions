@@ -35,7 +35,7 @@ Merge belongs in step 4 of this lifecycle. Users should not need a separate ment
 
 ### Dashboard and focused tools
 
-- `jj_dashboard` — replacement/evolution of the current `jj_workspace` read surface. It should cover compact status+diff dashboards, lower-level status/log/bookmark/operation views, workspace overview/health, and merge views.
+- `jj_dashboard` — replacement/evolution of the current `jj_workspace` read surface. It should cover compact status+diff dashboards, stack/revset diagnosis for pasted commit lists, lower-level status/log/bookmark/operation views, workspace overview/health, and merge views.
 - `jj_workspace` — temporary compatibility alias that maps old `scope` values onto `jj_dashboard.view` during migration.
 - `jj_changes` — changed files, diffs, diff summaries, and session/path/workspace ownership.
 - `jj_plan` — read-only plans for commits, splits, describes, handoffs, and workspace workflows.
@@ -57,6 +57,7 @@ type DashboardParams = {
     | "current"
     | "status"
     | "diff_summary"
+    | "stack"
     | "log"
     | "bookmarks"
     | "operations"
@@ -80,6 +81,7 @@ Views:
 - `current` — default replacement for `jj status && jj diff --stat`: repo root, selected workspace, status rows, diff summary/stat, recent log, warnings, and next steps.
 - `status` — status-only view for compatibility with old `jj_workspace({scope:"status"})`.
 - `diff_summary` — richer bounded diff summary: files, status, insert/delete counts where available, and optionally path clustering.
+- `stack` — diagnose a pasted commit list or revset: log shape, heads/roots, simple-linearity signals, and per-change diff stats.
 - `log`, `bookmarks`, `operations` — lower-level read views for existing `jj_workspace` behavior.
 - `workspaces` — all workspaces, paths, current marker, changed-file counts, current changes, session bindings.
 - `health` — stale/missing paths, conflicts, dirty workspaces, empty working-copy changes, nearby bookmarks.

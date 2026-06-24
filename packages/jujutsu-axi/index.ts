@@ -3,9 +3,9 @@ import { resolve as resolvePath } from "node:path";
 import { Type } from "typebox";
 import { appendTouch, appendWorkspaceSelection, changedFiles, classifyOwnership, DEFAULT_LIMIT, formatRows, isJjShellCommand, latestWorkspaceSelection, loadPlan, makePlanId, next, ok, parseConflictList, parseWorkspaceList, pathIsMissingOrEmpty, readTouches, requireJj, resolveRepo, runJj, savePlan, sessionId, shellQuote, splitChangeRange, truncate, tryJj, updatePlan, type RepoInfo, type RepoRef, type WorkspaceInfo } from "./src/core";
 
-type DashboardParams = { repo?: RepoRef; view?: "current" | "status" | "diff_summary" | "log" | "bookmarks" | "operations" | "workspaces" | "health" | "merge_survey" | "merge_status" | "cleanup"; targetBookmark?: string; planId?: string; revset?: string; fileset?: string; includeStale?: boolean; limit?: number; full?: boolean };
-type WorkspaceParams = { repo?: RepoRef; scope?: "summary" | "status" | "log" | "bookmarks" | "operations" | "workspaces" | "health" | "merge_survey" | "merge_status" | "cleanup"; revset?: string; fileset?: string; targetBookmark?: string; planId?: string; limit?: number; full?: boolean };
-type ChangesParams = { repo?: RepoRef; mode?: "summary" | "diff" | "ownership" | "groups"; fileset?: string; session?: "current" | string; limit?: number; full?: boolean };
+type DashboardParams = { repo?: RepoRef; view?: "current" | "status" | "diff_summary" | "stack" | "log" | "bookmarks" | "operations" | "workspaces" | "health" | "merge_survey" | "merge_status" | "cleanup"; targetBookmark?: string; planId?: string; revset?: string; revisions?: string[]; fileset?: string; includeStale?: boolean; limit?: number; full?: boolean };
+type WorkspaceParams = { repo?: RepoRef; scope?: "summary" | "status" | "diff_summary" | "stack" | "log" | "bookmarks" | "operations" | "workspaces" | "health" | "merge_survey" | "merge_status" | "cleanup"; revset?: string; revisions?: string[]; fileset?: string; targetBookmark?: string; planId?: string; limit?: number; full?: boolean };
+type ChangesParams = { repo?: RepoRef; mode?: "summary" | "diff" | "ownership" | "groups"; revset?: string; revisions?: string[]; fileset?: string; session?: "current" | string; limit?: number; full?: boolean };
 type WorkspaceRange = { workspace: string; range: string; action?: "rebase-direct" | "duplicate-then-rebase" };
 type PlanParams = { repo?: RepoRef; goal: "commit_current_session" | "commit_all" | "split_by_path" | "split_by_session" | "describe_current" | "handoff" | "workspace_merge"; session?: "current" | string; topic?: string; filesets?: string[]; workspaceOrder?: string[]; workspaceRanges?: WorkspaceRange[]; targetBookmark?: string; destination?: string; finalAction?: "none" | "move_bookmark" | "move_bookmark_and_new"; full?: boolean };
 type CommitParams = { repo?: RepoRef; mode: "all" | "filesets" | "session" | "planned"; message: string; filesets?: string[]; session?: "current" | string; planId?: string; confirm?: boolean; dryRun?: boolean };
@@ -32,10 +32,10 @@ export default function registerJujutsuAxi(pi: ExtensionAPI) {
   pi.registerTool({
     name: "jj_dashboard",
     label: "Jujutsu AXI: Dashboard",
-    description: "Read-only Jujutsu dashboard: current status+diff, logs, bookmarks, workspaces, health, merge survey/status, and cleanup views.",
+    description: "Read-only Jujutsu dashboard: current status+diff, stack/revset diagnosis, logs, bookmarks, workspaces, health, merge survey/status, and cleanup views.",
     promptSnippet: "Use jj_dashboard for compact Jujutsu situational awareness before planning or mutating workspaces/changes.",
-    promptGuidelines: ["Prefer view=current as the default status+diff dashboard.", "Use view=merge_survey before workspace merge planning.", "This tool is read-only and returns bounded summaries with next steps."],
-    parameters: Type.Object({ repo: Repo, view: Type.Optional(Type.Union([Type.Literal("current"), Type.Literal("status"), Type.Literal("diff_summary"), Type.Literal("log"), Type.Literal("bookmarks"), Type.Literal("operations"), Type.Literal("workspaces"), Type.Literal("health"), Type.Literal("merge_survey"), Type.Literal("merge_status"), Type.Literal("cleanup")])), targetBookmark: Type.Optional(Type.String()), planId: Type.Optional(Type.String()), revset: Type.Optional(Type.String()), fileset: Type.Optional(Type.String()), includeStale: Type.Optional(Type.Boolean()), limit: Limit, full: Full }),
+    promptGuidelines: ["Prefer view=current as the default status+diff dashboard.", "Use view=stack when the user pastes commit IDs or asks why a stack looks weird.", "Use view=merge_survey before workspace merge planning.", "This tool is read-only and returns bounded summaries with next steps."],
+    parameters: Type.Object({ repo: Repo, view: Type.Optional(Type.Union([Type.Literal("current"), Type.Literal("status"), Type.Literal("diff_summary"), Type.Literal("stack"), Type.Literal("log"), Type.Literal("bookmarks"), Type.Literal("operations"), Type.Literal("workspaces"), Type.Literal("health"), Type.Literal("merge_survey"), Type.Literal("merge_status"), Type.Literal("cleanup")])), targetBookmark: Type.Optional(Type.String()), planId: Type.Optional(Type.String()), revset: Type.Optional(Type.String()), revisions: Type.Optional(Type.Array(Type.String())), fileset: Type.Optional(Type.String()), includeStale: Type.Optional(Type.Boolean()), limit: Limit, full: Full }),
     execute: async (_id: string, p: DashboardParams, _signal, _onUpdate, ctx) => dashboardResult(p, ctx),
   });
 
@@ -45,21 +45,21 @@ export default function registerJujutsuAxi(pi: ExtensionAPI) {
     description: "Compatibility alias for jj_dashboard. Inspect current status, logs, bookmarks, operations, workspaces, health, and merge views.",
     promptSnippet: "Prefer jj_dashboard for new work; jj_workspace remains as a compatibility alias.",
     promptGuidelines: ["Prefer jj_dashboard({view:\"current\"}) for a compact status+diff dashboard.", "This tool is read-only."],
-    parameters: Type.Object({ repo: Repo, scope: Type.Optional(Type.Union([Type.Literal("summary"), Type.Literal("status"), Type.Literal("log"), Type.Literal("bookmarks"), Type.Literal("operations"), Type.Literal("workspaces"), Type.Literal("health"), Type.Literal("merge_survey"), Type.Literal("merge_status"), Type.Literal("cleanup")])), revset: Type.Optional(Type.String()), fileset: Type.Optional(Type.String()), targetBookmark: Type.Optional(Type.String()), planId: Type.Optional(Type.String()), limit: Limit, full: Full }),
-    execute: async (_id: string, p: WorkspaceParams, _signal, _onUpdate, ctx) => dashboardResult({ repo: p.repo, view: workspaceScopeToDashboardView(p.scope), revset: p.revset, fileset: p.fileset, targetBookmark: p.targetBookmark, planId: p.planId, limit: p.limit, full: p.full }, ctx),
+    parameters: Type.Object({ repo: Repo, scope: Type.Optional(Type.Union([Type.Literal("summary"), Type.Literal("status"), Type.Literal("diff_summary"), Type.Literal("stack"), Type.Literal("log"), Type.Literal("bookmarks"), Type.Literal("operations"), Type.Literal("workspaces"), Type.Literal("health"), Type.Literal("merge_survey"), Type.Literal("merge_status"), Type.Literal("cleanup")])), revset: Type.Optional(Type.String()), revisions: Type.Optional(Type.Array(Type.String())), fileset: Type.Optional(Type.String()), targetBookmark: Type.Optional(Type.String()), planId: Type.Optional(Type.String()), limit: Limit, full: Full }),
+    execute: async (_id: string, p: WorkspaceParams, _signal, _onUpdate, ctx) => dashboardResult({ repo: p.repo, view: workspaceScopeToDashboardView(p.scope), revset: p.revset, revisions: p.revisions, fileset: p.fileset, targetBookmark: p.targetBookmark, planId: p.planId, limit: p.limit, full: p.full }, ctx),
   });
 
   pi.registerTool({
     name: "jj_changes",
     label: "Jujutsu AXI: Changes",
-    description: "Analyze Jujutsu changed files, diffs, and path-level session ownership.",
-    promptSnippet: "Use jj_changes to inventory changes and check whether current-session commit is safe.",
-    promptGuidelines: ["Use mode=ownership before session commits.", "Path-level attribution cannot split shared-file hunks; shared paths require explicit review.", "This tool is read-only."],
-    parameters: Type.Object({ repo: Repo, mode: Type.Optional(Type.Union([Type.Literal("summary"), Type.Literal("diff"), Type.Literal("ownership"), Type.Literal("groups")])), fileset: Type.Optional(Type.String()), session: Type.Optional(Type.String()), limit: Limit, full: Full }),
+    description: "Analyze Jujutsu changed files, diffs, revset diffs, and path-level session/workspace ownership.",
+    promptSnippet: "Use jj_changes to inventory changes, inspect a commit/revset diff, and check whether current-session commit is safe.",
+    promptGuidelines: ["Use mode=ownership before session commits.", "Use mode=diff with revset or revisions when inspecting pasted commits.", "Path-level attribution cannot split shared-file hunks; shared paths require explicit review.", "This tool is read-only."],
+    parameters: Type.Object({ repo: Repo, mode: Type.Optional(Type.Union([Type.Literal("summary"), Type.Literal("diff"), Type.Literal("ownership"), Type.Literal("groups")])), revset: Type.Optional(Type.String()), revisions: Type.Optional(Type.Array(Type.String())), fileset: Type.Optional(Type.String()), session: Type.Optional(Type.String()), limit: Limit, full: Full }),
     execute: async (_id: string, p: ChangesParams, _signal, _onUpdate, ctx) => {
       const repo = resolveRepo(p.repo, ctx?.cwd ?? process.cwd());
       const mode = p.mode ?? "summary";
-      if (mode === "diff") return commandResult(repo, ["diff", ...(p.fileset ? [p.fileset] : [])], p.full);
+      if (mode === "diff") return commandResult(repo, ["diff", ...diffRevsetArgs(p), ...(p.fileset ? [p.fileset] : [])], p.full);
       const files = changedFiles(repo);
       const current = p.session === "current" || !p.session ? sessionId(ctx) : p.session;
       const selected = latestWorkspaceSelection(repo, sessionId(ctx));
@@ -239,6 +239,7 @@ function dashboardResult(p: DashboardParams, ctx: any) {
   if (view === "bookmarks") return commandResult(repo, ["bookmark", "list"], p.full);
   if (view === "operations") return commandResult(repo, ["op", "log", "--limit", String(limit)], p.full);
   if (view === "diff_summary") return diffSummaryResult(repo, p);
+  if (view === "stack") return stackDashboard(repo, p);
   if (view === "workspaces") return workspacesDashboard(repo, p);
   if (view === "health") return healthDashboard(repo, p, ctx);
   if (view === "merge_survey") return mergeSurveyDashboard(repo, p);
@@ -263,10 +264,31 @@ function currentDashboard(repo: RepoInfo, p: DashboardParams, ctx: any) {
 }
 
 function diffSummaryResult(repo: RepoInfo, p: DashboardParams) {
-  const out = runJj(repo, ["diff", "--stat", ...(p.fileset ? [p.fileset] : [])]);
+  const out = runJj(repo, ["diff", "--stat", ...diffRevsetArgs(p), ...(p.fileset ? [p.fileset] : [])]);
   const raw = commandText(out, p.full);
   if (out.code !== 0) throw new Error(`jj diff --stat failed (${out.code}): ${raw}`);
-  return ok([`dashboard:`, `  repo: ${repo.alias ?? repo.source}`, `  view: diff_summary`, `command: ${out.command}`, `output: |-`, ...indent(raw || "0 results")].join("\n"), { repo, command: out.command });
+  return ok([`dashboard:`, `  repo: ${repo.alias ?? repo.source}`, `  view: diff_summary`, `  revset: ${revisionRevset(p) ?? "working-copy"}`, `command: ${out.command}`, `output: |-`, ...indent(raw || "0 results")].join("\n"), { repo, command: out.command });
+}
+
+function stackDashboard(repo: RepoInfo, p: DashboardParams) {
+  const limit = p.limit ?? DEFAULT_LIMIT;
+  const revisions = cleanRevisions(p.revisions).slice(0, Math.min(limit, 25));
+  const revset = revisionRevset({ ...p, revisions }) ?? "::@";
+  const log = runJj(repo, ["log", "-r", revset, "--limit", String(limit)]);
+  const rawLog = commandText(log, p.full);
+  if (log.code !== 0) throw new Error(`jj log failed (${log.code}): ${rawLog}`);
+  const idTemplate = "change_id.short() ++ \"\\n\"";
+  const heads = tryJj(repo, ["log", "-r", `heads(${revset})`, "--no-graph", "--template", idTemplate, "--limit", "10"]);
+  const roots = tryJj(repo, ["log", "-r", `roots(${revset})`, "--no-graph", "--template", idTemplate, "--limit", "10"]);
+  const topDown = revisions.length >= 2 ? tryJj(repo, ["log", "-r", `${revisions[revisions.length - 1]}::${revisions[0]}`, "--no-graph", "--template", idTemplate, "--limit", String(Math.max(limit, revisions.length + 2))]) : undefined;
+  const signals = stackSignals(revisions, heads, roots, topDown);
+  const statRows = revisions.slice(0, Math.min(10, limit)).map((rev) => {
+    const stat = tryJj(repo, ["diff", "--stat", "-r", rev]);
+    return `${rev},${stat.code === 0 ? oneLine(commandText(stat, false)) || "0 results" : `diff failed (${stat.code})`}`;
+  });
+  const body = [`stack:`, `  repo: ${repo.alias ?? repo.source}`, `  revset: ${revset}`, `  provided_revisions: ${revisions.length}`, `  log_command: ${log.command}`, formatRows("signals", signals, "signal"), `log: |-`, ...indent(rawLog || "0 results"), `heads: |-`, ...indent(heads.code === 0 ? commandText(heads, p.full) || "0 results" : `failed: ${commandText(heads, p.full)}`), `roots: |-`, ...indent(roots.code === 0 ? commandText(roots, p.full) || "0 results" : `failed: ${commandText(roots, p.full)}`), formatRows("diff_stats", statRows, "revision,stat")].join("\n");
+  const nextCalls = revisions.length ? [`jj_changes({repo:"${repo.alias ?? "current"}",mode:"diff",revset:"${revisions[0]}",full:true})`] : [`jj_dashboard({repo:"${repo.alias ?? "current"}",view:"stack",revset:"${revset}",full:true})`];
+  return ok(body + next(nextCalls), { repo, revset, revisions, signals, commands: { log: log.command, heads: heads.command, roots: roots.command } });
 }
 
 function workspaceInfos(repo: RepoInfo): WorkspaceInfo[] {
@@ -403,6 +425,37 @@ function completedPhases(data: Record<string, unknown>): Set<string> {
   return new Set(rows.map((row) => row.phase).filter((phase): phase is string => typeof phase === "string"));
 }
 
+function cleanRevisions(revisions?: string[]): string[] {
+  return [...new Set((revisions ?? []).map((r) => r.trim()).filter(Boolean))];
+}
+
+function revisionRevset(p: Pick<DashboardParams, "revset" | "revisions">): string | undefined {
+  if (p.revset?.trim()) return p.revset.trim();
+  const revisions = cleanRevisions(p.revisions);
+  return revisions.length ? revisions.join(" | ") : undefined;
+}
+
+function diffRevsetArgs(p: Pick<DashboardParams, "revset" | "revisions">): string[] {
+  const revset = revisionRevset(p);
+  return revset ? ["-r", revset] : [];
+}
+
+function stackSignals(revisions: string[], heads: { code: number; stdout: string; stderr: string }, roots: { code: number; stdout: string; stderr: string }, topDown?: { code: number; stdout: string; stderr: string }): string[] {
+  const signals: string[] = [];
+  if (!revisions.length) signals.push("no explicit revisions supplied; using revset only");
+  if (heads.code !== 0) signals.push("could not compute stack heads");
+  else if (countNonEmptyLines(heads.stdout || heads.stderr) > 1) signals.push("revset has multiple heads; history may be branching or disconnected");
+  if (roots.code !== 0) signals.push("could not compute stack roots");
+  else if (countNonEmptyLines(roots.stdout || roots.stderr) > 1) signals.push("revset has multiple roots; supplied revisions may not be one linear stack");
+  if (topDown && topDown.code !== 0) signals.push("provided revisions do not form a simple top-down ancestor range");
+  if (!signals.length) signals.push("0 obvious stack-shape issues detected");
+  return signals;
+}
+
+function countNonEmptyLines(text: string): number { return text.split(/\r?\n/).filter((line) => line.trim()).length; }
+
+function oneLine(text: string): string { return text.replace(/\s+/g, " ").trim(); }
+
 function commandText(out: { stdout: string; stderr: string }, full?: boolean): string {
   return truncate((out.stdout || out.stderr).trim(), undefined, full).text;
 }
@@ -428,4 +481,4 @@ function suggestMessage(paths: string[], topic?: string): string {
   return "chore: update implementation";
 }
 
-export const __testing = { suggestMessage, workspaceScopeToDashboardView, orderWorkspaceRanges };
+export const __testing = { suggestMessage, workspaceScopeToDashboardView, orderWorkspaceRanges, revisionRevset, diffRevsetArgs };

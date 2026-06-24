@@ -15,9 +15,9 @@ Use the first-class tools instead:
 
 | Task | Tool |
 | --- | --- |
-| Compact status+diff, logs, bookmarks, workspace, merge, and health views | `jj_dashboard` |
+| Compact status+diff, stack/revset diagnosis, logs, bookmarks, workspace, merge, and health views | `jj_dashboard` |
 | Compatibility current-workspace/status calls | `jj_workspace` |
-| Review changed files, diffs, and session/workspace ownership | `jj_changes` |
+| Review changed files, working-copy/revset diffs, and session/workspace ownership | `jj_changes` |
 | Plan commit/split/describe/handoff/workspace-merge commands | `jj_plan` |
 | Bind this Pi session to a workspace | `jj_workspace_select` |
 | Create a task workspace | `jj_workspace_create` |
@@ -40,6 +40,18 @@ Use the first-class tools instead:
    - `jj_commit({ repo:"current", mode:"filesets", message:"...", filesets:[...], dryRun:true })`
 5. Mutate only after explicit user confirmation:
    - `jj_commit({ repo:"current", mode:"filesets", message:"...", filesets:[...], confirm:true })`
+
+## Commit stack diagnosis
+
+When a user pastes a list of commits and asks why history looks weird:
+
+1. Extract change IDs in the pasted order.
+2. Run a stack dashboard:
+   - `jj_dashboard({repo:"current",view:"stack",revisions:["top", "middle", "bottom"],limit:20})`
+   - or use a range when known: `jj_dashboard({repo:"current",view:"stack",revset:"bottom::top"})`
+3. Inspect suspicious commits with revset diffs:
+   - `jj_changes({repo:"current",mode:"diff",revset:"change-id",full:true})`
+4. Explain stack-shape signals: multiple roots/heads, disconnected revisions, missing ancestry, or unusual per-commit diff stats.
 
 ## Workspace lifecycle
 

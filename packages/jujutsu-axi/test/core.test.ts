@@ -90,4 +90,10 @@ describe("message suggestions and dashboard compatibility", () => {
       { workspace: "a", range: "a1" },
     ], ["a", "b"]).map((r) => r.workspace)).toEqual(["a", "b"]);
   });
+
+  test("builds revsets for stack and revset diff inspection", () => {
+    expect(__testing.revisionRevset({ revisions: ["abc", "def", "abc"] })).toBe("abc | def");
+    expect(__testing.revisionRevset({ revset: "x::y", revisions: ["abc"] })).toBe("x::y");
+    expect(__testing.diffRevsetArgs({ revisions: ["abc"] })).toEqual(["-r", "abc"]);
+  });
 });

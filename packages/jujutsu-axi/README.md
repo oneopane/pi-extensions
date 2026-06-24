@@ -7,9 +7,9 @@ See `DESIGN.md` for the workspace ergonomics roadmap, including cross-workspace 
 Tools:
 
 - Bundled skill: `jujutsu-vcs` — extension-specific agent guidance for using the safe `jj_*` tool surface.
-- `jj_dashboard` — read-only status+diff dashboard, logs/bookmarks/ops, workspace overview/health, and merge survey/status views.
+- `jj_dashboard` — read-only status+diff dashboard, stack/revset diagnosis, logs/bookmarks/ops, workspace overview/health, and merge survey/status views.
 - `jj_workspace` — compatibility alias for older current-workspace dashboard calls.
-- `jj_changes` — changed-file inventory, diffs, and path/session/workspace ownership grouping.
+- `jj_changes` — changed-file inventory, working-copy or revset diffs, and path/session/workspace ownership grouping.
 - `jj_plan` — read-only commit/split/describe/handoff and workspace-merge planning with exact commands where possible.
 - `jj_workspace_select` — bind the current Pi session to a validated Jujutsu workspace.
 - `jj_workspace_create` — guarded task workspace creation with `dryRun:true`/`confirm:true` safety.
