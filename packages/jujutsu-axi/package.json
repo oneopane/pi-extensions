@@ -1,0 +1,13 @@
+{
+  "name": "@oneopane/pi-jujutsu-axi",
+  "private": true,
+  "type": "module",
+  "version": "0.0.0",
+  "description": "Session-aware AXI-style Pi tools for safe Jujutsu workflows.",
+  "keywords": ["pi-package", "pi-extension", "jujutsu", "jj", "axi"],
+  "pi": { "extensions": ["./index.ts"] },
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "0.74.1",
+    "typebox": "^1.1.24"
+  }
+}
