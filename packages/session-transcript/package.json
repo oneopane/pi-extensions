@@ -1,0 +1,14 @@
+{
+  "name": "@oneopane/session-transcript",
+  "private": true,
+  "type": "module",
+  "version": "0.0.0",
+  "description": "Pi extension for exporting user and assistant responses from the current session.",
+  "keywords": ["pi-package", "pi-extension", "session", "transcript"],
+  "pi": {
+    "extensions": ["./index.ts"]
+  },
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "0.74.1"
+  }
+}
