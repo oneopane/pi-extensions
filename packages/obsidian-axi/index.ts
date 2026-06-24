@@ -1,18 +1,22 @@
 import { spawn } from "node:child_process";
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { keyHint, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 
 interface VaultInfo { id: string; path: string }
 interface RunResult { stdout: string; stderr: string; code: number }
 interface Heading { level: number; title: string; line: number; endLine: number; slug: string }
 interface MatchItem { path: string; line: number; preview: string }
+interface NoteRef { path: string; heading?: string }
+interface HeadingLinkIssue { path: string; line: number; target: string; heading?: string; issue: "missing_page" | "missing_heading" }
 type ReadParams = { path: string; mode?: "full" | "outline" | "sections" | "section" | "context"; heading?: string; includeSubsections?: boolean; beforeLines?: number; afterLines?: number; maxChars?: number; full?: boolean };
 type QueryParams = { kind: "home" | "files" | "folders" | "search" | "markers" | "tasks" | "links" | "backlinks" | "unresolved" | "orphans" | "deadends" | "wordcount"; path?: string; folder?: string; query?: string; marker?: string; namespace?: string; limit?: number; full?: boolean };
-type ReportParams = { kind: "page_context" | "impact" | "namespace_summary" | "marker_dashboard" | "status_report" | "divergence_report" | "reading_path" | "route_suggestion" | "post_write_summary" | "docs_contract_check" | "spec_implementation_map" | "marker_lifecycle_check" | "vault_protocol_check"; path?: string; topic?: string; namespace?: string; content?: string; limit?: number; full?: boolean };
+type ReportParams = { kind: "page_context" | "impact" | "namespace_summary" | "marker_dashboard" | "status_report" | "divergence_report" | "reading_path" | "route_suggestion" | "post_write_summary" | "docs_contract_check" | "spec_implementation_map" | "marker_lifecycle_check" | "vault_protocol_check" | "usage_stats" | "suggestion_stats" | "safety_stats" | "path_trajectory_stats"; path?: string; topic?: string; namespace?: string; content?: string; limit?: number; full?: boolean };
 type WriteParams = { action: "create" | "append" | "prepend" | "rename" | "move" | "set_property" | "remove_property" | "task_update" | "insert_section" | "replace_section" | "extract_section"; path: string; to?: string; content?: string; heading?: string; property?: string; value?: string; line?: number; status?: string; confirm?: boolean; createIfMissing?: boolean; dryRun?: boolean; full?: boolean };
 
 const RUN_TIMEOUT_MS = 30_000;
@@ -20,7 +24,15 @@ const DEFAULT_LIMIT = 25;
 const DEFAULT_SEARCH_LIMIT = 50;
 const DEFAULT_MAX_CHARS = 12_000;
 const MARKERS = ["QUESTION", "TODO", "DIVERGENCE", "RESOLVED", "STALE", "DEFERRED", "DEFFERED"];
+const LOG_LOCATION = process.env.PI_OBSIDIAN_AXI_LOG_LOCATION === "vault" ? "vault" : "user";
 const AUDIT_REL_PATH = ".obsidian/pi-mutations.jsonl";
+const USAGE_REL_PATH = ".obsidian/pi-usage.jsonl";
+const USER_LOG_DIR = join(homedir(), ".pi", "obsidian-axi", "vaults");
+const USAGE_ROTATE_BYTES = 5 * 1024 * 1024;
+const USAGE_MAX_PENDING_SUGGESTIONS = 100;
+const USAGE_SUGGESTION_EXPIRE_CALLS = 20;
+const USAGE_SUGGESTION_EXPIRE_MS = 30 * 60 * 1000;
+const USAGE_MAX_RECENT_CALLS = 80;
 
 function obsidianConfigPath(): string {
 	const home = homedir();
@@ -75,10 +87,15 @@ async function obsCmd(args: string[]): Promise<string> {
 	return (stdout.trim() || stderr.trim()).trim();
 }
 
+function parseNoteRef(path: string): NoteRef {
+	const [notePath, ...headingParts] = path.split("#");
+	return { path: notePath, heading: headingParts.length ? decodeURIComponent(headingParts.join("#")).trim() || undefined : undefined };
+}
 function isVaultRelative(path: string): boolean {
-	if (!path || path.startsWith("/") || path.startsWith("~") || path.includes("\0")) return false;
-	if (/^[A-Za-z]:[\\/]/.test(path) || path.startsWith("\\\\")) return false;
-	return !path.split(/[\\/]+/).some((part) => part === "..");
+	const ref = parseNoteRef(path);
+	if (!ref.path || ref.path.startsWith("/") || ref.path.startsWith("~") || path.includes("\0")) return false;
+	if (/^[A-Za-z]:[\\/]/.test(ref.path) || ref.path.startsWith("\\\\")) return false;
+	return !ref.path.split(/[\\/]+/).some((part) => part === "..");
 }
 function guardVaultPath(tool: string, path: string | undefined): void {
 	if (path === undefined) return;
@@ -104,20 +121,46 @@ function isInsideVault(vault: VaultInfo, path: string, cwd = process.cwd()): boo
 	return abs === root || abs.startsWith(root + "/");
 }
 function isMutatingBash(command: string): boolean {
-	const withoutStderrRedirect = command.replace(/\s+\d?>&?\d?\s*/g, " ").replace(/\s+2>\S+/g, " ");
-	return /\b(rm|mv|cp|touch|mkdir|rmdir|chmod|chown|truncate|tee|sed|perl|python|python3|node|bun|deno|ruby|ed|ex|vim|nvim|nano)\b/i.test(withoutStderrRedirect) && /(^|\s)(>|>>|\|\s*tee\b|-i\b|--in-place\b|rm\b|mv\b|cp\b|touch\b|mkdir\b|rmdir\b|chmod\b|chown\b|truncate\b)/i.test(withoutStderrRedirect);
+	const withoutStderrRedirect = command.replace(/\s+\d+>&?\d+\s*/g, " ").replace(/\s+2>\S+/g, " ");
+	return /\b(rm|mv|cp|touch|mkdir|rmdir|chmod|chown|truncate|tee|sed|perl|python|python3|node|bun|deno|ruby|ed|ex|vim|nvim|nano|echo|printf|cat)\b/i.test(withoutStderrRedirect) && /(^|\s)(>|>>|\|\s*tee\b|-i\b|--in-place\b|rm\b|mv\b|cp\b|touch\b|mkdir\b|rmdir\b|chmod\b|chown\b|truncate\b)/i.test(withoutStderrRedirect);
 }
-function commandTouchesVault(vault: VaultInfo, command: string): boolean {
+function shellCdVaultCwd(vault: VaultInfo, command: string, cwd = process.cwd()): string | undefined {
+	const m = /(?:^|[;&|]{2}|;)\s*cd\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))/.exec(command);
+	if (!m) return undefined;
+	const target = m[1] ?? m[2] ?? m[3];
+	if (!target || !isInsideVault(vault, target, cwd)) return undefined;
+	return resolve(cwd, target.replace(/^~(?=$|\/)/, homedir()));
+}
+function commandTouchesVault(vault: VaultInfo, command: string, cwd = process.cwd()): boolean {
 	const root = resolve(vault.path);
 	if (command.includes(root) || command.includes(vault.path)) return true;
+	const shellCwd = shellCdVaultCwd(vault, command, cwd);
 	const quoted = [...command.matchAll(/(?:^|\s)(?:["'])([^"']+)(?:["'])/g)].map((m) => m[1]);
-	return quoted.some((p) => isInsideVault(vault, p));
+	const redirections = [...command.matchAll(/(?:>|>>)\s*(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))/g)].map((m) => m[1] ?? m[2] ?? m[3]);
+	const candidates = [...quoted, ...redirections];
+	if (candidates.some((p) => isInsideVault(vault, p, cwd))) return true;
+	return Boolean(shellCwd && candidates.some((p) => isVaultRelative(p) && isInsideVault(vault, p, shellCwd)));
+}
+function vaultLogKey(vault: VaultInfo): string {
+	return `${vault.id}-${createHash("sha256").update(resolve(vault.path)).digest("hex").slice(0, 12)}`.replace(/[^A-Za-z0-9._-]/g, "_");
+}
+function logPath(vault: VaultInfo, fileName: "pi-mutations.jsonl" | "pi-usage.jsonl"): string {
+	if (LOG_LOCATION === "vault") {
+		const root = resolve(vault.path);
+		const rel = fileName === "pi-mutations.jsonl" ? AUDIT_REL_PATH : USAGE_REL_PATH;
+		const abs = resolve(root, rel);
+		if (!abs.startsWith(root + "/")) throw new Error("Log path escapes vault.");
+		return abs;
+	}
+	return join(USER_LOG_DIR, vaultLogKey(vault), fileName);
+}
+function displayLogPath(vault: VaultInfo, fileName: "pi-mutations.jsonl" | "pi-usage.jsonl"): string {
+	return LOG_LOCATION === "vault"
+		? (fileName === "pi-mutations.jsonl" ? AUDIT_REL_PATH : USAGE_REL_PATH)
+		: `~/.pi/obsidian-axi/vaults/${vaultLogKey(vault)}/${fileName}`;
 }
 function auditPath(vault: VaultInfo): string {
-	const root = resolve(vault.path);
-	const abs = resolve(root, AUDIT_REL_PATH);
-	if (!abs.startsWith(root + "/")) throw new Error("Audit path escapes vault.");
-	return abs;
+	return logPath(vault, "pi-mutations.jsonl");
 }
 function appendAuditRecord(vault: VaultInfo, ctx: any, toolCallId: string, p: WriteParams, outPath: string, summary: string): void {
 	const abs = auditPath(vault);
@@ -133,6 +176,7 @@ function appendAuditRecord(vault: VaultInfo, ctx: any, toolCallId: string, p: Wr
 		leafEntryId: callString(ctx?.sessionManager?.getLeafId, ctx?.sessionManager),
 		toolCallId,
 		toolName: "obsidian_write",
+		logLocation: LOG_LOCATION,
 		action: p.action,
 		paths,
 		outputPath: outPath,
@@ -140,6 +184,491 @@ function appendAuditRecord(vault: VaultInfo, ctx: any, toolCallId: string, p: Wr
 		dryRun: false,
 	};
 	appendFileSync(abs, `${JSON.stringify(record)}\n`, "utf-8");
+}
+
+type ToolResult = { content?: Array<{ type: string; text?: string }>; details?: unknown };
+type UsageRecord = Record<string, any>;
+type UsageCallState = { vault?: VaultInfo; startMs: number; sequence: number; followedSuggestionIds: string[] };
+type PendingSuggestion = {
+	suggestionId: string;
+	suggestionKey: string;
+	sourceTool: string;
+	sourceToolCallId: string;
+	rank: number;
+	text: string;
+	suggestedTool?: string;
+	suggestedKind?: string;
+	suggestedAction?: string;
+	suggestedMode?: string;
+	suggestedPath?: string;
+	suggestedTopic?: string;
+	suggestedQuery?: string;
+	suggestedMarker?: string;
+	emittedAt: number;
+	emittedSequence: number;
+	followed?: boolean;
+};
+type RecentCall = {
+	toolName: string;
+	toolCallId: string;
+	sequence: number;
+	timestamp: number;
+	success: boolean;
+	kind?: string;
+	action?: string;
+	mode?: string;
+	path?: string;
+	to?: string;
+	heading?: string;
+	dryRun?: boolean;
+	changed?: boolean;
+};
+type PathTouch = { operation: string; path: string; role: string; namespace: string; pathKind: "note" | "folder" | "other" };
+
+let usageToolSequence = 0;
+let pathTouchSequence = 0;
+let pendingSuggestions: PendingSuggestion[] = [];
+let recentObsidianCalls: RecentCall[] = [];
+
+function usagePath(vault: VaultInfo): string { return logPath(vault, "pi-usage.jsonl"); }
+function shortHash(text: string): string { return createHash("sha256").update(text).digest("hex").slice(0, 12); }
+function lineCount(text: string): number { return text ? text.split(/\r?\n/).length : 0; }
+function stringStats(text: string, previewChars = 240): Record<string, unknown> {
+	return { chars: text.length, lines: lineCount(text), words: wordCount(text), sha256: shortHash(text), preview: text.slice(0, previewChars) };
+}
+function rotateJsonlIfNeeded(abs: string): void {
+	if (!existsSync(abs)) return;
+	if (statSync(abs).size < USAGE_ROTATE_BYTES) return;
+	const stamp = new Date().toISOString().replace(/[-:TZ.]/g, "").slice(0, 14);
+	renameSync(abs, abs.replace(/\.jsonl$/i, `-${stamp}.jsonl`));
+}
+function callValue(fn: unknown, thisArg: unknown): unknown {
+	if (typeof fn !== "function") return undefined;
+	try { return fn.call(thisArg); } catch { return undefined; }
+}
+function sessionTurnInfo(ctx: any): { turnIndex?: number; turnKey?: string } {
+	const branch = callValue(ctx?.sessionManager?.getBranch, ctx?.sessionManager);
+	if (!Array.isArray(branch)) return {};
+	let turnIndex = 0;
+	let turnKey: string | undefined;
+	for (const entry of branch) {
+		if (!isRecord(entry)) continue;
+		const message = entry.message;
+		if (!isRecord(message) || message.role !== "user") continue;
+		turnIndex++;
+		const id = entry.id ?? entry.entryId ?? message.id ?? message.entryId;
+		turnKey = typeof id === "string" || typeof id === "number" ? String(id) : `turn-${turnIndex}`;
+	}
+	return turnIndex > 0 ? { turnIndex, turnKey } : {};
+}
+function appendUsageRecord(vault: VaultInfo | undefined, ctx: any, type: string, body: Record<string, unknown>): void {
+	if (!vault) return;
+	try {
+		const abs = usagePath(vault);
+		mkdirSync(dirname(abs), { recursive: true });
+		rotateJsonlIfNeeded(abs);
+		const now = Date.now();
+		const turn = sessionTurnInfo(ctx);
+		const record = {
+			version: 1,
+			type,
+			timestamp: now,
+			timestampIso: new Date(now).toISOString(),
+			vaultId: vault.id,
+			vaultRoot: vault.path,
+			logLocation: LOG_LOCATION,
+			sessionFile: callString(ctx?.sessionManager?.getSessionFile, ctx?.sessionManager),
+			sessionName: callString(ctx?.getSessionName, ctx) ?? callString(ctx?.sessionManager?.getSessionName, ctx?.sessionManager),
+			leafEntryId: callString(ctx?.sessionManager?.getLeafId, ctx?.sessionManager),
+			turnIndex: turn.turnIndex,
+			turnKey: turn.turnKey,
+			...body,
+		};
+		appendFileSync(abs, `${JSON.stringify(record)}\n`, "utf-8");
+	} catch {}
+}
+function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === "object" && value !== null && !Array.isArray(value); }
+function compactValue(value: unknown): unknown {
+	if (typeof value === "string") return value.length > 240 ? stringStats(value) : value;
+	if (Array.isArray(value)) return { count: value.length };
+	if (isRecord(value)) return { keys: Object.keys(value).slice(0, 20) };
+	return value;
+}
+function summarizeParams(toolName: string, params: unknown): Record<string, unknown> {
+	if (!isRecord(params)) return {};
+	const summary: Record<string, unknown> = { toolName };
+	for (const key of ["kind", "action", "mode", "path", "to", "heading", "marker", "namespace", "folder", "query", "topic", "property", "line", "status", "limit", "maxChars", "full", "dryRun", "confirm", "createIfMissing", "includeSubsections", "beforeLines", "afterLines"] as const) {
+		const value = params[key];
+		if (value !== undefined) summary[key] = compactValue(value);
+	}
+	for (const key of ["content", "command"] as const) {
+		const value = params[key];
+		if (typeof value === "string") summary[`${key}Stats`] = stringStats(value, key === "command" ? 500 : 300);
+	}
+	return summary;
+}
+function cleanPathCandidate(candidate: string): string {
+	return candidate.trim().replace(/^path=/, "").replace(/^file=/, "").replace(/^['\"]|['\"]$/g, "").replace(/[,:;)]$/g, "").replace(/^[(]/g, "");
+}
+function vaultRelativeFromAny(vault: VaultInfo, candidate: string, cwd: string, assumeVaultRelative = false): string | undefined {
+	const cleaned = cleanPathCandidate(candidate);
+	if (!cleaned || cleaned === "." || cleaned === "-") return undefined;
+	if (assumeVaultRelative && isVaultRelative(cleaned)) return parseNoteRef(cleaned).path;
+	const root = resolve(vault.path);
+	const expanded = cleaned.replace(/^~(?=$|\/)/, homedir());
+	const abs = resolve(cwd, expanded);
+	if (abs === root) return ".";
+	if (abs.startsWith(root + "/")) return relative(root, abs);
+	if (isVaultRelative(cleaned)) {
+		const vaultAbs = resolve(root, cleaned);
+		if (vaultAbs === root || vaultAbs.startsWith(root + "/")) return cleaned;
+	}
+	return undefined;
+}
+function classifyVaultPath(vault: VaultInfo, path: string): PathTouch["pathKind"] {
+	if (/\.md$/i.test(path)) return "note";
+	try {
+		const abs = vaultFile(vault, path);
+		if (existsSync(abs) && statSync(abs).isDirectory()) return "folder";
+	} catch {}
+	return "other";
+}
+function commandPathCandidates(command: string): string[] {
+	const redirections = [...command.matchAll(/(?:>|>>)\s*(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))/g)].map((m) => m[1] ?? m[2] ?? m[3]);
+	const tokens = command.split(/\s+/).map(cleanPathCandidate).filter(Boolean).filter((token) => !token.startsWith("-") && !/[|&;<>{}]/.test(token) && (token.startsWith("/") || token.startsWith("~") || token.includes("/") || /\.md$/i.test(token)));
+	return [...new Set([...redirections, ...tokens])];
+}
+function addTouch(touches: PathTouch[], vault: VaultInfo, path: string | undefined, operation: string, role: string): void {
+	if (!path || path === ".") return;
+	touches.push({ operation, path, role, namespace: namespaceOf(path), pathKind: classifyVaultPath(vault, path) });
+}
+function pathTouchesForToolCall(vault: VaultInfo, toolName: string, input: unknown, cwd: string): PathTouch[] {
+	if (!isRecord(input)) return [];
+	const touches: PathTouch[] = [];
+	const path = typeof input.path === "string" ? input.path : undefined;
+	const to = typeof input.to === "string" ? input.to : undefined;
+	const folder = typeof input.folder === "string" ? input.folder : undefined;
+	const action = typeof input.action === "string" ? input.action : undefined;
+	const dryRun = input.dryRun === true;
+	if (toolName.startsWith("obsidian_")) {
+		if (toolName === "obsidian_read") addTouch(touches, vault, vaultRelativeFromAny(vault, path ?? "", cwd, true), "read", "source");
+		else if (toolName === "obsidian_write") {
+			const op = dryRun ? "dry_run_write" : "write";
+			addTouch(touches, vault, vaultRelativeFromAny(vault, path ?? "", cwd, true), op, action === "rename" || action === "move" || action === "extract_section" ? "source" : "target");
+			addTouch(touches, vault, vaultRelativeFromAny(vault, to ?? "", cwd, true), op, "destination");
+		} else if (toolName === "obsidian_report") addTouch(touches, vault, vaultRelativeFromAny(vault, path ?? "", cwd, true), "report_read", "source");
+		else if (toolName === "obsidian_query") {
+			addTouch(touches, vault, vaultRelativeFromAny(vault, path ?? "", cwd, true), "query_read", "source");
+			addTouch(touches, vault, vaultRelativeFromAny(vault, folder ?? "", cwd, true), "query_read", "folder");
+		}
+		return touches;
+	}
+	if (toolName === "read") addTouch(touches, vault, vaultRelativeFromAny(vault, path ?? "", cwd), "read", "source");
+	else if (toolName === "write" || toolName === "edit") addTouch(touches, vault, vaultRelativeFromAny(vault, path ?? "", cwd), "write", "target");
+	else if (toolName === "bash") {
+		const command = typeof input.command === "string" ? input.command : "";
+		const op = isMutatingBash(command) ? "shell_write" : "shell_read";
+		for (const candidate of commandPathCandidates(command)) addTouch(touches, vault, vaultRelativeFromAny(vault, candidate, cwd), op, "command_arg");
+	}
+	return touches;
+}
+function recordPathTouchesForToolCall(vault: VaultInfo, ctx: any, toolName: string, input: unknown, cwd: string, toolCallId?: string): void {
+	const touches = pathTouchesForToolCall(vault, toolName, input, cwd);
+	if (!touches.length) return;
+	const sequence = ++pathTouchSequence;
+	const inputSummary = summarizeParams(toolName, input);
+	touches.forEach((touch, index) => appendUsageRecord(vault, ctx, "path_touch", { toolName, toolCallId, pathSequence: sequence, pathIndex: index + 1, pathTouchCount: touches.length, ...touch, input: inputSummary }));
+}
+function summarizeDetails(details: unknown): Record<string, unknown> {
+	if (!isRecord(details)) return {};
+	const out: Record<string, unknown> = { keys: Object.keys(details).sort() };
+	for (const [key, value] of Object.entries(details)) {
+		if (key === "mutationPreview" && isRecord(value)) {
+			out[key] = { title: typeof value.title === "string" ? value.title : undefined, content: typeof value.content === "string" ? stringStats(value.content, 300) : undefined };
+		} else if (typeof value === "string" && ["raw", "backlinks", "tasks", "unresolved", "preview"].includes(key)) {
+			out[key] = stringStats(value, 300);
+		} else if (Array.isArray(value)) {
+			out[key] = { count: value.length };
+		} else if (isRecord(value)) {
+			out[key] = { keys: Object.keys(value).slice(0, 20) };
+		} else if (["string", "number", "boolean"].includes(typeof value) || value === null) {
+			out[key] = value;
+		}
+	}
+	return out;
+}
+function extractNextSuggestionTexts(output: string): string[] {
+	const lines = output.split(/\r?\n/);
+	const suggestions: string[] = [];
+	for (let i = 0; i < lines.length; i++) {
+		if (!/^next\[\d+\]:\s*$/.test(lines[i].trim())) continue;
+		for (let j = i + 1; j < lines.length; j++) {
+			const line = lines[j];
+			if (/^\s{2,}\S/.test(line)) suggestions.push(line.trim());
+			else if (line.trim()) break;
+		}
+	}
+	return suggestions;
+}
+function fieldFromSuggestion(body: string, key: string): string | undefined {
+	return new RegExp(`${key}\\s*:\\s*"([^"]*)"`).exec(body)?.[1];
+}
+function parseSuggestion(text: string): Omit<PendingSuggestion, "suggestionId" | "suggestionKey" | "sourceTool" | "sourceToolCallId" | "rank" | "emittedAt" | "emittedSequence"> {
+	const m = /^([A-Za-z_]\w*)\(\{([\s\S]*)\}\)$/.exec(text.trim());
+	if (!m) return { text };
+	const body = m[2];
+	return {
+		text,
+		suggestedTool: m[1],
+		suggestedKind: fieldFromSuggestion(body, "kind"),
+		suggestedAction: fieldFromSuggestion(body, "action"),
+		suggestedMode: fieldFromSuggestion(body, "mode"),
+		suggestedPath: fieldFromSuggestion(body, "path"),
+		suggestedTopic: fieldFromSuggestion(body, "topic"),
+		suggestedQuery: fieldFromSuggestion(body, "query"),
+		suggestedMarker: fieldFromSuggestion(body, "marker"),
+	};
+}
+function suggestionKey(s: Pick<PendingSuggestion, "suggestedTool" | "suggestedKind" | "suggestedAction" | "suggestedMode" | "suggestedPath" | "suggestedTopic" | "suggestedQuery" | "suggestedMarker" | "text">): string {
+	return [s.suggestedTool ?? "unknown", s.suggestedKind ?? s.suggestedAction ?? s.suggestedMode ?? "call", s.suggestedPath ?? s.suggestedTopic ?? s.suggestedQuery ?? s.suggestedMarker ?? shortHash(s.text)].join(":");
+}
+function suggestedValueMatches(expected: string | undefined, actual: unknown): boolean {
+	if (expected === undefined || expected.includes("<")) return true;
+	return String(actual ?? "") === expected;
+}
+function suggestionMatchesCall(s: PendingSuggestion, toolName: string, params: unknown): boolean {
+	if (s.suggestedTool !== toolName || !isRecord(params)) return false;
+	return suggestedValueMatches(s.suggestedKind, params.kind) && suggestedValueMatches(s.suggestedAction, params.action) && suggestedValueMatches(s.suggestedMode, params.mode) && suggestedValueMatches(s.suggestedPath, params.path) && suggestedValueMatches(s.suggestedTopic, params.topic) && suggestedValueMatches(s.suggestedQuery, params.query) && suggestedValueMatches(s.suggestedMarker, params.marker);
+}
+function expirePendingSuggestions(vault: VaultInfo | undefined, ctx: any, sequence: number, now: number): void {
+	const kept: PendingSuggestion[] = [];
+	for (const s of pendingSuggestions) {
+		if (s.followed) continue;
+		const expired = sequence - s.emittedSequence > USAGE_SUGGESTION_EXPIRE_CALLS || now - s.emittedAt > USAGE_SUGGESTION_EXPIRE_MS;
+		if (expired) appendUsageRecord(vault, ctx, "suggestion_expired", { suggestionId: s.suggestionId, suggestionKey: s.suggestionKey, sourceTool: s.sourceTool, sourceToolCallId: s.sourceToolCallId, rank: s.rank, suggestedTool: s.suggestedTool, suggestedKind: s.suggestedKind, suggestedAction: s.suggestedAction, suggestedMode: s.suggestedMode, suggestedPath: s.suggestedPath, ageMs: now - s.emittedAt, callDistance: sequence - s.emittedSequence });
+		else kept.push(s);
+	}
+	pendingSuggestions = kept;
+}
+function beginUsageToolCall(toolName: string, toolCallId: string, params: unknown, ctx: any): UsageCallState {
+	const now = Date.now();
+	const sequence = ++usageToolSequence;
+	const vault = findActiveVault();
+	expirePendingSuggestions(vault, ctx, sequence, now);
+	const match = pendingSuggestions.filter((s) => !s.followed && suggestionMatchesCall(s, toolName, params)).at(-1);
+	const followedSuggestionIds: string[] = [];
+	if (match) {
+		match.followed = true;
+		followedSuggestionIds.push(match.suggestionId);
+		appendUsageRecord(vault, ctx, "suggestion_followed", { suggestionId: match.suggestionId, suggestionKey: match.suggestionKey, sourceTool: match.sourceTool, sourceToolCallId: match.sourceToolCallId, followTool: toolName, followToolCallId: toolCallId, rank: match.rank, latencyMs: now - match.emittedAt, callDistance: sequence - match.emittedSequence, input: summarizeParams(toolName, params) });
+		pendingSuggestions = pendingSuggestions.filter((s) => s !== match);
+	}
+	return { vault, startMs: now, sequence, followedSuggestionIds };
+}
+function errorCategory(message: string): string {
+	if (/safe vault-relative|escapes/i.test(message)) return "unsafe_path";
+	if (/requires confirm/i.test(message)) return "confirmation_required";
+	if (/not found/i.test(message)) return "not_found";
+	if (/Destination already exists/i.test(message)) return "destination_exists";
+	if (/requires /i.test(message)) return "missing_required_parameter";
+	return "other";
+}
+function resultUsageSummary(result: ToolResult): Record<string, unknown> {
+	const output = textPart(result);
+	return { output: stringStats(output, 500), nextCount: extractNextSuggestionTexts(output).length, details: summarizeDetails(result.details) };
+}
+function currentCallFromResult(toolName: string, toolCallId: string, sequence: number, params: unknown, result: ToolResult): RecentCall {
+	const p = isRecord(params) ? params : {};
+	const d = isRecord(result.details) ? result.details : {};
+	const stringField = (key: string, source: Record<string, unknown>) => typeof source[key] === "string" ? source[key] : undefined;
+	const boolField = (key: string, source: Record<string, unknown>) => typeof source[key] === "boolean" ? source[key] : undefined;
+	return { toolName, toolCallId, sequence, timestamp: Date.now(), success: true, kind: stringField("kind", p), action: stringField("action", p), mode: stringField("mode", p), path: stringField("path", d) ?? stringField("path", p), to: stringField("to", p), heading: stringField("heading", p), dryRun: boolField("dryRun", p) ?? boolField("dryRun", d), changed: boolField("changed", d) };
+}
+function sameMutationShape(a: RecentCall, b: RecentCall): boolean {
+	return a.action === b.action && a.path === b.path && (a.to ?? "") === (b.to ?? "") && (a.heading ?? "") === (b.heading ?? "");
+}
+function findRecent(predicate: (call: RecentCall) => boolean): RecentCall | undefined {
+	for (let i = recentObsidianCalls.length - 1; i >= 0; i--) if (predicate(recentObsidianCalls[i])) return recentObsidianCalls[i];
+	return undefined;
+}
+function recordWorkflowTransitions(vault: VaultInfo | undefined, ctx: any, current: RecentCall): void {
+	const emit = (transition: string, previous: RecentCall) => appendUsageRecord(vault, ctx, "workflow_transition", { transition, previousTool: previous.toolName, previousToolCallId: previous.toolCallId, currentTool: current.toolName, currentToolCallId: current.toolCallId, path: current.path, action: current.action, kind: current.kind, latencyMs: current.timestamp - previous.timestamp, callDistance: current.sequence - previous.sequence });
+	if (current.toolName === "obsidian_write" && !current.dryRun) {
+		const dryRun = findRecent((c) => c.toolName === "obsidian_write" && c.dryRun === true && sameMutationShape(c, current));
+		if (dryRun) emit("dry_run_to_write", dryRun);
+		const impact = findRecent((c) => c.toolName === "obsidian_report" && c.kind === "impact" && c.path === current.path);
+		if (impact) emit("impact_report_to_write", impact);
+		const context = findRecent((c) => c.toolName === "obsidian_report" && c.kind === "page_context" && c.path === current.path);
+		if (context) emit("page_context_to_write", context);
+	}
+	if (current.toolName === "obsidian_report" && (current.kind === "post_write_summary" || current.kind === "page_context")) {
+		const write = findRecent((c) => c.toolName === "obsidian_write" && c.path === current.path && c.dryRun !== true);
+		if (write) emit(`write_to_${current.kind}`, write);
+	}
+	if (current.toolName === "obsidian_read" && current.mode === "section") {
+		const sections = findRecent((c) => c.toolName === "obsidian_read" && c.mode === "sections" && c.path === current.path);
+		if (sections) emit("sections_to_section_read", sections);
+	}
+}
+function recordToolCompletion(toolName: string, toolCallId: string, params: unknown, ctx: any, state: UsageCallState, result: ToolResult): void {
+	const now = Date.now();
+	const output = textPart(result);
+	const suggestions = extractNextSuggestionTexts(output);
+	appendUsageRecord(state.vault, ctx, "tool_call", { toolName, toolCallId, sequence: state.sequence, durationMs: now - state.startMs, success: true, input: summarizeParams(toolName, params), result: resultUsageSummary(result), followedSuggestionIds: state.followedSuggestionIds });
+	suggestions.forEach((text, index) => {
+		const parsed = parseSuggestion(text);
+		const id = `${toolCallId}:${index + 1}:${shortHash(text)}`;
+		const pending: PendingSuggestion = { ...parsed, suggestionId: id, suggestionKey: suggestionKey(parsed), sourceTool: toolName, sourceToolCallId: toolCallId, rank: index + 1, emittedAt: now, emittedSequence: state.sequence };
+		pendingSuggestions.push(pending);
+		appendUsageRecord(state.vault, ctx, "suggestion_emitted", { suggestionId: pending.suggestionId, suggestionKey: pending.suggestionKey, sourceTool: toolName, sourceToolCallId: toolCallId, rank: pending.rank, text: pending.text, suggestedTool: pending.suggestedTool, suggestedKind: pending.suggestedKind, suggestedAction: pending.suggestedAction, suggestedMode: pending.suggestedMode, suggestedPath: pending.suggestedPath, suggestedTopic: pending.suggestedTopic, suggestedQuery: pending.suggestedQuery, suggestedMarker: pending.suggestedMarker });
+	});
+	if (pendingSuggestions.length > USAGE_MAX_PENDING_SUGGESTIONS) pendingSuggestions = pendingSuggestions.slice(-USAGE_MAX_PENDING_SUGGESTIONS);
+	const current = currentCallFromResult(toolName, toolCallId, state.sequence, params, result);
+	recordWorkflowTransitions(state.vault, ctx, current);
+	recentObsidianCalls.push(current);
+	if (recentObsidianCalls.length > USAGE_MAX_RECENT_CALLS) recentObsidianCalls = recentObsidianCalls.slice(-USAGE_MAX_RECENT_CALLS);
+}
+function recordToolError(toolName: string, toolCallId: string, params: unknown, ctx: any, state: UsageCallState, error: unknown): void {
+	const message = error instanceof Error ? error.message : String(error);
+	appendUsageRecord(state.vault, ctx, "tool_call_error", { toolName, toolCallId, sequence: state.sequence, durationMs: Date.now() - state.startMs, success: false, input: summarizeParams(toolName, params), error: { message, category: errorCategory(message) }, followedSuggestionIds: state.followedSuggestionIds });
+}
+function instrumentTool<P>(toolName: string, execute: (toolCallId: string, params: P, signal: unknown, onUpdate: unknown, ctx: any) => Promise<any> | any) {
+	return async (toolCallId: string, params: P, signal: unknown, onUpdate: unknown, ctx: any) => {
+		const state = beginUsageToolCall(toolName, toolCallId, params, ctx);
+		try {
+			const result = await execute(toolCallId, params, signal, onUpdate, ctx);
+			recordToolCompletion(toolName, toolCallId, params, ctx, state, result as ToolResult);
+			return result;
+		} catch (error) {
+			recordToolError(toolName, toolCallId, params, ctx, state, error);
+			throw error;
+		}
+	};
+}
+function readUsageRecords(vault: VaultInfo, maxRecords = 20_000): UsageRecord[] {
+	const abs = usagePath(vault);
+	if (!existsSync(abs)) return [];
+	const lines = readFileSync(abs, "utf-8").split(/\r?\n/).filter(Boolean).slice(-maxRecords);
+	const records: UsageRecord[] = [];
+	for (const line of lines) {
+		try {
+			const parsed = JSON.parse(line);
+			if (isRecord(parsed)) records.push(parsed);
+		} catch {}
+	}
+	return records;
+}
+function inputString(record: UsageRecord, key: string): string | undefined {
+	const input = record.input;
+	return isRecord(input) && typeof input[key] === "string" ? input[key] : undefined;
+}
+function countBy(records: UsageRecord[], keyFn: (record: UsageRecord) => string | undefined): Map<string, number> {
+	const counts = new Map<string, number>();
+	for (const record of records) {
+		const key = keyFn(record);
+		if (!key) continue;
+		counts.set(key, (counts.get(key) ?? 0) + 1);
+	}
+	return counts;
+}
+function formatCounts(name: string, counts: Map<string, number>, limit: number): string[] {
+	const rows = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, limit);
+	return [`${name}[${rows.length}]{name,count}:`, ...(rows.length ? rows.map(([key, count]) => `  ${key},${count}`) : ["  0 results"])];
+}
+function numericValues(records: UsageRecord[], key: string): number[] {
+	return records.map((r) => Number(r[key])).filter((n) => Number.isFinite(n));
+}
+function average(nums: number[]): number { return nums.length ? Math.round(nums.reduce((a, b) => a + b, 0) / nums.length) : 0; }
+function percentile(nums: number[], p: number): number {
+	if (!nums.length) return 0;
+	const sorted = [...nums].sort((a, b) => a - b);
+	return sorted[Math.min(sorted.length - 1, Math.floor((sorted.length - 1) * p))];
+}
+function formatUsageStats(vault: VaultInfo, limit: number): { text: string; details: Record<string, unknown> } {
+	const records = readUsageRecords(vault);
+	const calls = records.filter((r) => r.type === "tool_call");
+	const errors = records.filter((r) => r.type === "tool_call_error");
+	const emitted = records.filter((r) => r.type === "suggestion_emitted");
+	const followed = records.filter((r) => r.type === "suggestion_followed");
+	const blocked = records.filter((r) => r.type === "protected_tool_blocked");
+	const transitions = records.filter((r) => r.type === "workflow_transition");
+	const pathTouches = records.filter((r) => r.type === "path_touch");
+	const durations = numericValues(calls, "durationMs");
+	const text = [`usage_stats:`, `  usage_log: ${displayLogPath(vault, "pi-usage.jsonl")}`, `  records_loaded: ${records.length}`, `  completed_tool_calls: ${calls.length}`, `  tool_errors: ${errors.length}`, `  avg_duration_ms: ${average(durations)}`, `  p95_duration_ms: ${percentile(durations, 0.95)}`, `  suggestions_emitted: ${emitted.length}`, `  suggestions_followed: ${followed.length}`, `  suggestion_follow_rate: ${emitted.length ? (followed.length / emitted.length).toFixed(2) : "0.00"}`, `  protected_blocks: ${blocked.length}`, `  workflow_transitions: ${transitions.length}`, `  path_touches: ${pathTouches.length}`, ...formatCounts("tools", countBy(calls, (r) => typeof r.toolName === "string" ? r.toolName : undefined), limit), ...formatCounts("write_actions", countBy(calls, (r) => r.toolName === "obsidian_write" ? inputString(r, "action") : undefined), limit), ...formatCounts("report_kinds", countBy(calls, (r) => r.toolName === "obsidian_report" ? inputString(r, "kind") : undefined), limit), ...formatCounts("query_kinds", countBy(calls, (r) => r.toolName === "obsidian_query" ? inputString(r, "kind") : undefined), limit), ...formatCounts("read_modes", countBy(calls, (r) => r.toolName === "obsidian_read" ? inputString(r, "mode") ?? "full" : undefined), limit), ...formatCounts("workflow_transition_counts", countBy(transitions, (r) => typeof r.transition === "string" ? r.transition : undefined), limit)].join("\n");
+	return { text, details: { records: records.length, calls: calls.length, errors: errors.length, suggestionsEmitted: emitted.length, suggestionsFollowed: followed.length, blocked: blocked.length, transitions: transitions.length, pathTouches: pathTouches.length } };
+}
+function formatSuggestionStats(vault: VaultInfo, limit: number): { text: string; details: Record<string, unknown> } {
+	const records = readUsageRecords(vault);
+	const emitted = records.filter((r) => r.type === "suggestion_emitted");
+	const followed = records.filter((r) => r.type === "suggestion_followed");
+	const expired = records.filter((r) => r.type === "suggestion_expired");
+	const keys = new Set<string>([...emitted, ...followed, ...expired].map((r) => typeof r.suggestionKey === "string" ? r.suggestionKey : "unknown"));
+	const rows = [...keys].map((key) => {
+		const e = emitted.filter((r) => r.suggestionKey === key).length;
+		const f = followed.filter((r) => r.suggestionKey === key).length;
+		const x = expired.filter((r) => r.suggestionKey === key).length;
+		const latencies = numericValues(followed.filter((r) => r.suggestionKey === key), "latencyMs");
+		return { key, emitted: e, followed: f, expired: x, followRate: e ? f / e : 0, avgLatency: average(latencies) };
+	}).sort((a, b) => b.emitted - a.emitted || b.followRate - a.followRate || a.key.localeCompare(b.key)).slice(0, limit);
+	const text = [`suggestion_stats:`, `  usage_log: ${displayLogPath(vault, "pi-usage.jsonl")}`, `  emitted: ${emitted.length}`, `  followed: ${followed.length}`, `  expired: ${expired.length}`, `suggestions[${rows.length}]{key,emitted,followed,expired,follow_rate,avg_latency_ms}:`, ...(rows.length ? rows.map((r) => `  ${r.key},${r.emitted},${r.followed},${r.expired},${r.followRate.toFixed(2)},${r.avgLatency}`) : ["  0 results"]), ...formatCounts("source_tools", countBy(emitted, (r) => typeof r.sourceTool === "string" ? r.sourceTool : undefined), limit), ...formatCounts("follow_tools", countBy(followed, (r) => typeof r.followTool === "string" ? r.followTool : undefined), limit)].join("\n");
+	return { text, details: { emitted: emitted.length, followed: followed.length, expired: expired.length, rows } };
+}
+function formatSafetyStats(vault: VaultInfo, limit: number): { text: string; details: Record<string, unknown> } {
+	const records = readUsageRecords(vault);
+	const blocked = records.filter((r) => r.type === "protected_tool_blocked");
+	const errors = records.filter((r) => r.type === "tool_call_error");
+	const writeErrors = errors.filter((r) => r.toolName === "obsidian_write");
+	const recentBlocks = blocked.slice(-limit);
+	const text = [`safety_stats:`, `  usage_log: ${displayLogPath(vault, "pi-usage.jsonl")}`, `  protected_blocks: ${blocked.length}`, `  obsidian_write_errors: ${writeErrors.length}`, `  total_tool_errors: ${errors.length}`, ...formatCounts("blocked_tools", countBy(blocked, (r) => typeof r.toolName === "string" ? r.toolName : undefined), limit), ...formatCounts("error_categories", countBy(errors, (r) => isRecord(r.error) && typeof r.error.category === "string" ? r.error.category : undefined), limit), `recent_blocks[${recentBlocks.length}]{tool,reason}:`, ...(recentBlocks.length ? recentBlocks.map((r) => `  ${r.toolName ?? "?"},${String(r.reason ?? "").replaceAll("\n", " ").slice(0, 160)}`) : ["  0 results"])].join("\n");
+	return { text, details: { blocked: blocked.length, writeErrors: writeErrors.length, errors: errors.length } };
+}
+function recordString(record: UsageRecord, key: string): string | undefined { return typeof record[key] === "string" ? record[key] : undefined; }
+function recordNumber(record: UsageRecord, key: string): number | undefined { const n = Number(record[key]); return Number.isFinite(n) ? n : undefined; }
+function turnKeyForRecord(record: UsageRecord): string { return recordString(record, "turnKey") ?? (recordNumber(record, "turnIndex") !== undefined ? `turn-${recordNumber(record, "turnIndex")}` : "session"); }
+function isReadLikeOperation(operation: string): boolean { return operation.includes("read") || operation === "report_read" || operation === "query_read"; }
+function isWriteLikeOperation(operation: string): boolean { return operation.includes("write"); }
+function formatPathTrajectoryStats(vault: VaultInfo, limit: number): { text: string; details: Record<string, unknown> } {
+	const records = readUsageRecords(vault).filter((r) => r.type === "path_touch" && typeof r.path === "string");
+	const touches = records.sort((a, b) => (recordNumber(a, "timestamp") ?? 0) - (recordNumber(b, "timestamp") ?? 0) || (recordNumber(a, "pathSequence") ?? 0) - (recordNumber(b, "pathSequence") ?? 0) || (recordNumber(a, "pathIndex") ?? 0) - (recordNumber(b, "pathIndex") ?? 0));
+	const uniquePaths = new Set(touches.map((r) => recordString(r, "path") ?? ""));
+	const turnMap = new Map<string, UsageRecord[]>();
+	for (const r of touches) {
+		const key = `${recordString(r, "sessionFile") ?? "session"}:${turnKeyForRecord(r)}`;
+		turnMap.set(key, [...(turnMap.get(key) ?? []), r]);
+	}
+	let writeLike = 0;
+	let readLike = 0;
+	let writesAfterPriorRead = 0;
+	let coldWrites = 0;
+	const seenRead = new Set<string>();
+	for (const r of touches) {
+		const operation = recordString(r, "operation") ?? "unknown";
+		const path = recordString(r, "path") ?? "";
+		const turn = `${recordString(r, "sessionFile") ?? "session"}:${turnKeyForRecord(r)}`;
+		const key = `${turn}:${path}`;
+		if (isReadLikeOperation(operation)) { readLike++; seenRead.add(key); }
+		if (isWriteLikeOperation(operation)) { writeLike++; if (seenRead.has(key)) writesAfterPriorRead++; else coldWrites++; }
+	}
+	const transitionCounts = new Map<string, number>();
+	for (const turnTouches of turnMap.values()) {
+		for (let i = 1; i < turnTouches.length; i++) {
+			const prev = recordString(turnTouches[i - 1], "path");
+			const cur = recordString(turnTouches[i], "path");
+			if (!prev || !cur) continue;
+			const key = `${prev} -> ${cur}`;
+			transitionCounts.set(key, (transitionCounts.get(key) ?? 0) + 1);
+		}
+	}
+	const turnRows = [...turnMap.entries()].map(([key, rows]) => {
+		const paths = rows.map((r) => recordString(r, "path") ?? "").filter(Boolean);
+		const namespaces = new Set(rows.map((r) => recordString(r, "namespace") ?? "").filter(Boolean));
+		const writes = rows.filter((r) => isWriteLikeOperation(recordString(r, "operation") ?? "")).length;
+		return { key, touches: rows.length, uniquePaths: new Set(paths).size, namespaces: namespaces.size, writes, first: paths[0] ?? "-", last: paths.at(-1) ?? "-" };
+	}).sort((a, b) => b.touches - a.touches || b.uniquePaths - a.uniquePaths).slice(0, limit);
+	const revisitRate = touches.length ? ((touches.length - uniquePaths.size) / touches.length).toFixed(2) : "0.00";
+	const avgPathsPerTurn = turnMap.size ? (touches.length / turnMap.size).toFixed(1) : "0.0";
+	const text = [`path_trajectory_stats:`, `  usage_log: ${displayLogPath(vault, "pi-usage.jsonl")}`, `  path_touches: ${touches.length}`, `  unique_paths: ${uniquePaths.size}`, `  turns: ${turnMap.size}`, `  avg_touches_per_turn: ${avgPathsPerTurn}`, `  revisit_rate: ${revisitRate}`, `  read_like_touches: ${readLike}`, `  write_like_touches: ${writeLike}`, `  writes_after_prior_read_same_turn: ${writesAfterPriorRead}`, `  cold_writes_same_turn: ${coldWrites}`, ...formatCounts("operations", countBy(touches, (r) => recordString(r, "operation")), limit), ...formatCounts("top_paths", countBy(touches, (r) => recordString(r, "path")), limit), ...formatCounts("namespaces", countBy(touches, (r) => recordString(r, "namespace")), limit), ...formatCounts("path_transitions", transitionCounts, limit), `turns[${turnRows.length}]{turn,touches,unique_paths,namespaces,writes,first,last}:`, ...(turnRows.length ? turnRows.map((r) => `  ${r.key},${r.touches},${r.uniquePaths},${r.namespaces},${r.writes},${r.first},${r.last}`) : ["  0 results"])].join("\n");
+	return { text, details: { touches: touches.length, uniquePaths: uniquePaths.size, turns: turnMap.size, readLike, writeLike, writesAfterPriorRead, coldWrites, turnRows } };
 }
 function callString(fn: unknown, thisArg: unknown): string | undefined {
 	if (typeof fn !== "function") return undefined;
@@ -245,6 +774,28 @@ function findHeading(headings: Heading[], heading: string): Heading | undefined 
 }
 function wordCount(text: string): number { return (text.match(/\b\S+\b/g) ?? []).length; }
 function wikilinks(text: string): string[] { return [...text.matchAll(/(?<!!)\[\[([^\]|#]+)(?:[#|][^\]]*)?\]\]/g)].map((m) => m[1]); }
+function wikilinkRefs(text: string): Array<{ target: string; heading?: string; line: number }> {
+	const refs: Array<{ target: string; heading?: string; line: number }> = [];
+	const lines = text.split(/\r?\n/);
+	for (let i = 0; i < lines.length; i++) {
+		for (const m of lines[i].matchAll(/(?<!!)\[\[([^\]|#]+)(?:#([^\]|]+))?(?:\|[^\]]*)?\]\]/g)) refs.push({ target: m[1], heading: m[2]?.trim(), line: i + 1 });
+	}
+	return refs;
+}
+function resolveLinkPath(vault: VaultInfo, target: string): string | undefined {
+	const normalized = target.endsWith(".md") ? target : `${target}.md`;
+	if (isVaultRelative(normalized) && existsSync(vaultFile(vault, normalized))) return normalized;
+	return listMarkdown(vault).find((path) => path.replace(/\.md$/i, "") === target || linkTargetName(path) === target);
+}
+function headingLinkIssuesFromPage(vault: VaultInfo, path: string, text: string): HeadingLinkIssue[] {
+	const issues: HeadingLinkIssue[] = [];
+	for (const ref of wikilinkRefs(text)) {
+		const linkPath = resolveLinkPath(vault, ref.target);
+		if (!linkPath) { issues.push({ path, line: ref.line, target: ref.target, heading: ref.heading, issue: "missing_page" }); continue; }
+		if (ref.heading && !findHeading(parseHeadings(readVaultMarkdown(vault, linkPath)), ref.heading)) issues.push({ path, line: ref.line, target: ref.target, heading: ref.heading, issue: "missing_heading" });
+	}
+	return issues;
+}
 function codePaths(text: string): string[] { return [...new Set([...text.matchAll(/`([^`\n]+\.(?:ts|tsx|js|jsx|mjs|cjs|json|md|test\.ts|test\.tsx))`/g)].map((m) => m[1]))].sort(); }
 function linksWithPrefix(text: string, prefix: string): string[] { return [...new Set(wikilinks(text).filter((l) => l === prefix.replace(/\/$/, "") || l.startsWith(prefix.replace(/\/$/, "") + "/")))].sort(); }
 function requiredHeadingMissing(headings: Heading[], required: string): boolean { return !headings.some((h) => h.title.toLowerCase() === required.toLowerCase()); }
@@ -314,32 +865,50 @@ function formatMutationPreview(title: string, content: string, full?: boolean): 
 	return [`mutation_preview:`, `  ${title}`, `  lines: ${lines.length}`, `content: |-`, ...shown.map((l) => `  ${l}`), ...(!full && lines.length > shown.length ? [`  ... (${lines.length} lines total; request full=true to show all)`] : [])];
 }
 function lineRangeLabel(start: number, end: number): string { return start === end ? `${start}` : `${start}-${end}`; }
+function textPart(result: { content?: Array<{ type: string; text?: string }> }): string {
+	return result.content?.filter((part) => part.type === "text").map((part) => part.text ?? "").join("\n") ?? "";
+}
+
+export const __testing = { isVaultRelative, parseNoteRef, isMutatingBash, commandTouchesVault, wikilinkRefs, headingLinkIssuesFromPage, pathTouchesForToolCall, formatPathTrajectoryStats };
 
 export default function obsidianAxiExtension(pi: ExtensionAPI) {
 	const vault = findActiveVault();
-	pi.on("session_start", () => {
+	pi.on("session_start", (_event, ctx) => {
 		if (!vault) return;
 		let dashboard = "";
+		let dashboardStats: Record<string, unknown> = {};
 		try {
 			const files = listMarkdown(vault).length;
 			const folders = listFolders(vault).length;
 			const links = countWikilinks(vault);
-			const markerLine = MARKERS.map((m) => `${m}=${markerMatches(vault, m, undefined, 0).total}`).join(", ");
+			const markerCounts = MARKERS.map((m) => ({ name: m, count: markerMatches(vault, m, undefined, 0).total }));
+			const markerLine = markerCounts.map((m) => `${m.name}=${m.count}`).join(", ");
+			dashboardStats = { files, folders, wikilinks: links, markers: Object.fromEntries(markerCounts.map((m) => [m.name, m.count])), logLocation: LOG_LOCATION, usageLog: displayLogPath(vault, "pi-usage.jsonl"), mutationLog: displayLogPath(vault, "pi-mutations.jsonl") };
 			dashboard = ` Vault dashboard: ${files} md files, ${folders} folders, ${links} wikilinks. Markers: ${markerLine}.`;
 		} catch {}
-		pi.sendMessage({ customType: "vault_info", content: `Obsidian vault active: ${vault.path} (id=${vault.id}). All obsidian_* tools require vault-relative paths. Prefer compact AXI-style tools: obsidian_read for content/outline/sections, obsidian_query for factual vault queries, and obsidian_report for combined context before edits/refactors, and obsidian_write for explicit mutations only.${dashboard} Examples: obsidian_read({path:"Overview.md",mode:"sections"}); obsidian_query({kind:"markers",marker:"DIVERGENCE"}); obsidian_report({kind:"page_context",path:"Overview.md"}).`, display: false, details: {} }, { deliverAs: "steer" });
+		appendUsageRecord(vault, ctx, "session_start", { dashboard: dashboardStats, toolSurface: ["obsidian_read", "obsidian_query", "obsidian_report", "obsidian_write"], usageLog: displayLogPath(vault, "pi-usage.jsonl"), mutationLog: displayLogPath(vault, "pi-mutations.jsonl") });
+		pi.sendMessage({ customType: "vault_info", content: `Obsidian vault active: ${vault.path} (id=${vault.id}). All obsidian_* tools require vault-relative paths. Prefer compact AXI-style tools: obsidian_read for content/outline/sections, obsidian_query for factual vault queries, and obsidian_report for combined context before edits/refactors, and obsidian_write for explicit mutations only. Audit logs are generated outside the vault by default at ${displayLogPath(vault, "pi-mutations.jsonl")}; usage telemetry is logged at ${displayLogPath(vault, "pi-usage.jsonl")}.${dashboard} Examples: obsidian_read({path:"Overview.md",mode:"sections"}); obsidian_query({kind:"markers",marker:"DIVERGENCE"}); obsidian_report({kind:"page_context",path:"Overview.md"}).`, display: false, details: {} }, { deliverAs: "steer" });
 	});
 
 	pi.on("tool_call", async (event, ctx) => {
 		const v = findActiveVault();
 		if (!v) return undefined;
+		recordPathTouchesForToolCall(v, ctx, event.toolName, event.input, ctx.cwd ?? process.cwd(), (event as any).toolCallId ?? (event as any).id);
 		if (event.toolName === "write" || event.toolName === "edit") {
 			const target = typeof event.input.path === "string" ? event.input.path : undefined;
-			if (target && isInsideVault(v, target, ctx.cwd)) return { block: true, reason: `Use obsidian_write for mutations inside the active Obsidian vault: ${v.path}` };
+			if (target && isInsideVault(v, target, ctx.cwd)) {
+				const reason = `Use obsidian_write for mutations inside the active Obsidian vault: ${v.path}`;
+				appendUsageRecord(v, ctx, "protected_tool_blocked", { toolName: event.toolName, reason, input: summarizeParams(event.toolName, event.input), cwd: ctx.cwd });
+				return { block: true, reason };
+			}
 		}
 		if (event.toolName === "bash") {
 			const command = typeof event.input.command === "string" ? event.input.command : "";
-			if (isMutatingBash(command) && commandTouchesVault(v, command)) return { block: true, reason: `Mutating bash commands that touch the active Obsidian vault are blocked. Use obsidian_write for vault mutations: ${v.path}` };
+			if (isMutatingBash(command) && commandTouchesVault(v, command, ctx.cwd)) {
+				const reason = `Mutating bash commands that touch the active Obsidian vault are blocked. Use obsidian_write for vault mutations: ${v.path}`;
+				appendUsageRecord(v, ctx, "protected_tool_blocked", { toolName: event.toolName, reason, input: summarizeParams(event.toolName, event.input), cwd: ctx.cwd });
+				return { block: true, reason };
+			}
 		}
 		return undefined;
 	});
@@ -351,30 +920,31 @@ export default function obsidianAxiExtension(pi: ExtensionAPI) {
 		promptSnippet: "Read Obsidian notes compactly by full content, outline, section list, one section, or heading context.",
 		promptGuidelines: ["Use obsidian_read for note content, outlines, section lists, specific sections, or heading context inside the active Obsidian vault.", "Use vault-relative paths only; use generic file tools for absolute paths or files outside the vault.", "Prefer mode=sections or mode=section before reading an entire long note."],
 		parameters: Type.Object({ path: Type.String(), mode: Type.Optional(Type.Union([Type.Literal("full"), Type.Literal("outline"), Type.Literal("sections"), Type.Literal("section"), Type.Literal("context")])), heading: Type.Optional(Type.String()), includeSubsections: Type.Optional(Type.Boolean()), beforeLines: Type.Optional(Type.Number()), afterLines: Type.Optional(Type.Number()), maxChars: Type.Optional(Type.Number()), full: Type.Optional(Type.Boolean()) }),
-		async execute(_id: string, p: ReadParams) {
+		execute: instrumentTool("obsidian_read", async (_id: string, p: ReadParams) => {
 			const v = findActiveVault(); if (!v) throw new Error("No active Obsidian vault found."); guardVaultPath("obsidian_read", p.path);
-			const mode = p.mode ?? "full"; const text = readVaultMarkdown(v, p.path); const lines = text.split(/\r?\n/); const headings = parseHeadings(text);
+			const ref = parseNoteRef(p.path); const path = ref.path; const requestedHeading = p.heading ?? ref.heading;
+			const mode = p.mode ?? (requestedHeading ? "section" : "full"); const text = readVaultMarkdown(v, path); const lines = text.split(/\r?\n/); const headings = parseHeadings(text);
 			if (mode === "outline") {
-				const body = [`note:`, `  path: ${p.path}`, `  headings: ${headings.length}`, `outline[${headings.length}]{line,level,title}:`, ...headings.map((h) => `  ${h.line},${h.level},${h.title}`)].join("\n");
-				return ok(body + next([`obsidian_read({path:"${p.path}",mode:"sections"})`]), { path: p.path, mode, headings });
+				const body = [`note:`, `  path: ${path}`, `  headings: ${headings.length}`, `outline[${headings.length}]{line,level,title}:`, ...headings.map((h) => `  ${h.line},${h.level},${h.title}`)].join("\n");
+				return ok(body + next([`obsidian_read({path:"${path}",mode:"sections"})`]), { path, mode, headings });
 			}
 			if (mode === "sections") {
-				const body = [`note:`, `  path: ${p.path}`, `  sections: ${headings.length}`, `sections[${headings.length}]{line,endLine,level,title,chars}:`, ...headings.map((h) => `  ${h.line},${h.endLine},${h.level},${h.title},${lines.slice(h.line - 1, h.endLine).join("\n").length}`)].join("\n");
-				return ok(body + next([`obsidian_read({path:"${p.path}",mode:"section",heading:"<heading>"})`]), { path: p.path, mode, headings });
+				const body = [`note:`, `  path: ${path}`, `  sections: ${headings.length}`, `sections[${headings.length}]{line,endLine,level,title,chars}:`, ...headings.map((h) => `  ${h.line},${h.endLine},${h.level},${h.title},${lines.slice(h.line - 1, h.endLine).join("\n").length}`)].join("\n");
+				return ok(body + next([`obsidian_read({path:"${path}",mode:"section",heading:"<heading>"})`]), { path, mode, headings });
 			}
 			if (mode === "section" || mode === "context") {
-				if (!p.heading) throw new Error(`obsidian_read mode=${mode} requires heading.`);
-				const h = findHeading(headings, p.heading);
-				if (!h) return ok(`section: 0 found\npath: ${p.path}\nheading: ${p.heading}` + next([`obsidian_read({path:"${p.path}",mode:"sections"})`]), { path: p.path, mode, found: false });
+				if (!requestedHeading) throw new Error(`obsidian_read mode=${mode} requires heading.`);
+				const h = findHeading(headings, requestedHeading);
+				if (!h) return ok(`section: 0 found\npath: ${path}\nheading: ${requestedHeading}` + next([`obsidian_read({path:"${path}",mode:"sections"})`]), { path, mode, found: false });
 				const start = mode === "context" ? Math.max(1, h.line - (p.beforeLines ?? 5)) : h.line;
 				let end = mode === "context" ? Math.min(lines.length, h.line + (p.afterLines ?? 20)) : h.endLine;
 				if (mode === "section" && !p.includeSubsections) end = (headings.find((n) => n.line > h.line && n.level <= h.level)?.line ?? (h.endLine + 1)) - 1;
 				const raw = lines.slice(start - 1, end).join("\n"); const tr = truncate(raw, p.maxChars ?? DEFAULT_MAX_CHARS, p.full);
-				return ok([`section:`, `  path: ${p.path}`, `  heading: ${h.title}`, `  lines: ${start}-${end}`, `  chars: ${raw.length}`, `  truncated: ${tr.truncated}`, `content: |-`, ...tr.text.split("\n").map((l) => `  ${l}`)].join("\n") + next([`obsidian_read({path:"${p.path}",mode:"sections"})`, `obsidian_report({kind:"page_context",path:"${p.path}"})`]), { path: p.path, mode, heading: h, start, end, truncated: tr.truncated });
+				return ok([`section:`, `  path: ${path}`, `  heading: ${h.title}`, `  lines: ${start}-${end}`, `  chars: ${raw.length}`, `  truncated: ${tr.truncated}`, `content: |-`, ...tr.text.split("\n").map((l) => `  ${l}`)].join("\n") + next([`obsidian_read({path:"${path}",mode:"sections"})`, `obsidian_report({kind:"page_context",path:"${path}"})`]), { path, mode, heading: h, start, end, truncated: tr.truncated });
 			}
 			const tr = truncate(text, p.maxChars ?? DEFAULT_MAX_CHARS, p.full);
-			return ok([`note:`, `  path: ${p.path}`, `  lines: ${lines.length}`, `  chars: ${text.length}`, `  headings: ${headings.length}`, `  truncated: ${tr.truncated}`, `content: |-`, ...tr.text.split("\n").map((l) => `  ${l}`)].join("\n") + next([`obsidian_read({path:"${p.path}",mode:"sections"})`, `obsidian_report({kind:"page_context",path:"${p.path}"})`]), { path: p.path, mode, lines: lines.length, chars: text.length, headings, truncated: tr.truncated });
-		},
+			return ok([`note:`, `  path: ${path}`, `  lines: ${lines.length}`, `  chars: ${text.length}`, `  headings: ${headings.length}`, `  truncated: ${tr.truncated}`, `content: |-`, ...tr.text.split("\n").map((l) => `  ${l}`)].join("\n") + next([`obsidian_read({path:"${path}",mode:"sections"})`, `obsidian_report({kind:"page_context",path:"${path}"})`]), { path, mode, lines: lines.length, chars: text.length, headings, truncated: tr.truncated });
+		}),
 	});
 
 	pi.registerTool({
@@ -384,7 +954,7 @@ export default function obsidianAxiExtension(pi: ExtensionAPI) {
 		promptSnippet: "Ask factual read-only questions about the active Obsidian vault.",
 		promptGuidelines: ["Use obsidian_query for read-only vault facts, searches, markers, tasks, backlinks, and graph hygiene.", "Use obsidian_report when you need combined context from several query kinds.", "Use vault-relative paths only."],
 		parameters: Type.Object({ kind: Type.Union([Type.Literal("home"), Type.Literal("files"), Type.Literal("folders"), Type.Literal("search"), Type.Literal("markers"), Type.Literal("tasks"), Type.Literal("links"), Type.Literal("backlinks"), Type.Literal("unresolved"), Type.Literal("orphans"), Type.Literal("deadends"), Type.Literal("wordcount")]), path: Type.Optional(Type.String()), folder: Type.Optional(Type.String()), query: Type.Optional(Type.String()), marker: Type.Optional(Type.String()), namespace: Type.Optional(Type.String()), limit: Type.Optional(Type.Number()), full: Type.Optional(Type.Boolean()) }),
-		async execute(_id: string, p: QueryParams) {
+		execute: instrumentTool("obsidian_query", async (_id: string, p: QueryParams) => {
 			const v = findActiveVault(); if (!v) throw new Error("No active Obsidian vault found."); if (p.path) guardVaultPath("obsidian_query", p.path); if (p.folder) guardVaultPath("obsidian_query", p.folder);
 			const limit = p.limit ?? (p.kind === "search" ? DEFAULT_SEARCH_LIMIT : DEFAULT_LIMIT);
 			if (p.kind === "home") {
@@ -400,7 +970,7 @@ export default function obsidianAxiExtension(pi: ExtensionAPI) {
 			const map: Record<string, string[]> = { tasks: ["tasks", "verbose"], backlinks: ["backlinks", ...(p.path ? [`path=${p.path}`] : [])], unresolved: ["unresolved", "counts", "verbose"], orphans: ["orphans"], deadends: ["deadends"] };
 			const out = await cliOrEmpty(map[p.kind]);
 			return ok([`${p.kind}: |-`, ...(out ? formatRawBlock(out, limit, p.full) : ["  0 results"])].join("\n"), { kind: p.kind, raw: out });
-		},
+		}),
 	});
 
 
@@ -411,8 +981,25 @@ export default function obsidianAxiExtension(pi: ExtensionAPI) {
 		promptSnippet: "Use obsidian_write only for explicit user-requested mutations inside the active Obsidian vault.",
 		promptGuidelines: ["Use safe vault-relative paths only.", "Prefer section-scoped writes with heading when editing an existing note.", "For rename/move/extract, inspect obsidian_report({kind:\"impact\"}) first.", "The tool preserves YAML frontmatter for prepend/property operations and returns post-write summaries."],
 		parameters: Type.Object({ action: Type.Union([Type.Literal("create"), Type.Literal("append"), Type.Literal("prepend"), Type.Literal("rename"), Type.Literal("move"), Type.Literal("set_property"), Type.Literal("remove_property"), Type.Literal("task_update"), Type.Literal("insert_section"), Type.Literal("replace_section"), Type.Literal("extract_section")]), path: Type.String(), to: Type.Optional(Type.String()), content: Type.Optional(Type.String()), heading: Type.Optional(Type.String()), property: Type.Optional(Type.String()), value: Type.Optional(Type.String()), line: Type.Optional(Type.Number()), status: Type.Optional(Type.String()), confirm: Type.Optional(Type.Boolean()), createIfMissing: Type.Optional(Type.Boolean()), dryRun: Type.Optional(Type.Boolean()), full: Type.Optional(Type.Boolean()) }),
-		async execute(toolCallId: string, p: WriteParams, _signal, _onUpdate, ctx) {
+		renderResult(result, { expanded, isPartial }, theme) {
+			if (isPartial) return new Text(theme.fg("warning", "Writing Obsidian note…"), 0, 0);
+			const details = result.details as { action?: string; path?: string; changed?: boolean; mutationPreview?: { title?: string; content?: string }; unresolved?: unknown[]; auditPath?: string } | undefined;
+			if (!details?.mutationPreview) return new Text(textPart(result), 0, 0);
+			let output = theme.fg(details.changed ? "success" : "dim", `${details.changed ? "✓" : "○"} obsidian_write ${details.action ?? ""} ${details.path ?? ""}`.trim());
+			output += `\n${theme.fg("muted", details.mutationPreview.title ?? "mutation preview")}`;
+			if (expanded) {
+				output += `\n${theme.fg("accent", "mutation_preview:")}`;
+				output += `\n${details.mutationPreview.content ?? ""}`;
+				if (details.unresolved?.length) output += `\n${theme.fg("warning", `${details.unresolved.length} unresolved link(s) from page`)}`;
+				if (details.auditPath) output += `\n${theme.fg("dim", `audit: ${details.auditPath}`)}`;
+			} else {
+				output += `\n${theme.fg("dim", keyHint("app.tools.expand", "show full mutation"))}`;
+			}
+			return new Text(output, 0, 0);
+		},
+		execute: instrumentTool("obsidian_write", async (toolCallId: string, p: WriteParams, _signal, _onUpdate, ctx) => {
 			const v = findActiveVault(); if (!v) throw new Error("No active Obsidian vault found."); guardVaultPath("obsidian_write", p.path); if (p.to) guardVaultPath("obsidian_write", p.to);
+			const pathRef = parseNoteRef(p.path); p = { ...p, path: pathRef.path, heading: p.heading ?? pathRef.heading };
 			const abs = vaultFile(v, p.path); const existed = existsSync(abs); let changed = false; let summary = ""; let previewTitle = ""; let previewContent = "";
 			if ((p.action === "rename" || p.action === "move" || p.action === "extract_section") && !p.confirm) throw new Error(`obsidian_write action=${p.action} requires confirm=true after reviewing obsidian_report({kind:"impact",path:"${p.path}"}).`);
 			if (p.dryRun) {
@@ -433,24 +1020,24 @@ export default function obsidianAxiExtension(pi: ExtensionAPI) {
 			else if (p.action === "rename" || p.action === "move") { if (!p.to) throw new Error(`obsidian_write action=${p.action} requires to.`); const toAbs = vaultFile(v, p.to); if (existsSync(toAbs)) throw new Error(`Destination already exists: ${p.to}`); mkdirSync(dirname(toAbs), { recursive: true }); renameSync(abs, toAbs); changed = true; summary = `${p.action}d ${p.path} to ${p.to}`; previewTitle = summary; previewContent = `${p.path}\n=> ${p.to}`; }
 			else if (p.action === "extract_section") { if (!p.heading || !p.to) throw new Error("obsidian_write action=extract_section requires heading and to."); const toAbs = vaultFile(v, p.to); if (existsSync(toAbs)) throw new Error(`Destination already exists: ${p.to}`); const old = readVaultMarkdown(v, p.path); const r = findSectionRange(old, p.heading, false); const lines = r.lines; const section = lines.slice(r.start - 1, r.end).join("\n"); lines.splice(r.start - 1, r.end - r.start + 1, `![[${p.to.replace(/\.md$/i, "")}]]`); writeVaultMarkdown(v, p.to, ensureTrailingNewline(section)); writeVaultMarkdown(v, p.path, ensureTrailingNewline(lines.join("\n"))); changed = true; summary = `extracted section ${r.heading.title} to ${p.to}`; previewTitle = `extracted lines ${lineRangeLabel(r.start, r.end)} to ${p.to}`; previewContent = section; }
 			const outPath = (p.action === "rename" || p.action === "move") && p.to ? p.to : p.path; if (changed) appendAuditRecord(v, ctx, toolCallId, p, outPath, summary); const text = readVaultMarkdown(v, outPath); const unresolved = unresolvedFromPage(v, text); const heads = parseHeadings(text);
-			return ok([`write:`, `  changed: ${changed}`, `  action: ${p.action}`, `  path: ${outPath}`, `  summary: ${summary}`, ...formatMutationPreview(previewTitle, previewContent, p.full), `post_write:`, `  words: ${wordCount(text)}`, `  headings: ${heads.length}`, `  unresolved_from_page: ${unresolved.length}`, ...(unresolved.length ? [`unresolved[${Math.min(DEFAULT_LIMIT, unresolved.length)}]{target}:`, ...unresolved.slice(0, DEFAULT_LIMIT).map((u) => `  ${u}`)] : []), `outline[${Math.min(10, heads.length)}]{line,level,title}:`, ...heads.slice(0, 10).map((h) => `  ${h.line},${h.level},${h.title}`)].join("\n") + next([`obsidian_report({kind:"post_write_summary",path:"${outPath}"})`, `obsidian_report({kind:"page_context",path:"${outPath}"})`]), { action: p.action, path: outPath, sourcePath: p.path, destinationPath: p.to, changed, auditPath: changed ? AUDIT_REL_PATH : undefined, mutationPreview: { title: previewTitle, content: previewContent }, unresolved, headings: heads });
-		},
+			return ok([`write:`, `  changed: ${changed}`, `  action: ${p.action}`, `  path: ${outPath}`, `  summary: ${summary}`, ...formatMutationPreview(previewTitle, previewContent, p.full), `post_write:`, `  words: ${wordCount(text)}`, `  headings: ${heads.length}`, `  unresolved_from_page: ${unresolved.length}`, ...(unresolved.length ? [`unresolved[${Math.min(DEFAULT_LIMIT, unresolved.length)}]{target}:`, ...unresolved.slice(0, DEFAULT_LIMIT).map((u) => `  ${u}`)] : []), `outline[${Math.min(10, heads.length)}]{line,level,title}:`, ...heads.slice(0, 10).map((h) => `  ${h.line},${h.level},${h.title}`)].join("\n") + next([`obsidian_report({kind:"post_write_summary",path:"${outPath}"})`, `obsidian_report({kind:"page_context",path:"${outPath}"})`]), { action: p.action, path: outPath, sourcePath: p.path, destinationPath: p.to, changed, auditPath: changed ? displayLogPath(v, "pi-mutations.jsonl") : undefined, mutationPreview: { title: previewTitle, content: previewContent }, unresolved, headings: heads });
+		}),
 	});
 
 	pi.registerTool({
 		name: "obsidian_report",
 		label: "Obsidian AXI: Report",
-		description: "Combined Obsidian vault reports: page_context, impact, marker_dashboard, status_report, namespace_summary, divergence_report, reading_path, route_suggestion, post_write_summary, docs_contract_check, spec_implementation_map, marker_lifecycle_check, vault_protocol_check.",
+		description: "Combined Obsidian vault reports: page_context, impact, marker_dashboard, status_report, namespace_summary, divergence_report, reading_path, route_suggestion, post_write_summary, docs_contract_check, spec_implementation_map, marker_lifecycle_check, vault_protocol_check, usage_stats, suggestion_stats, safety_stats, path_trajectory_stats.",
 		promptSnippet: "Get combined compact Obsidian context before editing, refactoring, or planning.",
 		promptGuidelines: ["Use obsidian_report when multiple read-only facts are needed together, especially before editing or reorganizing notes.", "Use page_context before substantial edits to a page and impact before rename/move/extract operations.", "Reports are read-only."],
-		parameters: Type.Object({ kind: Type.Union([Type.Literal("page_context"), Type.Literal("impact"), Type.Literal("namespace_summary"), Type.Literal("marker_dashboard"), Type.Literal("divergence_report"), Type.Literal("status_report"), Type.Literal("reading_path"), Type.Literal("route_suggestion"), Type.Literal("post_write_summary"), Type.Literal("docs_contract_check"), Type.Literal("spec_implementation_map"), Type.Literal("marker_lifecycle_check"), Type.Literal("vault_protocol_check")]), path: Type.Optional(Type.String()), topic: Type.Optional(Type.String()), namespace: Type.Optional(Type.String()), content: Type.Optional(Type.String()), limit: Type.Optional(Type.Number()), full: Type.Optional(Type.Boolean()) }),
-		async execute(_id: string, p: ReportParams) {
-			const v = findActiveVault(); if (!v) throw new Error("No active Obsidian vault found."); if (p.path) guardVaultPath("obsidian_report", p.path); const limit = p.limit ?? DEFAULT_LIMIT;
+		parameters: Type.Object({ kind: Type.Union([Type.Literal("page_context"), Type.Literal("impact"), Type.Literal("namespace_summary"), Type.Literal("marker_dashboard"), Type.Literal("divergence_report"), Type.Literal("status_report"), Type.Literal("reading_path"), Type.Literal("route_suggestion"), Type.Literal("post_write_summary"), Type.Literal("docs_contract_check"), Type.Literal("spec_implementation_map"), Type.Literal("marker_lifecycle_check"), Type.Literal("vault_protocol_check"), Type.Literal("usage_stats"), Type.Literal("suggestion_stats"), Type.Literal("safety_stats"), Type.Literal("path_trajectory_stats")]), path: Type.Optional(Type.String()), topic: Type.Optional(Type.String()), namespace: Type.Optional(Type.String()), content: Type.Optional(Type.String()), limit: Type.Optional(Type.Number()), full: Type.Optional(Type.Boolean()) }),
+		execute: instrumentTool("obsidian_report", async (_id: string, p: ReportParams) => {
+			const v = findActiveVault(); if (!v) throw new Error("No active Obsidian vault found."); if (p.path) { guardVaultPath("obsidian_report", p.path); const ref = parseNoteRef(p.path); p = { ...p, path: ref.path, topic: p.topic ?? ref.heading }; } const limit = p.limit ?? DEFAULT_LIMIT;
 			if (p.kind === "page_context" || p.kind === "impact" || p.kind === "post_write_summary") {
 				if (!p.path) throw new Error(`obsidian_report kind=${p.kind} requires path.`);
-				const t = readVaultMarkdown(v, p.path); const heads = parseHeadings(t); const links = wikilinks(t); const unresolved = unresolvedFromPage(v, t); const markerCounts = MARKERS.map((m) => ({ name: m, count: (t.match(new RegExp(`\\[\\[${m}\\]\\]`, "g")) ?? []).length })).filter((m) => m.count > 0);
+				const t = readVaultMarkdown(v, p.path); const heads = parseHeadings(t); const links = wikilinks(t); const unresolved = unresolvedFromPage(v, t); const headingIssues = headingLinkIssuesFromPage(v, p.path, t); const markerCounts = MARKERS.map((m) => ({ name: m, count: (t.match(new RegExp(`\\[\\[${m}\\]\\]`, "g")) ?? []).length })).filter((m) => m.count > 0);
 				const backlinks = await cliOrEmpty(["backlinks", `path=${p.path}`, "counts"]);
-				return ok([`page:`, `  path: ${p.path}`, `  namespace: ${namespaceOf(p.path)}`, `  words: ${wordCount(t)}`, `  headings: ${heads.length}`, `links:`, `  outgoing: ${links.length}`, `backlinks: |-`, ...formatRawBlock(backlinks, limit, p.full), `markers[${markerCounts.length}]{name,count}:`, ...(markerCounts.length ? markerCounts.map((m) => `  ${m.name},${m.count}`) : ["  0 results"]), `hygiene:`, `  unresolved_from_page: ${unresolved.length}`, ...(unresolved.length ? [`unresolved[${Math.min(limit, unresolved.length)}]{target}:`, ...unresolved.slice(0, limit).map((u) => `  ${u}`)] : []), `outline[${Math.min(limit, heads.length)}]{line,level,title}:`, ...heads.slice(0, limit).map((h) => `  ${h.line},${h.level},${h.title}`)].join("\n") + next([`obsidian_read({path:"${p.path}",mode:"sections"})`, `obsidian_query({kind:"backlinks",path:"${p.path}"})`]), { kind: p.kind, path: p.path, headings: heads, outgoing: links, unresolved, markerCounts, backlinks });
+				return ok([`page:`, `  path: ${p.path}`, `  namespace: ${namespaceOf(p.path)}`, `  words: ${wordCount(t)}`, `  headings: ${heads.length}`, `links:`, `  outgoing: ${links.length}`, `backlinks: |-`, ...formatRawBlock(backlinks, limit, p.full), `markers[${markerCounts.length}]{name,count}:`, ...(markerCounts.length ? markerCounts.map((m) => `  ${m.name},${m.count}`) : ["  0 results"]), `hygiene:`, `  unresolved_from_page: ${unresolved.length}`, `  heading_link_issues: ${headingIssues.length}`, ...(unresolved.length ? [`unresolved[${Math.min(limit, unresolved.length)}]{target}:`, ...unresolved.slice(0, limit).map((u) => `  ${u}`)] : []), `outline[${Math.min(limit, heads.length)}]{line,level,title}:`, ...heads.slice(0, limit).map((h) => `  ${h.line},${h.level},${h.title}`)].join("\n") + next([`obsidian_read({path:"${p.path}",mode:"sections"})`, `obsidian_query({kind:"backlinks",path:"${p.path}"})`]), { kind: p.kind, path: p.path, headings: heads, outgoing: links, unresolved, headingIssues, markerCounts, backlinks });
 			}
 			if (p.kind === "marker_dashboard" || p.kind === "divergence_report") {
 				const markers = (p.kind === "divergence_report" ? ["DIVERGENCE"] : MARKERS).map((m) => ({ marker: m, ...markerMatches(v, m, p.namespace, p.kind === "divergence_report" ? limit : 5) }));
@@ -486,8 +1073,24 @@ export default function obsidianAxiExtension(pi: ExtensionAPI) {
 			}
 			if (p.kind === "vault_protocol_check") {
 				const files = listMarkdown(v); const docs = files.filter((f) => f.startsWith("Docs/")); const docsRows = docs.map((path) => { const t = readVaultMarkdown(v, path); return { path, specLinks: linksWithPrefix(t, "Specs").length, codePaths: codePaths(t).length }; });
-				const docsMissingSpec = docsRows.filter((r) => r.specLinks === 0); const docsMissingCode = docsRows.filter((r) => r.codePaths === 0); const markerIssues = markerLifecycleIssues(v, undefined, limit); const unresolved = await cliOrEmpty(["unresolved", "counts", "verbose"]); const markerCounts = MARKERS.map((m) => ({ name: m, count: markerMatches(v, m, undefined, 0).total }));
-				return ok([`vault_protocol_check:`, `  files: ${files.length}`, `  docs_pages: ${docs.length}`, `  docs_missing_spec_links: ${docsMissingSpec.length}`, `  docs_missing_code_paths: ${docsMissingCode.length}`, `  marker_lifecycle_issues_shown: ${markerIssues.length}`, `markers[${markerCounts.length}]{name,count}:`, ...markerCounts.map((m) => `  ${m.name},${m.count}`), `docs_missing_spec_links[${Math.min(limit, docsMissingSpec.length)}]{path}:`, ...(docsMissingSpec.slice(0, limit).map((r) => `  ${r.path}`) || ["  0 results"]), `marker_issues[${markerIssues.length}]{path,line,issue}:`, ...(formatItems(markerIssues) ? [formatItems(markerIssues)] : ["  0 results"]), `unresolved: |-`, ...formatRawBlock(unresolved || "0 results", limit, p.full)].join("\n"), { kind: p.kind, docsMissingSpec, docsMissingCode, markerIssues, markerCounts, unresolved });
+				const docsMissingSpec = docsRows.filter((r) => r.specLinks === 0); const docsMissingCode = docsRows.filter((r) => r.codePaths === 0); const markerIssues = markerLifecycleIssues(v, undefined, limit); const headingIssues = files.flatMap((path) => headingLinkIssuesFromPage(v, path, readVaultMarkdown(v, path))).slice(0, limit); const unresolved = await cliOrEmpty(["unresolved", "counts", "verbose"]); const markerCounts = MARKERS.map((m) => ({ name: m, count: markerMatches(v, m, undefined, 0).total }));
+				return ok([`vault_protocol_check:`, `  files: ${files.length}`, `  docs_pages: ${docs.length}`, `  docs_missing_spec_links: ${docsMissingSpec.length}`, `  docs_missing_code_paths: ${docsMissingCode.length}`, `  marker_lifecycle_issues_shown: ${markerIssues.length}`, `  heading_link_issues_shown: ${headingIssues.length}`, `markers[${markerCounts.length}]{name,count}:`, ...markerCounts.map((m) => `  ${m.name},${m.count}`), `docs_missing_spec_links[${Math.min(limit, docsMissingSpec.length)}]{path}:`, ...(docsMissingSpec.slice(0, limit).map((r) => `  ${r.path}`) || ["  0 results"]), `marker_issues[${markerIssues.length}]{path,line,issue}:`, ...(formatItems(markerIssues) ? [formatItems(markerIssues)] : ["  0 results"]), `heading_issues[${headingIssues.length}]{path,line,target,heading,issue}:`, ...(headingIssues.length ? headingIssues.map((i) => `  ${i.path},${i.line},${i.target},${i.heading ?? "-"},${i.issue}`) : ["  0 results"]), `unresolved: |-`, ...formatRawBlock(unresolved || "0 results", limit, p.full)].join("\n"), { kind: p.kind, docsMissingSpec, docsMissingCode, markerIssues, headingIssues, markerCounts, unresolved });
+			}
+			if (p.kind === "usage_stats") {
+				const report = formatUsageStats(v, limit);
+				return ok(report.text + next([`obsidian_report({kind:"suggestion_stats"})`, `obsidian_report({kind:"safety_stats"})`, `obsidian_report({kind:"path_trajectory_stats"})`]), { kind: p.kind, ...report.details });
+			}
+			if (p.kind === "suggestion_stats") {
+				const report = formatSuggestionStats(v, limit);
+				return ok(report.text + next([`obsidian_report({kind:"usage_stats"})`]), { kind: p.kind, ...report.details });
+			}
+			if (p.kind === "safety_stats") {
+				const report = formatSafetyStats(v, limit);
+				return ok(report.text + next([`obsidian_report({kind:"usage_stats"})`]), { kind: p.kind, ...report.details });
+			}
+			if (p.kind === "path_trajectory_stats") {
+				const report = formatPathTrajectoryStats(v, limit);
+				return ok(report.text + next([`obsidian_report({kind:"usage_stats"})`]), { kind: p.kind, ...report.details });
 			}
 			if (p.kind === "reading_path") {
 				if (!p.topic) throw new Error("obsidian_report kind=reading_path requires topic."); const r = localSearch(v, p.topic, undefined, limit); return ok(`reading_path:\n  topic: ${p.topic}\n  candidates: ${r.total}\nitems[${r.items.length}]{path,line,preview}:\n${formatItems(r.items) || "  0 results"}`, { kind: p.kind, ...r });
@@ -495,6 +1098,6 @@ export default function obsidianAxiExtension(pi: ExtensionAPI) {
 			if (!p.content) throw new Error("obsidian_report kind=route_suggestion requires content.");
 			const c = p.content.toLowerCase(); const suggestion = c.includes("must") || c.includes("shall") ? "Specs" : c.includes("steps") || c.includes("acceptance") ? "Plans" : c.includes("decided") ? "Decisions" : c.includes("current code") ? "Docs" : c.includes("why") || c.includes("tradeoff") ? "Design" : "Concepts";
 			return ok(`route_suggestion:\n  suggested_namespace: ${suggestion}\n  basis: Organization.md namespace routing heuristics`, { kind: p.kind, suggestion });
-		},
+		}),
 	});
 }

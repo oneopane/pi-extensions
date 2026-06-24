@@ -6,7 +6,7 @@ Tools:
 
 - `obsidian_read` — read full notes, outlines, section lists, one section, or heading context.
 - `obsidian_query` — compact read-only vault queries: home, files, folders, search, markers, tasks, backlinks, unresolved, orphans, deadends, wordcount.
-- `obsidian_report` — combined context reports: page context, impact, marker dashboard, status, namespace summary, divergence report, reading path, route suggestion, post-write summary, docs contract checks, spec implementation maps, marker lifecycle checks, and vault protocol checks.
+- `obsidian_report` — combined context reports: page context, impact, marker dashboard, status, namespace summary, divergence report, reading path, route suggestion, post-write summary, docs contract checks, spec implementation maps, marker lifecycle checks, vault protocol checks, usage stats, suggestion stats, safety stats, and path trajectory stats.
 - `obsidian_write` — one consolidated mutation tool for explicit writes only.
 
 ## Write safety
@@ -14,10 +14,10 @@ Tools:
 When an active vault is detected, this extension protects it from generic mutation tools:
 
 - generic `write` and `edit` calls targeting paths inside the active vault are blocked;
-- mutating `bash` commands that reference the active vault path are blocked;
+- mutating `bash` commands that reference the active vault path are blocked, including common `echo`/`printf` redirections and `cd <vault> && ... > relative/path.md` patterns;
 - vault mutations should go through `obsidian_write`, which accepts safe vault-relative paths only.
 
-`obsidian_write` rejects absolute paths, `~`, and `..` segments. Use generic file tools for non-vault files.
+`obsidian_write` rejects absolute paths, `~`, and `..` segments. Use generic file tools for non-vault files. Note paths may include heading fragments such as `Docs/Guide.md#Install`; read/report/write tools normalize the note path and use the fragment as the heading when applicable.
 
 Supported actions:
 
@@ -31,10 +31,30 @@ Supported actions:
 
 For higher-risk structural mutations (`rename`, `move`, `extract_section`), call `obsidian_report({kind:"impact", path:"..."})` first and pass `confirm:true` to `obsidian_write`.
 
-Pass `dryRun:true` to validate and preview the intended mutation without writing files or creating audit records. Write results and dry runs include a `mutation_preview` block showing the inserted/replaced/moved content or affected line summary; pass `full:true` to show long previews without truncation.
+Pass `dryRun:true` to validate and preview the intended mutation without writing files or creating audit records. Write results and dry runs show a compact mutation summary by default; press the configured tool-output expand key (normally Ctrl+O) to show the full `mutation_preview` content in the TUI.
 
-After every successful write, the tool appends a JSONL audit record to `.obsidian/pi-mutations.jsonl` with timestamp, vault id/path, Pi session metadata, tool call id, action, affected paths, output path, and summary. Dry runs and no-ops are not audited.
+After every successful write, the tool appends a JSONL audit record with timestamp, vault id/path, Pi session metadata, tool call id, action, affected paths, output path, and summary. By default logs live outside the vault/repo at `~/.pi/obsidian-axi/vaults/<vault-id>-<path-hash>/pi-mutations.jsonl` so VCS cleanup commands do not touch generated audit state. Set `PI_OBSIDIAN_AXI_LOG_LOCATION=vault` to opt back into `.obsidian/pi-mutations.jsonl`. Dry runs and no-ops are not audited.
 
 After every successful write, the tool returns the mutation preview plus a compact post-write summary with word/headline counts, unresolved links from the affected page, outline context, and next-step suggestions for `obsidian_report({kind:"post_write_summary"})` and `page_context`.
+
+## Usage telemetry
+
+The extension appends lightweight JSONL usage telemetry to `pi-usage.jsonl` next to the mutation log. By default this is outside the vault/repo at `~/.pi/obsidian-axi/vaults/<vault-id>-<path-hash>/pi-usage.jsonl`; set `PI_OBSIDIAN_AXI_LOG_LOCATION=vault` to write `.obsidian/pi-usage.jsonl` instead.
+
+Telemetry is append-only and bounded: logs rotate at 5 MB, in-memory suggestion tracking keeps only recent suggestions, and large fields are stored as counts/hashes/previews rather than full outputs. It records:
+
+- Obsidian tool calls, durations, success/error categories, parameters, output sizes, result counts, and `full`/`dryRun` usage.
+- `next[N]` suggestions emitted, followed, and expired, including rank, latency, and call distance.
+- Workflow transitions such as dry-run→write, impact-report→write, write→post-write-summary, and sections→section-read.
+- Path-touch trajectories for vault files/folders, including operation, role, namespace, per-turn grouping, path transitions, read/write distribution, cold writes, heading-fragment normalization, and revisit rates.
+- Generic write/edit/bash blocks from vault write protection.
+- Session-start vault dashboard snapshots.
+
+Inspect the data with:
+
+- `obsidian_report({kind:"usage_stats"})`
+- `obsidian_report({kind:"suggestion_stats"})`
+- `obsidian_report({kind:"safety_stats"})`
+- `obsidian_report({kind:"path_trajectory_stats"})
 
 This package intentionally keeps the tool surface small and returns compact summaries with totals, line refs, truncation hints, and next-step suggestions. Additional checks belong as `obsidian_report` kinds rather than separate tools.
