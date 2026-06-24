@@ -1,4 +1,4 @@
-export type HandoffVariantId = "rfc" | "implementation" | "research" | "debug" | "review" | "test";
+export type HandoffVariantId = "general" | "rfc" | "implementation" | "research" | "debug" | "review" | "test";
 
 export type HandoffVariant = {
   id: HandoffVariantId;
@@ -16,6 +16,48 @@ export type HandoffVariant = {
 };
 
 export const HANDOFF_VARIANTS: readonly HandoffVariant[] = [
+  {
+    id: "general",
+    command: "handoff:general",
+    label: "General / unflavored",
+    aliases: ["default", "plain", "unflavored", "generic"],
+    description: "Create a new-session prompt that preserves context without imposing a task-specific flavor.",
+    nextAgentRole: "senior coding agent continuing from a concise, faithful session handoff",
+    objectiveNoun: "handoff objective",
+    primaryOutcome: "a faithful self-contained prompt that lets the next session continue with the user's stated goal",
+    artifactInstructions: [
+      "Do not require documentation artifacts by default.",
+      "Do not impose implementation, RFC, review, research, debug, or testing structure unless the user's goal explicitly requires it.",
+      "If the prior session established an artifact path, preserve it and explain how the next session should use it.",
+    ],
+    requiredSections: [
+      "Role",
+      "Objective",
+      "Context From Prior Session",
+      "Confirmed Facts And Decisions",
+      "Important Files, Symbols, And Commands",
+      "Work Already Completed",
+      "Remaining Work Or Next Steps",
+      "Assumptions",
+      "Open Questions",
+      "Required Behavior",
+      "Validation Or Checks To Consider",
+      "Constraints For The New Session",
+    ],
+    behaviorInstructions: [
+      "Continue from the provided context without changing the task flavor unless the user asks.",
+      "Verify supplied evidence against the codebase before relying on it.",
+      "Read only the files needed to resume the task and fill gaps surgically.",
+      "Preserve unrelated user changes.",
+      "Avoid opportunistic refactors or broad exploration.",
+    ],
+    finalResponseInstructions: [
+      "Summarize what was done in the new session.",
+      "List files changed, if any.",
+      "List validation commands run and results.",
+      "Mention skipped validation, known risks, or follow-ups.",
+    ],
+  },
   {
     id: "rfc",
     command: "handoff:rfc",
@@ -327,7 +369,7 @@ export const HANDOFF_VARIANTS: readonly HandoffVariant[] = [
   },
 ];
 
-export const DEFAULT_HANDOFF_VARIANT_ID: HandoffVariantId = "implementation";
+export const DEFAULT_HANDOFF_VARIANT_ID: HandoffVariantId = "general";
 
 const VARIANT_BY_ID = new Map<HandoffVariantId, HandoffVariant>(HANDOFF_VARIANTS.map((variant) => [variant.id, variant]));
 const VARIANT_BY_ALIAS = new Map<string, HandoffVariant>();

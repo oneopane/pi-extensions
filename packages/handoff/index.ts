@@ -110,7 +110,8 @@ async function resolveInteractiveGaps(
   let variantId = parsed.variantId;
   let goal = parsed.goal;
 
-  if (!directVariantId && !parsed.variantExplicit && !goal && ctx.hasUI) {
+  if (!directVariantId && !parsed.variantExplicit) {
+    if (!ctx.hasUI) return null;
     const selected = await ctx.ui.select("Choose handoff variant", HANDOFF_VARIANTS.map((variant) => variantChoiceLabel(variant)));
     if (!selected) return null;
     const selectedVariant = HANDOFF_VARIANTS.find((variant) => variantChoiceLabel(variant) === selected);

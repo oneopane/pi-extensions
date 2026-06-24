@@ -66,15 +66,6 @@ export function parseHandoffArgs(rawArgs: string, options: ParseHandoffArgsOptio
       return { ok: false, error: `Unknown handoff option: ${token}` };
     }
 
-    if (!explicitVariant) {
-      const variant = getHandoffVariant(token);
-      if (variant) {
-        variantId = variant.id;
-        explicitVariant = true;
-        continue;
-      }
-    }
-
     goalParts.push(token);
   }
 
@@ -99,9 +90,12 @@ export function parseDirectVariantArgs(rawArgs: string, variantId: HandoffVarian
 }
 
 export function variantListForUsage(): string {
-  return "rfc, implementation, research, debug, review, test";
+  return "general, rfc, implementation, research, debug, review, test";
 }
 
 export function summarizeUsage(commandName = "handoff"): string {
-  return `Usage: /${commandName} [--send|--draft] [--edit|--no-edit] [--variant <${variantListForUsage()}>] <goal>`;
+  if (commandName === "handoff") {
+    return `Usage: /handoff [--send|--draft] [--edit|--no-edit] [--variant <${variantListForUsage()}>] <goal>\nGeneric /handoff asks you to choose a variant unless --variant is provided. Use /handoff:<variant> to skip the selector.`;
+  }
+  return `Usage: /${commandName} [--send|--draft] [--edit|--no-edit] <goal>`;
 }

@@ -5,7 +5,9 @@ Pi extension for creating variant-aware handoff prompts and moving them into fre
 ## Commands
 
 ```bash
+/handoff <goal>
 /handoff <variant> <goal>
+/handoff:general <goal>
 /handoff:rfc <goal>
 /handoff:implementation <goal>
 /handoff:research <goal>
@@ -13,6 +15,8 @@ Pi extension for creating variant-aware handoff prompts and moving them into fre
 /handoff:review <goal>
 /handoff:test <goal>
 ```
+
+Generic `/handoff` always asks you to choose a variant. Use `--variant <variant>` or a direct command such as `/handoff:rfc` to skip the selector.
 
 Variants are defined in `variants.ts`; argument parsing lives in `args.ts`; prompt assembly lives in `prompt.ts`.
 
