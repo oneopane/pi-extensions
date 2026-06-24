@@ -1,6 +1,18 @@
 export type { AgentRunOptions, AgentRunResult, WorkflowAgentOptions } from "./agent.js";
 export { WorkflowAgent } from "./agent.js";
 export type {
+  WorkflowAgentArtifactHandle,
+  WorkflowAgentArtifactRecord,
+  WorkflowAgentCacheMetadata,
+  WorkflowAgentReuseMode,
+  WorkflowArtifactManifest,
+  WorkflowArtifactStoreCreateOptions,
+  WorkflowArtifactSummary,
+  WorkflowArtifactSummaryAgent,
+  WorkflowCacheRecord,
+} from "./artifacts.js";
+export { defaultWorkflowArtifactRoot, validateScopedRef, WorkflowArtifactStore } from "./artifacts.js";
+export type {
   WorkflowAgentSnapshot,
   WorkflowAgentStatus,
   WorkflowDisplay,
@@ -42,6 +54,9 @@ export { createStructuredOutputTool } from "./structured-output.js";
 export { createToolsForMode } from "./tool-modes.js";
 export type {
   AgentOptions,
+  AgentReuseMode,
+  WorkflowAgentEndEvent,
+  WorkflowAgentStartEvent,
   WorkflowMeta,
   WorkflowMetaPhase,
   WorkflowRunOptions,

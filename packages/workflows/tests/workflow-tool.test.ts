@@ -24,6 +24,7 @@ test("createWorkflowTool accepts a loop-only workflow with no direct agent calls
   const tool = createWorkflowTool({
     cwd: root,
     loopStoreRoot: path.join(root, ".pdw", "loops"),
+    artifactRoot: path.join(root, "artifacts"),
     agent: {
       async run(prompt: string): Promise<string> {
         return `result:${prompt}`;
@@ -57,6 +58,7 @@ test("createWorkflowTool accepts a cached loop-only resume with zero agent launc
   await createWorkflowTool({
     cwd: root,
     loopStoreRoot,
+    artifactRoot: path.join(root, "artifacts"),
     agent: {
       async run(prompt: string): Promise<string> {
         return `result:${prompt}`;
@@ -67,6 +69,7 @@ test("createWorkflowTool accepts a cached loop-only resume with zero agent launc
   const result = await createWorkflowTool({
     cwd: root,
     loopStoreRoot,
+    artifactRoot: path.join(root, "artifacts"),
     agent: {
       async run(): Promise<string> {
         throw new Error("should not run");
@@ -81,13 +84,15 @@ test("createWorkflowTool accepts a cached loop-only resume with zero agent launc
 
 test("createWorkflowTool still rejects scripts with no agent or loop work", async () => {
   const root = await mkdtemp(path.join(tmpdir(), "pdw-workflow-tool-"));
-  const tool = createWorkflowTool({ cwd: root });
+  const tool = createWorkflowTool({ cwd: root, artifactRoot: path.join(root, "artifacts") });
 
   await assert.rejects(
     () =>
       tool.execute(
         "tool-call",
-        { script: "export const meta = { name: 'noop_registry_failure', description: 'No work' }\nreturn { ok: true }" },
+        {
+          script: "export const meta = { name: 'noop_registry_failure', description: 'No work' }\nreturn { ok: true }",
+        },
         undefined,
         undefined,
         { cwd: root } as any,
@@ -100,6 +105,43 @@ test("createWorkflowTool still rejects scripts with no agent or loop work", asyn
   assert.match(run.error ?? "", /must call agent\(\) or loop\(\)/);
 });
 
+test("createWorkflowTool returns compact artifact refs without embedding large agent results", async () => {
+  const root = await mkdtemp(path.join(tmpdir(), "pdw-workflow-tool-"));
+  const large = "x".repeat(5000);
+  const tool = createWorkflowTool({
+    cwd: root,
+    artifactRoot: path.join(root, "artifacts"),
+    agent: {
+      async run(): Promise<string> {
+        return large;
+      },
+    },
+  });
+
+  const result = await tool.execute(
+    "tool-call",
+    {
+      script: `export const meta = { name: 'compact_artifacts', description: 'compact artifacts' }
+const scan = await agent('scan', { key: 'scan', label: 'scan', mode: 'read' })
+return { ok: true, scan }
+`,
+    },
+    undefined,
+    undefined,
+    { cwd: root } as any,
+  );
+
+  const text = result.content[0]?.type === "text" ? result.content[0].text : "";
+  const details = result.details as any;
+  assert.match(text, /Artifacts:/);
+  assert.match(text, /Agent artifacts:/);
+  assert.match(text, /agents\/001-/);
+  assert.ok(details.artifactManifestPath);
+  assert.equal(details.resultRef, "workflow-result.json");
+  assert.equal(details.agents[0].resultRef.endsWith("/result.md"), true);
+  assert.equal(details.agents[0].result, undefined);
+  assert.equal(JSON.stringify(details).includes(large), false);
+});
 test("appendAgentSessionEvent coalesces text and thinking into bounded fields", () => {
   const value = traceSnapshot();
 

@@ -14,6 +14,14 @@
   - `packages/hunkdiff/pi-extension/index.ts`
   - `packages/handoff/index.ts`
   - `packages/logseq/index.ts`
+  - `packages/obsidian-axi/index.ts`
+  - `packages/jujutsu-axi/index.ts`
+  - `packages/fs-axi/index.ts`
+  - `packages/process-axi/index.ts`
+  - `packages/web-axi/index.ts`
+  - `packages/workspace-axi/index.ts`
+  - `packages/session-axi/index.ts`
+  - `packages/session-transcript/index.ts`
   - `packages/workflows/extensions/workflow.ts`
 - Non-loaded support packages:
   - `packages/shared`
@@ -42,6 +50,13 @@ Before editing:
 | `hunkdiff` | Hunk live-review Pi integration | `packages/hunkdiff/AGENTS.md` |
 | `handoff` | Variant-aware handoff prompt/session extension | `packages/handoff/AGENTS.md` |
 | `dummy-model` | Deterministic provider/model test harness | `packages/dummy-model/AGENTS.md` |
+| `fs-axi` | Safe bounded filesystem search, inventory, inspect, and dry-run mutation tools | `packages/fs-axi/AGENTS.md` |
+| `process-axi` | Safe local process checks and managed detached jobs | `packages/process-axi/AGENTS.md` |
+| `web-axi` | Safe bounded public web read/search/crawl AXI tools | `packages/web-axi/AGENTS.md` |
+| `workspace-axi` | Safe workspace detection, check recipes, and package plans | `packages/workspace-axi/AGENTS.md` |
+| `session-axi` | Safe Pi session discovery, reading, and usage reports | `packages/session-axi/AGENTS.md` |
+| `session-transcript` | Session transcript export command | package has no local AGENTS.md |
+| `jujutsu-axi` | Session-aware non-interactive Jujutsu workflows | `packages/jujutsu-axi/AGENTS.md` |
 | `workflows` | Dynamic workflow orchestration tool/runtime | `packages/workflows/AGENTS.md` |
 
 ### 4. Architectural boundaries

@@ -96,7 +96,7 @@ Reusable workflow files can opt into editor hints for workflow globals:
 /// <reference types="pi-dynamic-workflows/workflow" />
 ```
 
-This declares `agent`, `parallel`, `pipeline`, `loop`, `phase`, `log`, `args`, `cwd`, and `budget` for TypeScript-aware editors.
+This declares `agent`, `parallel`, `pipeline`, `loop`, `phase`, `log`, `artifacts`, `args`, `cwd`, and `budget` for TypeScript-aware editors.
 
 ### Available globals
 
@@ -108,6 +108,7 @@ This declares `agent`, `parallel`, `pipeline`, `loop`, `phase`, `log`, `args`, `
 | `loop(spec)` | Run or resume a durable reducer/router loop persisted under `.pdw/loops/<safe-loop-key>/`. |
 | `phase(title)` | Mark the current phase. Used for grouping in the live progress view. |
 | `log(message)` | Append a workflow-level log line. |
+| `artifacts` | Read-only run-scoped artifact API: `list()`, `read(ref)`, `summary()`, `manifestPath`, and `runDir`. |
 | `args` | Optional JSON value passed in via the tool's `args` parameter. |
 | `cwd`, `process.cwd()` | Current working directory for subagents. |
 | `budget` | `{ total, spent(), remaining() }` token budget tracker. |
@@ -142,6 +143,38 @@ const finding = await agent('Find security-sensitive files.', {
 ```
 
 Under the hood this is a Pi `structured_output` tool with `terminate: true`, so the subagent ends on that call without an extra assistant turn.
+
+### Durable direct agent artifacts and read reuse
+
+Every direct `agent()` call is persisted to a run-scoped artifact directory. The production default is outside the repository (`~/.pi/workflows/artifacts`, or `PI_WORKFLOW_ARTIFACT_ROOT` when set), so workflow runs do not create VCS noise. Each run writes a manifest, prompt files, session/tool event JSONL, agent result files (`result.md` for text, `result.json` for structured values), and `workflow-result.json`.
+
+Direct agents support these options:
+
+```js
+const inventory = await agent('Inspect the repository.', {
+  key: 'repo-inventory',
+  label: 'repo inventory',
+  mode: 'read',
+  reuse: 'auto',
+})
+```
+
+- `key` is a stable identity for artifact paths and cache lookup; it defaults to the label/default label.
+- `mode: 'read' | 'verify' | 'write'` selects the same tool profiles as durable loop actions. If omitted, direct agents keep the legacy coding-tool behavior.
+- `reuse: 'off' | 'auto' | 'required'` defaults to `off`. Cache reuse is only attempted for `mode: 'read'`; write/verify agents are durable but are not reused. `required` fails the agent on a cache miss.
+
+Read reuse is opt-in and keyed by workflow name, agent key, prompt, label/phase, schema, mode, model identity, generated instructions, args hash, and cwd hash. It does not detect workspace changes, so stale read results are possible. Use it only for repeatable read-only fan-out where that risk is acceptable.
+
+Workflow scripts can inspect their own run artifacts without arbitrary filesystem access:
+
+```js
+const refs = await artifacts.list()
+const text = await artifacts.read('agents/001-repo-inventory/result.md')
+const summary = await artifacts.summary()
+log(`manifest: ${artifacts.manifestPath}`)
+```
+
+The final workflow tool response is compact: it includes artifact manifest/result refs and previews rather than embedding full intermediate agent results.
 
 ### Durable loops
 
@@ -239,7 +272,7 @@ user prompt
   → final structured result returned to the parent assistant
 ```
 
-Subagents run in fresh in-memory Pi sessions. Direct `agent()` uses the standard coding tools; durable loop agent actions use the tool profile selected by their `mode`.
+Subagents run in fresh in-memory Pi sessions. Direct `agent()` uses the standard coding tools unless `mode` selects a tool profile; durable loop agent actions use the tool profile selected by their `mode`. Direct agent prompts/results are persisted as workflow artifacts, and read-mode direct agents can opt into cache reuse with `reuse`.
 
 ## Library modules
 
@@ -247,6 +280,7 @@ Subagents run in fresh in-memory Pi sessions. Direct `agent()` uses the standard
 | --- | --- |
 | `src/workflow.ts` | AST-validated parser and sandboxed workflow runtime. |
 | `src/workflow-tool.ts` | The Pi `workflow` tool, prompt guidelines, rendering, abort handling. |
+| `src/artifacts.ts` | Run-scoped workflow artifact manifests, safe reads, result materialization, and read-agent cache records. |
 | `src/run-registry.ts` | In-memory, bounded workflow run registry used by the dashboard. |
 | `src/dashboard-server.ts` | Tokenized localhost read-only workflow dashboard and API/SSE server. |
 | `src/agent.ts` | `WorkflowAgent`, an in-memory Pi subagent runner. |
@@ -269,7 +303,7 @@ Parser unit tests live in `tests/workflow-parser.test.ts` and cover both accepte
 
 ## Status
 
-This is a prototype. It implements dynamic workflow scripts, subagents, parallel/pipeline, phases, abort, structured output, the MVP durable `loop(...)` primitive, and a read-only `/workflows` dashboard. It does not yet implement workflow management/mutation, approval gates, parallel loop actions, or worktree isolation.
+This is a prototype. It implements dynamic workflow scripts, subagents, parallel/pipeline, phases, abort, structured output, durable direct-agent artifacts with opt-in read reuse, the MVP durable `loop(...)` primitive, and a read-only `/workflows` dashboard. It does not yet implement workflow management/mutation, approval gates, parallel loop actions, or worktree isolation.
 
 ## License
 

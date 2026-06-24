@@ -238,3 +238,217 @@ return { scan }
     "result:Catalog Date.now(), Math.random(), and new Date() usage",
   );
 });
+
+test("runWorkflow persists direct agent artifacts and exposes artifacts global", async () => {
+  const root = await tempLoopRoot();
+  const artifactRoot = path.join(root, "artifacts");
+  const agent = {
+    async run(prompt: string, options: any = {}): Promise<string> {
+      options.onSessionEvent?.({ at: 1, type: "text_delta", text: "session text" });
+      options.onSessionEvent?.({ at: 2, type: "thinking_delta", text: "private thought" });
+      options.onSessionEvent?.({ at: 3, type: "tool_start", toolCallId: "tool-1", toolName: "read" });
+      return `artifact:${prompt}`;
+    },
+  };
+
+  const result = await runWorkflow(
+    `export const meta = {
+  name: 'artifact_runtime',
+  description: 'Persist direct artifacts'
+}
+
+phase('Scan')
+const scan = await agent('scan prompt', { key: 'repo-inventory', label: 'repo inventory', mode: 'read' })
+const refs = await artifacts.list()
+const resultRef = refs.find((ref) => ref.endsWith('/result.md'))
+const eventsRef = refs.find((ref) => ref.endsWith('/events.jsonl'))
+const text = await artifacts.read(resultRef)
+const events = await artifacts.read(eventsRef)
+const summary = await artifacts.summary()
+return { scan, resultRef, text, events, summary, manifestPath: artifacts.manifestPath, runDir: artifacts.runDir }
+`,
+    { agent, cwd: root, artifactRoot, runId: "runtime-artifacts-1" },
+  );
+
+  const value = result.result as any;
+  assert.equal(value.scan, "artifact:scan prompt");
+  assert.equal(value.text, "artifact:scan prompt");
+  assert.match(value.resultRef, /^agents\/001-/);
+  assert.match(value.events, /text_delta/);
+  assert.match(value.events, /textOmitted/);
+  assert.doesNotMatch(value.events, /private thought/);
+  assert.equal(value.summary.agentCount, 1);
+  assert.equal(value.summary.agents[0].resultRef, value.resultRef);
+  assert.equal(value.manifestPath, result.artifactManifestPath);
+  assert.equal(value.runDir, result.artifactRunDir);
+  assert.equal(result.workflowResultRef, "workflow-result.json");
+});
+
+test("runWorkflow writes structured direct agent results to result.json", async () => {
+  const root = await tempLoopRoot();
+  const result = await runWorkflow(
+    `export const meta = {
+  name: 'structured_artifact_runtime',
+  description: 'Persist structured artifacts'
+}
+
+const data = await agent('return data', {
+  key: 'structured',
+  label: 'structured',
+  schema: { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'], additionalProperties: false }
+})
+const summary = await artifacts.summary()
+return { data, resultRef: summary.agents[0].resultRef, json: await artifacts.read(summary.agents[0].resultRef) }
+`,
+    {
+      cwd: root,
+      artifactRoot: path.join(root, "artifacts"),
+      runId: "runtime-artifacts-json",
+      agent: {
+        async run(): Promise<any> {
+          return { ok: true };
+        },
+      },
+    },
+  );
+
+  const value = result.result as any;
+  assert.equal(value.resultRef.endsWith("/result.json"), true);
+  assert.deepEqual(JSON.parse(value.json), { ok: true });
+});
+
+test("runWorkflow validates direct agent key mode and reuse options", async () => {
+  await assert.rejects(
+    () =>
+      runWorkflow(
+        `export const meta = { name: 'bad_agent_options', description: 'bad options' }
+await agent('scan', { label: 'scan', mode: 'audit' })
+return { ok: true }
+`,
+        { agent: fakeAgent },
+      ),
+    /agent mode must be one of/,
+  );
+
+  await assert.rejects(
+    () =>
+      runWorkflow(
+        `export const meta = { name: 'bad_reuse_options', description: 'bad reuse' }
+await agent('scan', { label: 'scan', mode: 'write', reuse: 'required' })
+return { ok: true }
+`,
+        { agent: fakeAgent },
+      ),
+    /requires mode: 'read'/,
+  );
+});
+
+test("runWorkflow passes read-mode tools when direct agent mode is specified", async () => {
+  const calls: any[] = [];
+  const result = await runWorkflow(
+    `export const meta = { name: 'read_mode_tools', description: 'read mode tools' }
+const scan = await agent('scan', { label: 'scan', mode: 'read' })
+return { scan }
+`,
+    {
+      agent: {
+        async run(prompt: string, options: any = {}): Promise<string> {
+          calls.push(options);
+          return `ok:${prompt}`;
+        },
+      },
+    },
+  );
+
+  assert.equal((result.result as any).scan, "ok:scan");
+  assert.equal(calls[0].replaceTools, true);
+  assert.ok(Array.isArray(calls[0].tools));
+});
+
+test("runWorkflow reuses read-mode direct agents with reuse auto", async () => {
+  const root = await tempLoopRoot();
+  const artifactRoot = path.join(root, "artifacts");
+  let calls = 0;
+  const script = `export const meta = { name: 'direct_reuse_auto', description: 'reuse direct reads' }
+const scan = await agent('scan repo', { key: 'scan', label: 'scan', mode: 'read', reuse: 'auto' })
+return { scan }
+`;
+
+  const first = await runWorkflow(script, {
+    cwd: root,
+    artifactRoot,
+    runId: "direct-reuse-1",
+    agent: {
+      async run(prompt: string): Promise<string> {
+        calls++;
+        return `fresh:${prompt}`;
+      },
+    },
+  });
+  assert.equal((first.result as any).scan, "fresh:scan repo");
+  assert.equal(calls, 1);
+
+  const second = await runWorkflow(script, {
+    cwd: root,
+    artifactRoot,
+    runId: "direct-reuse-2",
+    agent: {
+      async run(): Promise<string> {
+        throw new Error("should not run on cache hit");
+      },
+    },
+  });
+
+  assert.equal((second.result as any).scan, "fresh:scan repo");
+  assert.equal(second.artifactSummary?.agents[0]?.status, "cached");
+});
+
+test("runWorkflow returns null for required read reuse cache misses", async () => {
+  const root = await tempLoopRoot();
+  let calls = 0;
+  const result = await runWorkflow(
+    `export const meta = { name: 'direct_reuse_required_miss', description: 'required miss' }
+const scan = await agent('scan repo', { key: 'scan', label: 'scan', mode: 'read', reuse: 'required' })
+return { scan }
+`,
+    {
+      cwd: root,
+      artifactRoot: path.join(root, "artifacts"),
+      runId: "direct-reuse-required-miss",
+      agent: {
+        async run(): Promise<string> {
+          calls++;
+          return "should not run";
+        },
+      },
+    },
+  );
+
+  assert.equal(calls, 0);
+  assert.equal((result.result as any).scan, null);
+  assert.match(result.logs.join("\n"), /required cache miss/);
+  assert.equal(result.artifactSummary?.agents[0]?.status, "failed");
+});
+
+test("runWorkflow does not reuse write-mode direct agents", async () => {
+  const root = await tempLoopRoot();
+  const artifactRoot = path.join(root, "artifacts");
+  let calls = 0;
+  const script = `export const meta = { name: 'direct_write_no_reuse', description: 'write no reuse' }
+const edit = await agent('edit files', { key: 'edit', label: 'edit', mode: 'write', reuse: 'auto' })
+return { edit }
+`;
+  const agent = {
+    async run(prompt: string): Promise<string> {
+      calls++;
+      return `run-${calls}:${prompt}`;
+    },
+  };
+
+  const first = await runWorkflow(script, { cwd: root, artifactRoot, runId: "write-no-reuse-1", agent });
+  const second = await runWorkflow(script, { cwd: root, artifactRoot, runId: "write-no-reuse-2", agent });
+
+  assert.equal((first.result as any).edit, "run-1:edit files");
+  assert.equal((second.result as any).edit, "run-2:edit files");
+  assert.equal(calls, 2);
+});

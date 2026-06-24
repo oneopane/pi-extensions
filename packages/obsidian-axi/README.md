@@ -34,7 +34,9 @@ Supported shape:
 When an active vault is detected, this extension protects it from generic mutation tools:
 
 - generic `write` and `edit` calls targeting paths inside the active vault are blocked;
-- mutating `bash` commands that reference the active vault path are blocked, including common `echo`/`printf` redirections and `cd <vault> && ... > relative/path.md` patterns;
+- `bash` commands that reference or enter the active vault are blocked, even for read-only commands;
+- vault content search should go through `obsidian_query({kind:"search"})`, which uses shared fs-axi search semantics for bounded literal/regex results;
+- advanced non-vault repository search should go through `fs_search` instead of raw `rg`/`find`/`grep`;
 - vault mutations should go through `obsidian_write`, which accepts safe vault-relative paths only.
 
 `obsidian_write` rejects absolute paths, `~`, and `..` segments. Use generic file tools for non-vault files. Note paths may include heading fragments such as `Docs/Guide.md#Install`; read/report/write tools normalize the note path and use the fragment as the heading when applicable. Nested Obsidian heading links such as `[[Page#Parent#Child]]` are validated and formatted.
@@ -94,7 +96,7 @@ Telemetry is append-only and bounded: logs rotate at 5 MB, in-memory suggestion 
 - `next[N]` suggestions emitted, followed, and expired, including rank, latency, and call distance.
 - Workflow transitions such as dry-run→write, impact-report→write, write→post-write-summary, and sections→section-read.
 - Path-touch trajectories for vault files/folders, including operation, role, namespace, per-turn grouping, path transitions, read/write distribution, cold writes, heading-fragment normalization, and revisit rates.
-- Generic write/edit/bash blocks from vault write protection.
+- Generic write/edit/bash blocks from vault write protection, including strict blocking for shell commands that touch the vault.
 - Session-start vault dashboard snapshots.
 
 Inspect the data with:

@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "isolatedModules": true,
+    "noEmit": true,
+    "types": ["node"]
+  },
+  "include": ["index.ts", "test/**/*.ts", "../shared/src/process-axi/**/*.ts", "../../test/**/*.d.ts"]
+}

@@ -1,6 +1,6 @@
 ---
 name: jujutsu-vcs
-description: Use the Jujutsu AXI extension safely: inspect dashboards, manage workspaces, review ownership, plan commits/merges, and apply confirmed non-interactive jj changes through first-class Pi tools.
+description: "Use the Jujutsu AXI extension safely: inspect dashboards, manage workspaces, review ownership, plan commits/merges, and apply confirmed non-interactive jj changes through first-class Pi tools."
 ---
 
 # Jujutsu AXI workflows

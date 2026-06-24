@@ -203,3 +203,20 @@ test("renderWorkflowLines renders blocked loop status", () => {
   assert.ok(lines.some((line) => line.includes("◆ Loop: write-loop (rev 1, blocked)")));
   assert.ok(lines.some((line) => line.includes("! mutation: apply-change · blocked")));
 });
+
+test("renderWorkflowLines renders direct agent artifact refs and cached status", () => {
+  const lines = renderWorkflowLines(
+    snapshot({
+      agents: [
+        agent({
+          cached: true,
+          mode: "read",
+          resultRef: "agents/001-scan/result.md",
+        }),
+      ],
+    }),
+  );
+
+  assert.ok(lines.some((line) => line.includes("cached")));
+  assert.ok(lines.some((line) => line.includes("agents/001-scan/result.md")));
+});

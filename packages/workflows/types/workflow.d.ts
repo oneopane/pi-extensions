@@ -42,6 +42,12 @@ declare global {
     label?: string;
     /** Override the current runtime phase for this agent. */
     phase?: string;
+    /** Stable identity for artifact paths and opt-in read cache reuse. Defaults to label/default label. */
+    key?: string;
+    /** Tool profile for this direct agent. Omitted preserves legacy coding-tool behavior. */
+    mode?: AgentToolMode;
+    /** Read-mode cache policy for direct agents. Defaults to "off". */
+    reuse?: AgentReuseMode;
     /** JSON Schema for structured output. When present, the returned value is typed as unknown unless you provide a generic. */
     schema?: TSchema;
     /** Requested model name. Currently passed as subagent guidance. */
@@ -76,7 +82,50 @@ declare global {
     remaining(): number;
   }
 
+  interface WorkflowArtifactSummaryAgent {
+    id: number;
+    label: string;
+    key: string;
+    phase?: string;
+    source: "direct" | "loop";
+    status: "reserved" | "started" | "completed" | "failed" | "cached";
+    mode?: AgentToolMode;
+    cached?: boolean;
+    promptRef: string;
+    resultRef?: string;
+    errorRef?: string;
+    resultPreview?: string;
+  }
+
+  interface WorkflowArtifactSummary {
+    version: 1;
+    workflowName: string;
+    runId: string;
+    manifestPath: string;
+    runDir: string;
+    workflowResultRef?: string;
+    agentCount: number;
+    completedAgentCount: number;
+    failedAgentCount: number;
+    cachedAgentCount: number;
+    agents: WorkflowArtifactSummaryAgent[];
+  }
+
+  interface WorkflowArtifacts {
+    /** Absolute path to this run's artifact manifest, when artifacts are enabled by the runtime. */
+    readonly manifestPath?: string;
+    /** Absolute path to this run's artifact directory, when artifacts are enabled by the runtime. */
+    readonly runDir?: string;
+    /** List readable run-scoped artifact refs such as agents/001-scan/result.md. */
+    list(): Promise<string[]>;
+    /** Read one run-scoped artifact ref. Absolute paths and traversal are rejected. */
+    read(ref: string): Promise<string>;
+    /** Compact manifest-derived summary for this run. */
+    summary(): Promise<WorkflowArtifactSummary>;
+  }
+
   type AgentToolMode = "read" | "verify" | "write";
+  type AgentReuseMode = "off" | "auto" | "required";
   type LoopStatus = "running" | "complete" | "blocked" | "failed";
 
   interface LoopPolicy {
@@ -193,4 +242,7 @@ declare global {
 
   /** Simple token-budget estimate for workflow runs. */
   const budget: WorkflowBudget;
+
+  /** Run-scoped durable artifacts for prompts, session events, results, and compact summaries. */
+  const artifacts: WorkflowArtifacts;
 }

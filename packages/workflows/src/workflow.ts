@@ -1,11 +1,25 @@
+import path from "node:path";
 import vm from "node:vm";
 import type { Node } from "acorn";
 import { parse } from "acorn";
 import type { TSchema } from "typebox";
-import { WorkflowAgent, type WorkflowAgentOptions, type WorkflowAgentSessionEvent } from "./agent.js";
+import {
+  type AgentRunOptions,
+  WorkflowAgent,
+  type WorkflowAgentOptions,
+  type WorkflowAgentSessionEvent,
+} from "./agent.js";
+import {
+  type WorkflowAgentArtifactHandle,
+  type WorkflowAgentCacheMetadata,
+  type WorkflowAgentReuseMode,
+  WorkflowArtifactStore,
+  type WorkflowArtifactSummary,
+} from "./artifacts.js";
 import { createLoopRuntime, type LoopRuntimeEvent, type LoopRuntimeResult } from "./loop.js";
-import type { LoopSpec } from "./loop-types.js";
+import type { AgentToolMode, LoopSpec } from "./loop-types.js";
 import { sha256Json } from "./stable-json.js";
+import { createToolsForMode } from "./tool-modes.js";
 
 export interface WorkflowMetaPhase {
   title: string;
@@ -30,6 +44,37 @@ export interface WorkflowMeta {
   durable?: WorkflowDurableMeta;
 }
 
+export interface WorkflowAgentStartEvent {
+  label: string;
+  phase?: string;
+  prompt: string;
+  model?: string;
+  key?: string;
+  mode?: AgentToolMode;
+  reuse?: WorkflowAgentReuseMode;
+  source?: "direct" | "loop";
+  agentId?: number;
+  artifactRef?: string;
+  promptRef?: string;
+  cache?: WorkflowAgentCacheMetadata;
+}
+
+export interface WorkflowAgentEndEvent {
+  label: string;
+  phase?: string;
+  result: unknown;
+  key?: string;
+  mode?: AgentToolMode;
+  reuse?: WorkflowAgentReuseMode;
+  source?: "direct" | "loop";
+  agentId?: number;
+  artifactRef?: string;
+  resultRef?: string;
+  errorRef?: string;
+  cached?: boolean;
+  cache?: WorkflowAgentCacheMetadata;
+}
+
 export interface WorkflowRunOptions extends WorkflowAgentOptions {
   args?: unknown;
   agent?: Pick<WorkflowAgent, "run">;
@@ -37,11 +82,20 @@ export interface WorkflowRunOptions extends WorkflowAgentOptions {
   tokenBudget?: number | null;
   signal?: AbortSignal;
   loopStoreRoot?: string;
+  artifactStore?: WorkflowArtifactStore;
+  artifactRoot?: string;
+  runId?: string;
   onLog?: (message: string) => void;
   onPhase?: (title: string) => void;
-  onAgentStart?: (event: { label: string; phase?: string; prompt: string; model?: string }) => void;
-  onAgentEnd?: (event: { label: string; phase?: string; result: unknown }) => void;
-  onAgentSessionEvent?: (event: { label: string; phase?: string; event: WorkflowAgentSessionEvent }) => void;
+  onAgentStart?: (event: WorkflowAgentStartEvent) => void;
+  onAgentEnd?: (event: WorkflowAgentEndEvent) => void;
+  onAgentSessionEvent?: (event: {
+    label: string;
+    phase?: string;
+    event: WorkflowAgentSessionEvent;
+    agentId?: number;
+    artifactRef?: string;
+  }) => void;
   onLoopEvent?: (event: LoopRuntimeEvent) => void;
 }
 
@@ -56,13 +110,22 @@ export interface WorkflowRunResult<T = unknown> {
   loopExecutedActionCount: number;
   loopCachedActionCount: number;
   durationMs: number;
+  artifactManifestPath?: string;
+  artifactRunDir?: string;
+  workflowResultRef?: string;
+  artifactSummary?: WorkflowArtifactSummary;
 }
+
+export type AgentReuseMode = WorkflowAgentReuseMode;
 
 export interface AgentOptions<TSchemaDef extends TSchema | undefined = TSchema | undefined> {
   label?: string;
   phase?: string;
+  key?: string;
   schema?: TSchemaDef;
   model?: string;
+  mode?: AgentToolMode;
+  reuse?: AgentReuseMode;
   isolation?: "worktree";
   agentType?: string;
 }
@@ -102,6 +165,19 @@ export async function runWorkflow<T = unknown>(
     spent: 0,
   };
   const agentRunner = options.agent ?? new WorkflowAgent(options);
+  const argsHash = options.args === undefined ? undefined : sha256Json(options.args);
+  const artifactStore =
+    options.artifactStore ??
+    (options.artifactRoot && options.runId
+      ? await WorkflowArtifactStore.create({
+          artifactRoot: options.artifactRoot,
+          runId: options.runId,
+          workflowName: meta.name,
+          workflowDescription: meta.description,
+          cwd,
+          argsHash,
+        })
+      : undefined);
   const concurrency = Math.max(
     1,
     Math.min(options.concurrency ?? Math.max(1, (globalThis.navigator?.hardwareConcurrency ?? 8) - 2), 16),
@@ -109,6 +185,7 @@ export async function runWorkflow<T = unknown>(
   const limiter = createLimiter(concurrency);
   const pendingAgentRuns = new Set<Promise<unknown>>();
   const loopAgentPhases = new Map<string, string | undefined>();
+  const loopAgentArtifacts = new Map<string, WorkflowAgentArtifactHandle>();
 
   const log = (message: string) => {
     const text = String(message);
@@ -139,30 +216,177 @@ export async function runWorkflow<T = unknown>(
     const taskPrompt = requireString(prompt, "agent prompt");
     const normalizedOptions = normalizeAgentOptions(agentOptions);
     const assignedPhase = normalizedOptions.phase ?? state.currentPhase;
+    const agentIndex = ++state.agentCount;
     const requestedLabel = normalizedOptions.label?.trim();
+    const label = requestedLabel || defaultAgentLabel(assignedPhase, agentIndex);
+    const agentKey = normalizedOptions.key?.trim() || label;
+    const reuse = normalizedOptions.reuse ?? "off";
+    if (reuse === "required" && normalizedOptions.mode !== "read") {
+      throw new TypeError("agent reuse: 'required' requires mode: 'read'");
+    }
+    if (reuse === "required" && !artifactStore) {
+      throw new Error("agent reuse: 'required' requires workflow artifacts to be enabled");
+    }
+    const instructions = buildAgentInstructions(assignedPhase, normalizedOptions);
+    const cacheEnabled = normalizedOptions.mode === "read" && reuse !== "off";
+    const cacheHash =
+      artifactStore && cacheEnabled
+        ? directAgentCacheHash({
+            workflowName: meta.name,
+            agentKey,
+            prompt: taskPrompt,
+            label,
+            phase: assignedPhase,
+            schema: normalizedOptions.schema,
+            mode: "read",
+            model: normalizedOptions.model ?? modelIdentity(options.session?.model),
+            instructions,
+            argsHash: argsHash ?? null,
+            cwd,
+          })
+        : undefined;
+    const cacheRef = cacheHash ? artifactStore?.cacheRef({ workflowName: meta.name, agentKey, cacheHash }) : undefined;
+    const initialCache = initialCacheMetadata(normalizedOptions, cacheHash, cacheRef);
+    const artifactHandle = artifactStore?.reserveAgent({
+      sequence: agentIndex,
+      key: agentKey,
+      label,
+      phase: assignedPhase,
+      source: "direct",
+      prompt: taskPrompt,
+      mode: normalizedOptions.mode,
+      reuse,
+      model: normalizedOptions.model,
+      cacheHash,
+    });
     const run = limiter(async () => {
-      state.agentCount++;
-      const label = requestedLabel || defaultAgentLabel(assignedPhase, state.agentCount);
-      options.onAgentStart?.({ label, phase: assignedPhase, prompt: taskPrompt, model: normalizedOptions.model });
+      let currentCache: WorkflowAgentCacheMetadata | undefined = initialCache;
       try {
         throwIfAborted();
-        const result = await agentRunner.run(taskPrompt, {
+        if (artifactStore && artifactHandle) {
+          await artifactStore.startAgent(artifactHandle, taskPrompt, { cache: currentCache });
+        }
+        options.onAgentStart?.({
+          label,
+          phase: assignedPhase,
+          prompt: taskPrompt,
+          model: normalizedOptions.model,
+          key: agentKey,
+          mode: normalizedOptions.mode,
+          reuse,
+          source: "direct",
+          agentId: artifactHandle?.id,
+          artifactRef: artifactHandle?.dirRef,
+          promptRef: artifactHandle?.promptRef,
+          cache: currentCache,
+        });
+
+        if (artifactStore && artifactHandle && cacheEnabled && cacheHash) {
+          const cached = await artifactStore.readCache({ workflowName: meta.name, agentKey, cacheHash });
+          if (cached) {
+            currentCache = { policy: reuse, status: "hit", hash: cacheHash, ref: cacheRef };
+            const record = await artifactStore.completeAgent(artifactHandle, cached.result, {
+              cached: true,
+              cache: currentCache,
+            });
+            state.spent += estimateTokens(cached.result);
+            options.onAgentEnd?.({
+              label,
+              phase: assignedPhase,
+              result: cached.result,
+              key: agentKey,
+              mode: normalizedOptions.mode,
+              reuse,
+              source: "direct",
+              agentId: artifactHandle.id,
+              artifactRef: artifactHandle.dirRef,
+              resultRef: record.resultRef,
+              cached: true,
+              cache: currentCache,
+            });
+            return cached.result;
+          }
+
+          currentCache = {
+            policy: reuse,
+            status: reuse === "required" ? "required-miss" : "miss",
+            hash: cacheHash,
+            ref: cacheRef,
+          };
+          await artifactStore.updateAgentCache(artifactHandle, currentCache);
+          if (reuse === "required") {
+            throw new Error(`required cache miss for agent ${agentKey}`);
+          }
+        }
+
+        const runOptions: AgentRunOptions<any> = {
           label,
           schema: normalizedOptions.schema,
           signal: options.signal,
-          instructions: buildAgentInstructions(assignedPhase, normalizedOptions),
+          instructions,
           onSessionEvent(event: WorkflowAgentSessionEvent) {
-            options.onAgentSessionEvent?.({ label, phase: assignedPhase, event });
+            if (artifactStore && artifactHandle)
+              void artifactStore.appendAgentSessionEvent(artifactHandle, event as any);
+            options.onAgentSessionEvent?.({
+              label,
+              phase: assignedPhase,
+              event,
+              agentId: artifactHandle?.id,
+              artifactRef: artifactHandle?.dirRef,
+            });
           },
-        } as any);
+        };
+        if (normalizedOptions.mode) {
+          runOptions.tools = createToolsForMode(cwd, normalizedOptions.mode);
+          runOptions.replaceTools = true;
+        }
+
+        const result = await agentRunner.run(taskPrompt, runOptions);
         throwIfAborted();
+        if (artifactStore && artifactHandle && cacheEnabled && cacheHash) {
+          await artifactStore.writeCache({ workflowName: meta.name, agentKey, cacheHash, result });
+          currentCache = { policy: reuse, status: "stored", hash: cacheHash, ref: cacheRef };
+        }
+        const record =
+          artifactStore && artifactHandle
+            ? await artifactStore.completeAgent(artifactHandle, result, { cache: currentCache })
+            : undefined;
         state.spent += estimateTokens(result);
-        options.onAgentEnd?.({ label, phase: assignedPhase, result });
+        options.onAgentEnd?.({
+          label,
+          phase: assignedPhase,
+          result,
+          key: agentKey,
+          mode: normalizedOptions.mode,
+          reuse,
+          source: "direct",
+          agentId: artifactHandle?.id,
+          artifactRef: artifactHandle?.dirRef,
+          resultRef: record?.resultRef,
+          cache: currentCache,
+        });
         return result;
       } catch (error) {
         if (options.signal?.aborted) throw error;
-        log(`agent ${label} failed: ${error instanceof Error ? error.message : String(error)}`);
-        options.onAgentEnd?.({ label, phase: assignedPhase, result: null });
+        const message = error instanceof Error ? error.message : String(error);
+        log(`agent ${label} failed: ${message}`);
+        const record =
+          artifactStore && artifactHandle
+            ? await artifactStore.failAgent(artifactHandle, message, { cache: currentCache })
+            : undefined;
+        options.onAgentEnd?.({
+          label,
+          phase: assignedPhase,
+          result: null,
+          key: agentKey,
+          mode: normalizedOptions.mode,
+          reuse,
+          source: "direct",
+          agentId: artifactHandle?.id,
+          artifactRef: artifactHandle?.dirRef,
+          errorRef: record?.errorRef,
+          cache: currentCache,
+        });
         return null;
       }
     });
@@ -203,20 +427,77 @@ export async function runWorkflow<T = unknown>(
     log,
     onLoopEvent: options.onLoopEvent,
     onAgentStart(event) {
-      state.agentCount++;
+      const sequence = ++state.agentCount;
       const phase = state.currentPhase;
       loopAgentPhases.set(event.label, phase);
-      options.onAgentStart?.({ label: event.label, phase, prompt: event.prompt });
+      const artifactHandle = artifactStore?.reserveAgent({
+        sequence,
+        key: event.action.key,
+        label: event.label,
+        phase,
+        source: "loop",
+        prompt: event.prompt,
+        mode: event.action.mode,
+        reuse: "off",
+      });
+      if (artifactStore && artifactHandle) {
+        loopAgentArtifacts.set(event.label, artifactHandle);
+        void artifactStore.startAgent(artifactHandle, event.prompt, {
+          cache: { policy: "off", status: "disabled", reason: "loop actions use LoopStore resume semantics" },
+        });
+      }
+      options.onAgentStart?.({
+        label: event.label,
+        phase,
+        prompt: event.prompt,
+        key: event.action.key,
+        mode: event.action.mode,
+        reuse: "off",
+        source: "loop",
+        agentId: artifactHandle?.id,
+        artifactRef: artifactHandle?.dirRef,
+        promptRef: artifactHandle?.promptRef,
+      });
     },
     onAgentEnd(event) {
       const phase = loopAgentPhases.get(event.label) ?? state.currentPhase;
+      const artifactHandle = loopAgentArtifacts.get(event.label);
       loopAgentPhases.delete(event.label);
+      loopAgentArtifacts.delete(event.label);
       state.spent += estimateTokens(event.result);
-      options.onAgentEnd?.({ label: event.label, phase, result: event.result });
+      const resultRef =
+        artifactHandle && event.result !== null ? resultRefFromHandle(artifactHandle, event.result) : undefined;
+      const errorRef = artifactHandle && event.result === null ? errorRefFromHandle(artifactHandle) : undefined;
+      if (artifactStore && artifactHandle) {
+        if (event.result === null) void artifactStore.failAgent(artifactHandle, "loop agent failed");
+        else void artifactStore.completeAgent(artifactHandle, event.result);
+      }
+      options.onAgentEnd?.({
+        label: event.label,
+        phase,
+        result: event.result,
+        key: event.action.key,
+        mode: event.action.mode,
+        reuse: "off",
+        source: "loop",
+        agentId: artifactHandle?.id,
+        artifactRef: artifactHandle?.dirRef,
+        resultRef,
+        errorRef,
+      });
     },
     onAgentSessionEvent(event) {
       const phase = loopAgentPhases.get(event.label) ?? state.currentPhase;
-      options.onAgentSessionEvent?.({ label: event.label, phase, event: event.event });
+      const artifactHandle = loopAgentArtifacts.get(event.label);
+      if (artifactStore && artifactHandle)
+        void artifactStore.appendAgentSessionEvent(artifactHandle, event.event as any);
+      options.onAgentSessionEvent?.({
+        label: event.label,
+        phase,
+        event: event.event,
+        agentId: artifactHandle?.id,
+        artifactRef: artifactHandle?.dirRef,
+      });
     },
   });
 
@@ -259,6 +540,8 @@ export async function runWorkflow<T = unknown>(
     );
   };
 
+  const artifacts = createArtifactsGlobal(artifactStore);
+
   const context = vm.createContext({
     agent,
     parallel,
@@ -270,6 +553,7 @@ export async function runWorkflow<T = unknown>(
     cwd,
     process: Object.freeze({ cwd: () => cwd }),
     budget,
+    artifacts,
     console: {
       log,
       info: log,
@@ -288,10 +572,21 @@ export async function runWorkflow<T = unknown>(
     Promise,
   });
 
-  const wrapped = `(async () => {\n${body}\n})()`;
-  const result = await new vm.Script(wrapped, { filename: `${meta.name || "workflow"}.js` }).runInContext(context);
-  await Promise.allSettled([...pendingAgentRuns]);
-  assertStructuredCloneable(result, "workflow result");
+  const wrapped = `(async () => {
+${body}
+})()`;
+  let result: unknown;
+  try {
+    result = await new vm.Script(wrapped, { filename: `${meta.name || "workflow"}.js` }).runInContext(context);
+    await Promise.allSettled([...pendingAgentRuns]);
+    assertStructuredCloneable(result, "workflow result");
+  } catch (error) {
+    await artifactStore?.markFailed(error instanceof Error ? error.message : String(error));
+    throw error;
+  }
+
+  const workflowResultRef = artifactStore ? await artifactStore.writeWorkflowResult(result) : undefined;
+  const artifactSummary = artifactStore ? await artifactStore.summary() : undefined;
   return {
     meta,
     result: result as T,
@@ -303,6 +598,10 @@ export async function runWorkflow<T = unknown>(
     loopExecutedActionCount: state.loopExecutedActionCount,
     loopCachedActionCount: state.loopCachedActionCount,
     durationMs: Date.now() - started,
+    artifactManifestPath: artifactStore?.manifestPath,
+    artifactRunDir: artifactStore?.runDir,
+    workflowResultRef,
+    artifactSummary,
   };
 }
 
@@ -519,10 +818,119 @@ function normalizeAgentOptions(value: unknown): AgentOptions {
     ...options,
     label: optionalString(options.label, "agent label"),
     phase: optionalString(options.phase, "agent phase"),
+    key: optionalString(options.key, "agent key"),
     model: optionalString(options.model, "agent model"),
+    mode: normalizeAgentMode(options.mode),
+    reuse: normalizeAgentReuse(options.reuse),
     isolation: options.isolation,
     agentType: optionalString(options.agentType, "agent type"),
   };
+}
+
+function normalizeAgentMode(value: unknown): AgentToolMode | undefined {
+  if (value === undefined) return undefined;
+  if (value === "read" || value === "verify" || value === "write") return value;
+  throw new TypeError("agent mode must be one of: read, verify, write");
+}
+
+function normalizeAgentReuse(value: unknown): AgentReuseMode {
+  if (value === undefined) return "off";
+  if (value === "off" || value === "auto" || value === "required") return value;
+  throw new TypeError("agent reuse must be one of: off, auto, required");
+}
+
+function initialCacheMetadata(
+  options: Pick<AgentOptions, "mode" | "reuse">,
+  cacheHash: string | undefined,
+  cacheRef: string | undefined,
+): WorkflowAgentCacheMetadata | undefined {
+  const policy = options.reuse ?? "off";
+  if (policy === "off") return { policy, status: "disabled", reason: "reuse is off" };
+  if (options.mode !== "read") {
+    return { policy, status: "disabled", reason: "reuse is only supported for read-mode agents" };
+  }
+  return { policy, status: "miss", hash: cacheHash, ref: cacheRef };
+}
+
+function directAgentCacheHash(input: {
+  workflowName: string;
+  agentKey: string;
+  prompt: string;
+  label: string;
+  phase?: string;
+  schema?: unknown;
+  mode: AgentToolMode;
+  model?: string;
+  instructions?: string;
+  argsHash: string | null;
+  cwd: string;
+}): string {
+  return sha256Json({
+    cacheFormatVersion: 1,
+    workflowName: input.workflowName,
+    agentKey: input.agentKey,
+    prompt: input.prompt,
+    label: input.label,
+    phase: input.phase ?? null,
+    schema: input.schema ?? null,
+    mode: input.mode,
+    model: input.model ?? null,
+    instructions: input.instructions ?? null,
+    argsHash: input.argsHash,
+    cwdHash: sha256Json(input.cwd),
+  });
+}
+
+function modelIdentity(model: unknown): string | undefined {
+  if (model === undefined || model === null) return undefined;
+  if (typeof model === "string") return model;
+  if (typeof model !== "object") return String(model);
+  const record = model as Record<string, unknown>;
+  for (const key of ["id", "name", "model", "label"]) {
+    const value = record[key];
+    if (typeof value === "string" && value.trim()) return value;
+  }
+  return undefined;
+}
+
+function resultRefFromHandle(handle: WorkflowAgentArtifactHandle, result: unknown): string {
+  return path.posix.join(handle.dirRef, typeof result === "string" ? "result.md" : "result.json");
+}
+
+function errorRefFromHandle(handle: WorkflowAgentArtifactHandle): string {
+  return path.posix.join(handle.dirRef, "error.txt");
+}
+
+function createArtifactsGlobal(store: WorkflowArtifactStore | undefined) {
+  return Object.freeze({
+    manifestPath: store?.manifestPath,
+    runDir: store?.runDir,
+    async list() {
+      if (!store) return [];
+      return store.list();
+    },
+    async read(ref: unknown) {
+      if (!store) throw new Error("workflow artifacts are not enabled for this run");
+      return store.read(requireString(ref, "artifact ref"));
+    },
+    async summary() {
+      if (!store) {
+        return {
+          version: 1,
+          workflowName: "",
+          runId: "",
+          manifestPath: "",
+          runDir: "",
+          agentCount: 0,
+          completedAgentCount: 0,
+          failedAgentCount: 0,
+          cachedAgentCount: 0,
+          agents: [],
+        } satisfies WorkflowArtifactSummary;
+      }
+      return store.summary();
+    },
+  });
 }
 
 function assertStructuredCloneable(value: unknown, name: string): void {

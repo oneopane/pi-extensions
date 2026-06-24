@@ -62,6 +62,12 @@ bun run test:hunkdiff
 bun run test:handoff
 bun run test:logseq
 bun run test:dummy-model
+bun run test:fs-axi
+bun run test:process-axi
+bun run test:web-axi
+bun run test:workspace-axi
+bun run test:session-axi
+bun run test:workflows
 
 # Process-level deterministic smokes that require pi on PATH
 bun run test:pi-rpc
@@ -79,6 +85,18 @@ bun run typecheck:hunkdiff
 bun run typecheck:handoff
 bun run typecheck:logseq
 bun run typecheck:dummy-model
+bun run typecheck:fs-axi
+bun run typecheck:test:fs-axi
+bun run typecheck:process-axi
+bun run typecheck:test:process-axi
+bun run typecheck:web-axi
+bun run typecheck:test:web-axi
+bun run typecheck:workspace-axi
+bun run typecheck:test:workspace-axi
+bun run typecheck:session-axi
+bun run typecheck:test:session-axi
+bun run typecheck:workflows
+bun run typecheck:session-transcript
 ```
 
 ### 5. Targeted test workflow
@@ -207,6 +225,12 @@ bash scripts/check-generated-artifacts.sh
 | Hunkdiff tool/schema | hunkdiff tests + `typecheck:hunkdiff` |
 | Handoff command/prompt/session logic | handoff tests + `typecheck:handoff` |
 | Logseq filesystem graph tool | logseq tests + `typecheck:logseq` |
+| Filesystem AXI tool | fs-axi tests + shared fs-axi test + `typecheck:fs-axi` + `typecheck:shared` |
+| Process AXI tool | process-axi tests + shared process-axi test + `typecheck:process-axi` + `typecheck:shared` |
+| Web AXI tool | web-axi tests + shared web-axi test + `typecheck:web-axi` + `typecheck:shared` |
+| Workspace AXI tool | workspace-axi tests + shared workspace-axi test + `typecheck:workspace-axi` + `typecheck:shared` |
+| Session AXI tool | session-axi tests + shared session-axi test + `typecheck:session-axi` + `typecheck:shared` |
+| Session transcript command | `typecheck:session-transcript` |
 | Dummy model | dummy-model tests + `typecheck:dummy-model` |
 | Cross-package API | affected packages + maybe `typecheck:src` |
 

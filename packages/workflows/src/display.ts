@@ -1,4 +1,6 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
+import type { WorkflowAgentCacheMetadata, WorkflowAgentReuseMode, WorkflowArtifactSummary } from "./artifacts.js";
+import type { AgentToolMode } from "./loop-types.js";
 import type { WorkflowMeta } from "./workflow.js";
 
 export type WorkflowAgentStatus = "queued" | "running" | "done" | "error" | "skipped";
@@ -27,14 +29,24 @@ export interface WorkflowAgentNoticeSnapshot {
 export interface WorkflowAgentSnapshot {
   id: number;
   label: string;
+  key?: string;
   phase?: string;
   prompt: string;
   status: WorkflowAgentStatus;
   model?: string;
+  mode?: AgentToolMode;
+  reuse?: WorkflowAgentReuseMode;
+  source?: "direct" | "loop";
   thinkingLevel?: string;
   cwd?: string;
   result?: unknown;
   resultPreview?: string;
+  resultRef?: string;
+  errorRef?: string;
+  artifactRef?: string;
+  promptRef?: string;
+  cached?: boolean;
+  cache?: WorkflowAgentCacheMetadata;
   error?: string;
   startedAt?: number;
   endedAt?: number;
@@ -85,6 +97,11 @@ export interface WorkflowSnapshot {
   completedAt?: number;
   error?: string;
   result?: unknown;
+  resultPreview?: string;
+  resultRef?: string;
+  artifactManifestPath?: string;
+  artifactRunDir?: string;
+  artifactSummary?: WorkflowArtifactSummary;
   /** Exact final tool response text returned to the parent Pi agent. */
   finalResponse?: string;
 }
@@ -200,7 +217,12 @@ export function renderWorkflowLines(snapshot: WorkflowSnapshot, options: Workflo
   const loopSummary = snapshot.loops.length
     ? `, ${snapshot.loops.length} loop${snapshot.loops.length === 1 ? "" : "s"}`
     : "";
-  const ids = [snapshot.runId ? `run ${snapshot.runId}` : undefined, snapshot.dashboardUrl ? "web dashboard" : undefined].filter(Boolean).join(" · ");
+  const ids = [
+    snapshot.runId ? `run ${snapshot.runId}` : undefined,
+    snapshot.dashboardUrl ? "web dashboard" : undefined,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const lines = [
     `◆ Workflow: ${snapshot.name} (${snapshot.doneCount}/${snapshot.agentCount} done${state}${loopSummary})${ids ? ` · ${ids}` : ""}`,
   ];
@@ -234,7 +256,9 @@ export function renderWorkflowLines(snapshot: WorkflowSnapshot, options: Workflo
     for (const agent of visibleAgents) {
       const order = `#${agent.id}`;
       const result = showResultPreviews && agent.resultPreview ? ` — ${agent.resultPreview}` : "";
-      lines.push(`    ${order} ${statusIcon(agent.status)} ${shorten(agent.label, 48)}${result}`);
+      lines.push(
+        `    ${order} ${statusIcon(agent.status)} ${shorten(agent.label, 48)}${agentStatusSuffix(agent)}${result}`,
+      );
     }
     if (agents.length > visibleAgents.length)
       lines.push(`    … ${agents.length - visibleAgents.length} earlier agents`);
@@ -245,7 +269,9 @@ export function renderWorkflowLines(snapshot: WorkflowSnapshot, options: Workflo
     lines.push("  Unphased");
     for (const agent of unphased.slice(-maxAgents)) {
       const result = showResultPreviews && agent.resultPreview ? ` — ${agent.resultPreview}` : "";
-      lines.push(`    #${agent.id} ${statusIcon(agent.status)} ${shorten(agent.label, 48)}${result}`);
+      lines.push(
+        `    #${agent.id} ${statusIcon(agent.status)} ${shorten(agent.label, 48)}${agentStatusSuffix(agent)}${result}`,
+      );
     }
   }
 
@@ -292,6 +318,15 @@ function statusLine(snapshot: WorkflowSnapshot, completed: boolean): string {
   if (snapshot.runningCount > 0)
     return `workflow ${snapshot.name}: ${snapshot.runningCount} running, ${snapshot.doneCount}/${snapshot.agentCount} done${loops}`;
   return `workflow ${snapshot.name}: ${snapshot.doneCount}/${snapshot.agentCount} done${loops}`;
+}
+
+function agentStatusSuffix(agent: WorkflowAgentSnapshot): string {
+  const parts: string[] = [];
+  if (agent.cached) parts.push("cached");
+  if (agent.mode) parts.push(agent.mode);
+  if (agent.resultRef) parts.push(shorten(agent.resultRef, 60));
+  if (agent.errorRef) parts.push(`error: ${shorten(agent.errorRef, 50)}`);
+  return parts.length ? ` · ${parts.join(" · ")}` : "";
 }
 
 function loopStatusLabel(status: WorkflowLoopStatus): string {

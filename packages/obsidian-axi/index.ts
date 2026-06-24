@@ -5,6 +5,8 @@ import { homedir } from "node:os";
 import { dirname, join, relative, resolve } from "node:path";
 
 import { keyHint, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { average, compactValue, countBy, formatCounts, isRecord, lineCount, numericValues, percentile, readJsonlRecords, recordNumber, recordString, rotateJsonlIfNeeded as rotateJsonlFileIfNeeded, shortHash, stringStats, wordCount } from "@oneopane/shared/metrics";
+import { runFsSearch } from "@oneopane/shared/fs-axi";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 
@@ -15,7 +17,7 @@ interface MatchItem { path: string; line: number; preview: string }
 interface NoteRef { path: string; heading?: string; headingPath: string[]; headingSearch?: boolean }
 interface HeadingLinkIssue { path: string; line: number; target: string; heading?: string; headingPath?: string[]; issue: "missing_page" | "missing_heading" | "heading_search" }
 type ReadParams = { path: string; mode?: "full" | "outline" | "sections" | "section" | "context"; heading?: string; includeSubsections?: boolean; beforeLines?: number; afterLines?: number; maxChars?: number; full?: boolean };
-type QueryParams = { kind: "home" | "files" | "folders" | "search" | "markers" | "tasks" | "links" | "backlinks" | "unresolved" | "orphans" | "deadends" | "wordcount"; path?: string; folder?: string; query?: string; marker?: string; namespace?: string; limit?: number; full?: boolean };
+type QueryParams = { kind: "home" | "files" | "folders" | "search" | "markers" | "tasks" | "links" | "backlinks" | "unresolved" | "orphans" | "deadends" | "wordcount"; path?: string; folder?: string; query?: string; marker?: string; namespace?: string; regex?: boolean; caseSensitive?: boolean; before?: number; after?: number; limit?: number; full?: boolean };
 type ReportParams = { kind: "page_context" | "impact" | "namespace_summary" | "marker_dashboard" | "status_report" | "divergence_report" | "reading_path" | "route_suggestion" | "post_write_summary" | "docs_contract_check" | "spec_implementation_map" | "marker_lifecycle_check" | "vault_protocol_check" | "usage_stats" | "suggestion_stats" | "safety_stats" | "path_trajectory_stats" | "docs_vcs_status" | "docs_commit_plan" | "heading_resolver" | "format_heading_links"; path?: string; topic?: string; namespace?: string; content?: string; limit?: number; full?: boolean };
 type WriteParams = { action: "create" | "append" | "prepend" | "rename" | "move" | "set_property" | "remove_property" | "task_update" | "insert_section" | "replace_section" | "extract_section"; path: string; to?: string; content?: string; heading?: string; property?: string; value?: string; line?: number; status?: string; confirm?: boolean; createIfMissing?: boolean; dryRun?: boolean; full?: boolean };
 
@@ -165,6 +167,12 @@ function isMutatingBash(command: string): boolean {
 	const withoutStderrRedirect = command.replace(/\s+\d+>&?\d+\s*/g, " ").replace(/\s+2>\S+/g, " ");
 	return /\b(rm|mv|cp|touch|mkdir|rmdir|chmod|chown|truncate|tee|sed|perl|python|python3|node|bun|deno|ruby|ed|ex|vim|nvim|nano|echo|printf|cat)\b/i.test(withoutStderrRedirect) && /(^|\s)(>|>>|\|\s*tee\b|-i\b|--in-place\b|rm\b|mv\b|cp\b|touch\b|mkdir\b|rmdir\b|chmod\b|chown\b|truncate\b)/i.test(withoutStderrRedirect);
 }
+function invokesScriptInterpreter(command: string): boolean {
+	return /(^|[\s;&|])(python3?|node|bun|deno|ruby|perl)(\s|$)/i.test(command);
+}
+function isProtectedMutatingBash(vault: VaultInfo, command: string, cwd = process.cwd()): boolean {
+	return commandTouchesVault(vault, command, cwd) && (isMutatingBash(command) || invokesScriptInterpreter(command));
+}
 function shellCdVaultCwd(vault: VaultInfo, command: string, cwd = process.cwd()): string | undefined {
 	const m = /(?:^|[;&|]{2}|;)\s*cd\s+(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))/.exec(command);
 	if (!m) return undefined;
@@ -180,7 +188,7 @@ function commandTouchesVault(vault: VaultInfo, command: string, cwd = process.cw
 	const redirections = [...command.matchAll(/(?:>|>>)\s*(?:"([^"]+)"|'([^']+)'|([^\s;&|]+))/g)].map((m) => m[1] ?? m[2] ?? m[3]);
 	const candidates = [...quoted, ...redirections];
 	if (candidates.some((p) => isInsideVault(vault, p, cwd))) return true;
-	return Boolean(shellCwd && candidates.some((p) => isVaultRelative(p) && isInsideVault(vault, p, shellCwd)));
+	return Boolean(shellCwd || (shellCwd && candidates.some((p) => isVaultRelative(p) && isInsideVault(vault, p, shellCwd))));
 }
 function vaultLogKey(vault: VaultInfo): string {
 	return `${vault.id}-${createHash("sha256").update(resolve(vault.path)).digest("hex").slice(0, 12)}`.replace(/[^A-Za-z0-9._-]/g, "_");
@@ -272,17 +280,7 @@ let pendingSuggestions: PendingSuggestion[] = [];
 let recentObsidianCalls: RecentCall[] = [];
 
 function usagePath(vault: VaultInfo): string { return logPath(vault, "pi-usage.jsonl"); }
-function shortHash(text: string): string { return createHash("sha256").update(text).digest("hex").slice(0, 12); }
-function lineCount(text: string): number { return text ? text.split(/\r?\n/).length : 0; }
-function stringStats(text: string, previewChars = 240): Record<string, unknown> {
-	return { chars: text.length, lines: lineCount(text), words: wordCount(text), sha256: shortHash(text), preview: text.slice(0, previewChars) };
-}
-function rotateJsonlIfNeeded(abs: string): void {
-	if (!existsSync(abs)) return;
-	if (statSync(abs).size < USAGE_ROTATE_BYTES) return;
-	const stamp = new Date().toISOString().replace(/[-:TZ.]/g, "").slice(0, 14);
-	renameSync(abs, abs.replace(/\.jsonl$/i, `-${stamp}.jsonl`));
-}
+function rotateUsageJsonlIfNeeded(abs: string): void { rotateJsonlFileIfNeeded(abs, USAGE_ROTATE_BYTES); }
 function callValue(fn: unknown, thisArg: unknown): unknown {
 	if (typeof fn !== "function") return undefined;
 	try { return fn.call(thisArg); } catch { return undefined; }
@@ -307,7 +305,7 @@ function appendUsageRecord(vault: VaultInfo | undefined, ctx: any, type: string,
 	try {
 		const abs = usagePath(vault);
 		mkdirSync(dirname(abs), { recursive: true });
-		rotateJsonlIfNeeded(abs);
+		rotateUsageJsonlIfNeeded(abs);
 		const now = Date.now();
 		const turn = sessionTurnInfo(ctx);
 		const record = {
@@ -328,13 +326,6 @@ function appendUsageRecord(vault: VaultInfo | undefined, ctx: any, type: string,
 		appendFileSync(abs, `${JSON.stringify(record)}\n`, "utf-8");
 	} catch {}
 }
-function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === "object" && value !== null && !Array.isArray(value); }
-function compactValue(value: unknown): unknown {
-	if (typeof value === "string") return value.length > 240 ? stringStats(value) : value;
-	if (Array.isArray(value)) return { count: value.length };
-	if (isRecord(value)) return { keys: Object.keys(value).slice(0, 20) };
-	return value;
-}
 function summarizeParams(toolName: string, params: unknown): Record<string, unknown> {
 	if (!isRecord(params)) return {};
 	const summary: Record<string, unknown> = { toolName };
@@ -349,7 +340,7 @@ function summarizeParams(toolName: string, params: unknown): Record<string, unkn
 	return summary;
 }
 function cleanPathCandidate(candidate: string): string {
-	return candidate.trim().replace(/^path=/, "").replace(/^file=/, "").replace(/^['\"]|['\"]$/g, "").replace(/[,:;)]$/g, "").replace(/^[(]/g, "");
+	return candidate.trim().replace(/^path=/, "").replace(/^file=/, "").replace(/^Path\((['"])/, "$1").replace(/^['\"]|['\"]$/g, "").replace(/\.write_text\([^)]*\)$/g, "").replace(/[,:;)]$/g, "").replace(/^[(]/g, "");
 }
 function vaultRelativeFromAny(vault: VaultInfo, candidate: string, cwd: string, assumeVaultRelative = false): string | undefined {
 	const cleaned = cleanPathCandidate(candidate);
@@ -408,7 +399,7 @@ function pathTouchesForToolCall(vault: VaultInfo, toolName: string, input: unkno
 	else if (toolName === "write" || toolName === "edit") addTouch(touches, vault, vaultRelativeFromAny(vault, path ?? "", cwd), "write", "target");
 	else if (toolName === "bash") {
 		const command = typeof input.command === "string" ? input.command : "";
-		const op = isMutatingBash(command) ? "shell_write" : "shell_read";
+		const op = isProtectedMutatingBash(vault, command, cwd) ? "shell_write" : "shell_read";
 		for (const candidate of commandPathCandidates(command)) addTouch(touches, vault, vaultRelativeFromAny(vault, candidate, cwd), op, "command_arg");
 	}
 	return touches;
@@ -586,44 +577,10 @@ function instrumentTool<P>(toolName: string, execute: (toolCallId: string, param
 		}
 	};
 }
-function readUsageRecords(vault: VaultInfo, maxRecords = 20_000): UsageRecord[] {
-	const abs = usagePath(vault);
-	if (!existsSync(abs)) return [];
-	const lines = readFileSync(abs, "utf-8").split(/\r?\n/).filter(Boolean).slice(-maxRecords);
-	const records: UsageRecord[] = [];
-	for (const line of lines) {
-		try {
-			const parsed = JSON.parse(line);
-			if (isRecord(parsed)) records.push(parsed);
-		} catch {}
-	}
-	return records;
-}
+function readUsageRecords(vault: VaultInfo, maxRecords = 20_000): UsageRecord[] { return readJsonlRecords(usagePath(vault), maxRecords); }
 function inputString(record: UsageRecord, key: string): string | undefined {
 	const input = record.input;
 	return isRecord(input) && typeof input[key] === "string" ? input[key] : undefined;
-}
-function countBy(records: UsageRecord[], keyFn: (record: UsageRecord) => string | undefined): Map<string, number> {
-	const counts = new Map<string, number>();
-	for (const record of records) {
-		const key = keyFn(record);
-		if (!key) continue;
-		counts.set(key, (counts.get(key) ?? 0) + 1);
-	}
-	return counts;
-}
-function formatCounts(name: string, counts: Map<string, number>, limit: number): string[] {
-	const rows = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, limit);
-	return [`${name}[${rows.length}]{name,count}:`, ...(rows.length ? rows.map(([key, count]) => `  ${key},${count}`) : ["  0 results"])];
-}
-function numericValues(records: UsageRecord[], key: string): number[] {
-	return records.map((r) => Number(r[key])).filter((n) => Number.isFinite(n));
-}
-function average(nums: number[]): number { return nums.length ? Math.round(nums.reduce((a, b) => a + b, 0) / nums.length) : 0; }
-function percentile(nums: number[], p: number): number {
-	if (!nums.length) return 0;
-	const sorted = [...nums].sort((a, b) => a - b);
-	return sorted[Math.min(sorted.length - 1, Math.floor((sorted.length - 1) * p))];
 }
 function formatUsageStats(vault: VaultInfo, limit: number): { text: string; details: Record<string, unknown> } {
 	const records = readUsageRecords(vault);
@@ -663,8 +620,6 @@ function formatSafetyStats(vault: VaultInfo, limit: number): { text: string; det
 	const text = [`safety_stats:`, `  usage_log: ${displayLogPath(vault, "pi-usage.jsonl")}`, `  protected_blocks: ${blocked.length}`, `  obsidian_write_errors: ${writeErrors.length}`, `  total_tool_errors: ${errors.length}`, ...formatCounts("blocked_tools", countBy(blocked, (r) => typeof r.toolName === "string" ? r.toolName : undefined), limit), ...formatCounts("error_categories", countBy(errors, (r) => isRecord(r.error) && typeof r.error.category === "string" ? r.error.category : undefined), limit), `recent_blocks[${recentBlocks.length}]{tool,reason}:`, ...(recentBlocks.length ? recentBlocks.map((r) => `  ${r.toolName ?? "?"},${String(r.reason ?? "").replaceAll("\n", " ").slice(0, 160)}`) : ["  0 results"])].join("\n");
 	return { text, details: { blocked: blocked.length, writeErrors: writeErrors.length, errors: errors.length } };
 }
-function recordString(record: UsageRecord, key: string): string | undefined { return typeof record[key] === "string" ? record[key] : undefined; }
-function recordNumber(record: UsageRecord, key: string): number | undefined { const n = Number(record[key]); return Number.isFinite(n) ? n : undefined; }
 function turnKeyForRecord(record: UsageRecord): string { return recordString(record, "turnKey") ?? (recordNumber(record, "turnIndex") !== undefined ? `turn-${recordNumber(record, "turnIndex")}` : "session"); }
 function isReadLikeOperation(operation: string): boolean { return operation.includes("read") || operation === "report_read" || operation === "query_read"; }
 function isWriteLikeOperation(operation: string): boolean { return operation.includes("write"); }
@@ -831,7 +786,6 @@ function findHeadingPath(headings: Heading[], headingPath: string[]): Heading | 
 	}
 	return headingPath.length === 1 ? findHeading(headings, headingPath[0]) : undefined;
 }
-function wordCount(text: string): number { return (text.match(/\b\S+\b/g) ?? []).length; }
 function wikilinks(text: string): string[] { return [...text.matchAll(/(?<!!)\[\[([^\]|#]+)(?:[#|][^\]]*)?\]\]/g)].map((m) => m[1]); }
 function wikilinkRefs(text: string): Array<{ target?: string; heading?: string; headingPath: string[]; headingSearch?: boolean; line: number }> {
 	const refs: Array<{ target?: string; heading?: string; headingPath: string[]; headingSearch?: boolean; line: number }> = [];
@@ -938,18 +892,10 @@ function markerMatches(vault: VaultInfo, marker?: string, namespace?: string, li
 	}
 	return { total, files: fileSet.size, items };
 }
-function localSearch(vault: VaultInfo, query: string, folder?: string, limit = DEFAULT_SEARCH_LIMIT): { total: number; files: number; items: MatchItem[] } {
-	const q = query.toLowerCase();
-	const items: MatchItem[] = [];
-	let total = 0; const fileSet = new Set<string>();
-	for (const path of listMarkdown(vault)) {
-		if (folder && !path.startsWith(folder.replace(/\/$/, "") + "/") && path !== folder) continue;
-		const lines = readVaultMarkdown(vault, path).split(/\r?\n/);
-		for (let i = 0; i < lines.length; i++) if (lines[i].toLowerCase().includes(q)) {
-			total++; fileSet.add(path); if (items.length < limit) items.push({ path, line: i + 1, preview: lines[i].trim().slice(0, 180) });
-		}
-	}
-	return { total, files: fileSet.size, items };
+function localSearch(vault: VaultInfo, query: string, folder?: string, limit = DEFAULT_SEARCH_LIMIT, options: { regex?: boolean; caseSensitive?: boolean; full?: boolean } = {}): { total: number; files: number; items: MatchItem[] } {
+	const result = runFsSearch({ root: vault.path, query, path: folder, limit, regex: options.regex, caseSensitive: options.caseSensitive, full: options.full, markdownOnly: true });
+	const items = result.items.filter((item): item is MatchItem => "line" in item);
+	return { total: result.total, files: result.files, items };
 }
 async function cliOrEmpty(args: string[]): Promise<string> { try { return await obsCmd(args); } catch (e) { return `error: ${(e as Error).message}`; } }
 
@@ -1001,7 +947,7 @@ function formatDocsVcsReport(vault: VaultInfo, kind: "docs_vcs_status" | "docs_c
 	return { text: [...base, `commit_plan:`, `  suggested_message: ${message}`, `commands:`, `  jj --repository ${JSON.stringify(info.repo)} diff`, `  jj --repository ${JSON.stringify(info.repo)} describe -m ${JSON.stringify(message)}`, `  jj --repository ${JSON.stringify(info.repo)} new`].join("\n"), details: { ...info, supported: true, statusOk: status.ok, current: log.text, changedFiles: files, suggestedMessage: message } };
 }
 
-export const __testing = { isVaultRelative, parseNoteRef, splitHeadingPath, findActiveVault, isInsideVault, isMutatingBash, commandTouchesVault, wikilinkRefs, headingLinkIssuesFromPage, headingPathFor, findHeadingPath, headingCandidates, resolveHeadingLink, expandHeadingLinkPlaceholders, pathTouchesForToolCall, formatPathTrajectoryStats, parseJjChangedFiles, suggestDocsCommitMessage, formatDocsVcsReport };
+export const __testing = { isVaultRelative, parseNoteRef, splitHeadingPath, findActiveVault, isInsideVault, isMutatingBash, invokesScriptInterpreter, isProtectedMutatingBash, commandTouchesVault, wikilinkRefs, headingLinkIssuesFromPage, headingPathFor, findHeadingPath, headingCandidates, resolveHeadingLink, expandHeadingLinkPlaceholders, pathTouchesForToolCall, formatPathTrajectoryStats, parseJjChangedFiles, suggestDocsCommitMessage, formatDocsVcsReport };
 
 export default function obsidianAxiExtension(pi: ExtensionAPI) {
 	pi.on("session_start", (_event, ctx) => {
@@ -1036,8 +982,8 @@ export default function obsidianAxiExtension(pi: ExtensionAPI) {
 		}
 		if (event.toolName === "bash") {
 			const command = typeof event.input.command === "string" ? event.input.command : "";
-			if (isMutatingBash(command) && commandTouchesVault(v, command, ctx.cwd)) {
-				const reason = `Mutating bash commands that touch the active Obsidian vault are blocked. Use obsidian_write for vault mutations: ${v.path}`;
+			if (commandTouchesVault(v, command, ctx.cwd)) {
+				const reason = `Bash commands that touch the active Obsidian vault are blocked. Use obsidian_read/query/report/write or fs_search for bounded vault work: ${v.path}`;
 				appendUsageRecord(v, ctx, "protected_tool_blocked", { toolName: event.toolName, reason, input: summarizeParams(event.toolName, event.input), cwd: ctx.cwd });
 				return { block: true, reason };
 			}
@@ -1082,10 +1028,10 @@ export default function obsidianAxiExtension(pi: ExtensionAPI) {
 	pi.registerTool({
 		name: "obsidian_query",
 		label: "Obsidian AXI: Query",
-		description: "Compact read-only Obsidian vault queries: home, files, folders, search, markers, tasks, backlinks, unresolved, orphans, deadends, wordcount.",
+		description: "Compact read-only Obsidian vault queries: home, files, folders, search, markers, tasks, backlinks, unresolved, orphans, deadends, wordcount. Search is backed by fs-axi semantics for bounded literal/regex results.",
 		promptSnippet: "Ask factual read-only questions about the active Obsidian vault.",
 		promptGuidelines: ["Use obsidian_query for read-only vault facts, searches, markers, tasks, backlinks, and graph hygiene.", "Use obsidian_report when you need combined context from several query kinds.", "Use vault-relative paths only."],
-		parameters: Type.Object({ kind: Type.Union([Type.Literal("home"), Type.Literal("files"), Type.Literal("folders"), Type.Literal("search"), Type.Literal("markers"), Type.Literal("tasks"), Type.Literal("links"), Type.Literal("backlinks"), Type.Literal("unresolved"), Type.Literal("orphans"), Type.Literal("deadends"), Type.Literal("wordcount")]), path: Type.Optional(Type.String()), folder: Type.Optional(Type.String()), query: Type.Optional(Type.String()), marker: Type.Optional(Type.String()), namespace: Type.Optional(Type.String()), limit: Type.Optional(Type.Number()), full: Type.Optional(Type.Boolean()) }),
+		parameters: Type.Object({ kind: Type.Union([Type.Literal("home"), Type.Literal("files"), Type.Literal("folders"), Type.Literal("search"), Type.Literal("markers"), Type.Literal("tasks"), Type.Literal("links"), Type.Literal("backlinks"), Type.Literal("unresolved"), Type.Literal("orphans"), Type.Literal("deadends"), Type.Literal("wordcount")]), path: Type.Optional(Type.String()), folder: Type.Optional(Type.String()), query: Type.Optional(Type.String()), marker: Type.Optional(Type.String()), namespace: Type.Optional(Type.String()), regex: Type.Optional(Type.Boolean()), caseSensitive: Type.Optional(Type.Boolean()), before: Type.Optional(Type.Number()), after: Type.Optional(Type.Number()), limit: Type.Optional(Type.Number()), full: Type.Optional(Type.Boolean()) }),
 		execute: instrumentTool("obsidian_query", async (_id: string, p: QueryParams, _signal, _onUpdate, ctx) => {
 			const v = findActiveVault(ctx?.cwd ?? process.cwd()); if (!v) throw new Error("No active Obsidian vault found."); if (p.path) guardVaultPath("obsidian_query", p.path); if (p.folder) guardVaultPath("obsidian_query", p.folder);
 			const limit = p.limit ?? (p.kind === "search" ? DEFAULT_SEARCH_LIMIT : DEFAULT_LIMIT);
@@ -1095,7 +1041,7 @@ export default function obsidianAxiExtension(pi: ExtensionAPI) {
 			}
 			if (p.kind === "files") { const files = listMarkdown(v).filter((f) => !p.folder || f.startsWith(p.folder)); return ok(`files: ${files.length}\nitems[${Math.min(limit, files.length)}]{path}:\n${files.slice(0, limit).map((f) => `  ${f}`).join("\n") || "  0 results"}`, { kind: p.kind, total: files.length, items: files.slice(0, limit) }); }
 			if (p.kind === "folders") { const folders = listFolders(v).filter((f) => !p.folder || dirname(f) === p.folder); return ok(`folders: ${folders.length}\nitems[${Math.min(limit, folders.length)}]{path}:\n${folders.slice(0, limit).map((f) => `  ${f}`).join("\n") || "  0 results"}`, { kind: p.kind, total: folders.length, items: folders.slice(0, limit) }); }
-			if (p.kind === "search") { if (!p.query) throw new Error("obsidian_query kind=search requires query."); const r = localSearch(v, p.query, p.folder, limit); return ok(`search:\n  query: ${p.query}\n  total: ${r.total}\n  files: ${r.files}\nitems[${r.items.length}]{path,line,preview}:\n${formatItems(r.items) || "  0 results"}` + next([`obsidian_report({kind:"reading_path",topic:"${p.query}"})`]), { kind: p.kind, ...r }); }
+			if (p.kind === "search") { if (!p.query) throw new Error("obsidian_query kind=search requires query."); const r = localSearch(v, p.query, p.folder, limit, { regex: p.regex, caseSensitive: p.caseSensitive, full: p.full }); return ok(`search:\n  query: ${p.query}\n  regex: ${p.regex === true}\n  total: ${r.total}\n  files: ${r.files}\nitems[${r.items.length}]{path,line,preview}:\n${formatItems(r.items) || "  0 results"}` + next([`obsidian_report({kind:"reading_path",topic:"${p.query}"})`]), { kind: p.kind, regex: p.regex === true, ...r }); }
 			if (p.kind === "markers") { const r = markerMatches(v, p.marker, p.namespace, limit); return ok(`markers:\n  marker: ${p.marker ?? "*"}\n  total: ${r.total}\n  files: ${r.files}\nitems[${r.items.length}]{path,line,preview}:\n${formatItems(r.items) || "  0 results"}` + next([p.marker === "DIVERGENCE" ? `obsidian_report({kind:"divergence_report"})` : `obsidian_report({kind:"marker_dashboard"})`]), { kind: p.kind, ...r }); }
 			if (p.kind === "wordcount") { if (p.path) { const t = readVaultMarkdown(v, p.path); return ok(`wordcount:\n  path: ${p.path}\n  words: ${wordCount(t)}\n  chars: ${t.length}`, { kind: p.kind, path: p.path, words: wordCount(t), chars: t.length }); } const files = listMarkdown(v); let words = 0; for (const f of files) words += wordCount(readVaultMarkdown(v, f)); return ok(`wordcount:\n  files: ${files.length}\n  words: ${words}`, { kind: p.kind, files: files.length, words }); }
 			if (p.kind === "links") { if (!p.path) throw new Error("obsidian_query kind=links requires path."); const links = wikilinks(readVaultMarkdown(v, p.path)); return ok(`links:\n  path: ${p.path}\n  total: ${links.length}\nitems[${Math.min(limit, links.length)}]{target}:\n${links.slice(0, limit).map((l) => `  ${l}`).join("\n") || "  0 results"}`, { kind: p.kind, total: links.length, items: links.slice(0, limit) }); }

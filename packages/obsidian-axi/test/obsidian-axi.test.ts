@@ -62,8 +62,20 @@ describe("bash write protection", () => {
 		expect(__testing.commandTouchesVault(vault(), `cd "${root}" && printf hi >> Docs/Guide.md`)).toBe(true);
 	});
 
-	test("does not flag harmless stderr redirection", () => {
+	test("blocks interpreter scripts that reference vault paths", () => {
+		const command = `python3 - <<'PY'\nfrom pathlib import Path\nPath('${join(root, "Overview.md")}').write_text('changed')\nPY`;
+		expect(__testing.invokesScriptInterpreter(command)).toBe(true);
+		expect(__testing.commandTouchesVault(vault(), command)).toBe(true);
+		expect(__testing.isProtectedMutatingBash(vault(), command)).toBe(true);
+		expect(__testing.pathTouchesForToolCall(vault(), "bash", { command }, root)).toMatchObject([
+			{ operation: "shell_write", path: "Overview.md", role: "command_arg" },
+		]);
+	});
+
+	test("detects read-only shell commands scoped to the vault for strict blocking", () => {
 		expect(__testing.isMutatingBash("rg foo 2>/dev/null")).toBe(false);
+		expect(__testing.isProtectedMutatingBash(vault(), "rg foo 2>/dev/null")).toBe(false);
+		expect(__testing.commandTouchesVault(vault(), `cd "${root}" && rg foo`)).toBe(true);
 	});
 });
 

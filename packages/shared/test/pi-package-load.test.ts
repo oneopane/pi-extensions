@@ -32,15 +32,24 @@ describe("Pi package extension loading", () => {
 
       expect(result.errors).toEqual([]);
       expect(loaded).toEqual([
+        "packages/fs-axi/index.ts",
         "packages/handoff/index.ts",
         "packages/hunkdiff/pi-extension/index.ts",
         "packages/improvement-kit/index.ts",
+        "packages/jujutsu-axi/index.ts",
         "packages/logseq/index.ts",
+        "packages/obsidian-axi/index.ts",
         "packages/pam/index.ts",
+        "packages/process-axi/index.ts",
         "packages/prompt-workbench/index.ts",
+        "packages/session-axi/index.ts",
+        "packages/session-transcript/index.ts",
+        "packages/web-axi/index.ts",
+        "packages/workflows/extensions/workflow.ts",
+        "packages/workspace-axi/index.ts",
       ]);
     } finally {
       await rm(agentDir, { recursive: true, force: true });
     }
-  });
+  }, 15000);
 });

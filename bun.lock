@@ -14,6 +14,19 @@
         "typebox": "^1.1.24",
       },
     },
+    "packages/fs-axi": {
+      "name": "@oneopane/pi-fs-axi",
+      "version": "0.1.0",
+      "dependencies": {
+        "@earendil-works/pi-coding-agent": "0.74.1",
+        "@oneopane/shared": "workspace:*",
+        "typebox": "^1.1.24",
+      },
+      "peerDependencies": {
+        "@earendil-works/pi-coding-agent": "*",
+        "typebox": "*",
+      },
+    },
     "packages/handoff": {
       "name": "@oneopane/handoff",
       "version": "0.0.0",
@@ -89,6 +102,7 @@
       "dependencies": {
         "@earendil-works/pi-coding-agent": "0.74.1",
         "@earendil-works/pi-tui": "0.74.1",
+        "@oneopane/shared": "workspace:*",
         "typebox": "^1.1.24",
       },
       "peerDependencies": {
@@ -109,6 +123,19 @@
         "typebox": "^1.1.24",
         "typescript": "^5.8.3",
         "zod": "^4.4.3",
+      },
+    },
+    "packages/process-axi": {
+      "name": "@oneopane/pi-process-axi",
+      "version": "0.1.0",
+      "dependencies": {
+        "@earendil-works/pi-coding-agent": "0.74.1",
+        "@oneopane/shared": "workspace:*",
+        "typebox": "^1.1.24",
+      },
+      "peerDependencies": {
+        "@earendil-works/pi-coding-agent": "*",
+        "typebox": "*",
       },
     },
     "packages/prompt-workbench": {
@@ -139,6 +166,19 @@
         "zod": "^4.4.3",
       },
     },
+    "packages/web-axi": {
+      "name": "@oneopane/pi-web-axi",
+      "version": "0.1.0",
+      "dependencies": {
+        "@earendil-works/pi-coding-agent": "0.74.1",
+        "@oneopane/shared": "workspace:*",
+        "typebox": "^1.1.24",
+      },
+      "peerDependencies": {
+        "@earendil-works/pi-coding-agent": "*",
+        "typebox": "*",
+      },
+    },
     "packages/workflows": {
       "name": "pi-dynamic-workflows",
       "version": "1.0.1",
@@ -159,6 +199,19 @@
         "@earendil-works/pi-ai": "^0.78.0",
         "@earendil-works/pi-coding-agent": "^0.78.0",
         "@earendil-works/pi-tui": "^0.78.0",
+        "typebox": "*",
+      },
+    },
+    "packages/workspace-axi": {
+      "name": "@oneopane/pi-workspace-axi",
+      "version": "0.1.0",
+      "dependencies": {
+        "@earendil-works/pi-coding-agent": "0.74.1",
+        "@oneopane/shared": "workspace:*",
+        "typebox": "^1.1.24",
+      },
+      "peerDependencies": {
+        "@earendil-works/pi-coding-agent": "*",
         "typebox": "*",
       },
     },
@@ -396,9 +449,17 @@
 
     "@oneopane/pi-dummy-model": ["@oneopane/pi-dummy-model@workspace:packages/dummy-model"],
 
+    "@oneopane/pi-fs-axi": ["@oneopane/pi-fs-axi@workspace:packages/fs-axi"],
+
     "@oneopane/pi-jujutsu-axi": ["@oneopane/pi-jujutsu-axi@workspace:packages/jujutsu-axi"],
 
     "@oneopane/pi-obsidian-axi": ["@oneopane/pi-obsidian-axi@workspace:packages/obsidian-axi"],
+
+    "@oneopane/pi-process-axi": ["@oneopane/pi-process-axi@workspace:packages/process-axi"],
+
+    "@oneopane/pi-web-axi": ["@oneopane/pi-web-axi@workspace:packages/web-axi"],
+
+    "@oneopane/pi-workspace-axi": ["@oneopane/pi-workspace-axi@workspace:packages/workspace-axi"],
 
     "@oneopane/prompt-workbench": ["@oneopane/prompt-workbench@workspace:packages/prompt-workbench"],
 
@@ -939,8 +1000,6 @@
     "@oneopane/pi-dummy-model/typebox": ["typebox@1.1.38", "", {}, "sha512-pZ0aQPmMmXoUvSbeuWf/Hzsc+avNw/Zd6VeE8CFgkVGWyuHPJvqeJJDeJqLve+K70LvjYIoleGcoJHPT17cWoA=="],
 
     "@oneopane/prompt-workbench/typebox": ["typebox@1.1.38", "", {}, "sha512-pZ0aQPmMmXoUvSbeuWf/Hzsc+avNw/Zd6VeE8CFgkVGWyuHPJvqeJJDeJqLve+K70LvjYIoleGcoJHPT17cWoA=="],
-
-    "@oneopane/shared/typebox": ["typebox@1.1.38", "", {}, "sha512-pZ0aQPmMmXoUvSbeuWf/Hzsc+avNw/Zd6VeE8CFgkVGWyuHPJvqeJJDeJqLve+K70LvjYIoleGcoJHPT17cWoA=="],
 
     "@opentui/core/diff": ["diff@8.0.2", "", {}, "sha512-sSuxWU5j5SR9QQji/o2qMvqRNYRDOcBTgsJ/DeCf4iSN4gW+gNMXM7wFIP+fdXZxoNiAnHUTGjCr+TSWXdRDKg=="],
 
