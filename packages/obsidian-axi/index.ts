@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -16,7 +16,7 @@ interface NoteRef { path: string; heading?: string; headingPath: string[]; headi
 interface HeadingLinkIssue { path: string; line: number; target: string; heading?: string; headingPath?: string[]; issue: "missing_page" | "missing_heading" | "heading_search" }
 type ReadParams = { path: string; mode?: "full" | "outline" | "sections" | "section" | "context"; heading?: string; includeSubsections?: boolean; beforeLines?: number; afterLines?: number; maxChars?: number; full?: boolean };
 type QueryParams = { kind: "home" | "files" | "folders" | "search" | "markers" | "tasks" | "links" | "backlinks" | "unresolved" | "orphans" | "deadends" | "wordcount"; path?: string; folder?: string; query?: string; marker?: string; namespace?: string; limit?: number; full?: boolean };
-type ReportParams = { kind: "page_context" | "impact" | "namespace_summary" | "marker_dashboard" | "status_report" | "divergence_report" | "reading_path" | "route_suggestion" | "post_write_summary" | "docs_contract_check" | "spec_implementation_map" | "marker_lifecycle_check" | "vault_protocol_check" | "usage_stats" | "suggestion_stats" | "safety_stats" | "path_trajectory_stats" | "heading_resolver" | "format_heading_links"; path?: string; topic?: string; namespace?: string; content?: string; limit?: number; full?: boolean };
+type ReportParams = { kind: "page_context" | "impact" | "namespace_summary" | "marker_dashboard" | "status_report" | "divergence_report" | "reading_path" | "route_suggestion" | "post_write_summary" | "docs_contract_check" | "spec_implementation_map" | "marker_lifecycle_check" | "vault_protocol_check" | "usage_stats" | "suggestion_stats" | "safety_stats" | "path_trajectory_stats" | "docs_vcs_status" | "docs_commit_plan" | "heading_resolver" | "format_heading_links"; path?: string; topic?: string; namespace?: string; content?: string; limit?: number; full?: boolean };
 type WriteParams = { action: "create" | "append" | "prepend" | "rename" | "move" | "set_property" | "remove_property" | "task_update" | "insert_section" | "replace_section" | "extract_section"; path: string; to?: string; content?: string; heading?: string; property?: string; value?: string; line?: number; status?: string; confirm?: boolean; createIfMissing?: boolean; dryRun?: boolean; full?: boolean };
 
 const RUN_TIMEOUT_MS = 30_000;
@@ -968,8 +968,40 @@ function lineRangeLabel(start: number, end: number): string { return start === e
 function textPart(result: { content?: Array<{ type: string; text?: string }> }): string {
 	return result.content?.filter((part) => part.type === "text").map((part) => part.text ?? "").join("\n") ?? "";
 }
+function runJj(vault: VaultInfo, args: string[]): { ok: boolean; text: string } {
+	const result = spawnSync("jj", ["--repository", vault.path, ...args], { encoding: "utf-8" });
+	const text = `${result.stdout ?? ""}${result.stderr ?? ""}`.trim();
+	return { ok: result.status === 0, text: text || (result.error ? result.error.message : "") };
+}
+function docsVcsInfo(vault: VaultInfo): { vcs: "jj" | "git" | "none"; repo: string } {
+	if (existsSync(join(vault.path, ".jj"))) return { vcs: "jj", repo: vault.path };
+	if (existsSync(join(vault.path, ".git"))) return { vcs: "git", repo: vault.path };
+	return { vcs: "none", repo: vault.path };
+}
+function parseJjChangedFiles(status: string): string[] {
+	return status.split(/\r?\n/).map((line) => line.match(/^\s*[AMDRC?!~]{1,2}\s+(.+)$/)?.[1]?.trim()).filter((x): x is string => Boolean(x));
+}
+function suggestDocsCommitMessage(files: string[], topic?: string): string {
+	if (topic?.trim()) return `docs: ${topic.trim()}`;
+	if (!files.length) return "docs: update notes";
+	const namespaces = [...new Set(files.map((f) => f.split("/")[0]).filter((part) => part && part.endsWith(".md") === false))];
+	if (namespaces.length === 1) return `docs: update ${namespaces[0].toLowerCase()}`;
+	if (files.length === 1) return `docs: update ${files[0].replace(/\.md$/i, "").split("/").at(-1)?.toLowerCase() ?? "note"}`;
+	return "docs: update vault notes";
+}
+function formatDocsVcsReport(vault: VaultInfo, kind: "docs_vcs_status" | "docs_commit_plan", topic?: string, limit = DEFAULT_LIMIT): { text: string; details: Record<string, unknown> } {
+	const info = docsVcsInfo(vault);
+	if (info.vcs !== "jj") return { text: [`docs_vcs:`, `  repo: ${info.repo}`, `  vcs: ${info.vcs}`, `  supported: false`, `  note: docs commit planning currently supports jj vault repos`].join("\n"), details: { ...info, supported: false } };
+	const status = runJj(vault, ["status", "--no-pager"]);
+	const log = runJj(vault, ["log", "--no-pager", "-r", "@", "-n", "1", "--template", "change_id.short() ++ \" \" ++ commit_id.short() ++ \" \" ++ description.first_line() ++ \"\\n\""]);
+	const files = parseJjChangedFiles(status.text);
+	const message = suggestDocsCommitMessage(files, topic);
+	const base = [`docs_vcs:`, `  repo: ${info.repo}`, `  vcs: jj`, `  status_ok: ${status.ok}`, `  current: ${log.text || "unknown"}`, `  changed_files: ${files.length}`, `files[${Math.min(limit, files.length)}]{path}:`, ...(files.length ? files.slice(0, limit).map((f) => `  ${f}`) : ["  0 results"]), `status: |-`, ...formatRawBlock(status.text || "The working copy has no changes.", limit, false)];
+	if (kind === "docs_vcs_status") return { text: base.join("\n") + next([`obsidian_report({kind:"docs_commit_plan"})`]), details: { ...info, supported: true, statusOk: status.ok, current: log.text, changedFiles: files } };
+	return { text: [...base, `commit_plan:`, `  suggested_message: ${message}`, `commands:`, `  jj --repository ${JSON.stringify(info.repo)} diff`, `  jj --repository ${JSON.stringify(info.repo)} describe -m ${JSON.stringify(message)}`, `  jj --repository ${JSON.stringify(info.repo)} new`].join("\n"), details: { ...info, supported: true, statusOk: status.ok, current: log.text, changedFiles: files, suggestedMessage: message } };
+}
 
-export const __testing = { isVaultRelative, parseNoteRef, splitHeadingPath, findActiveVault, isInsideVault, isMutatingBash, commandTouchesVault, wikilinkRefs, headingLinkIssuesFromPage, headingPathFor, findHeadingPath, headingCandidates, resolveHeadingLink, expandHeadingLinkPlaceholders, pathTouchesForToolCall, formatPathTrajectoryStats };
+export const __testing = { isVaultRelative, parseNoteRef, splitHeadingPath, findActiveVault, isInsideVault, isMutatingBash, commandTouchesVault, wikilinkRefs, headingLinkIssuesFromPage, headingPathFor, findHeadingPath, headingCandidates, resolveHeadingLink, expandHeadingLinkPlaceholders, pathTouchesForToolCall, formatPathTrajectoryStats, parseJjChangedFiles, suggestDocsCommitMessage, formatDocsVcsReport };
 
 export default function obsidianAxiExtension(pi: ExtensionAPI) {
 	pi.on("session_start", (_event, ctx) => {
@@ -1121,17 +1153,17 @@ export default function obsidianAxiExtension(pi: ExtensionAPI) {
 			else if (p.action === "rename" || p.action === "move") { if (!p.to) throw new Error(`obsidian_write action=${p.action} requires to.`); const toAbs = vaultFile(v, p.to); if (existsSync(toAbs)) throw new Error(`Destination already exists: ${p.to}`); mkdirSync(dirname(toAbs), { recursive: true }); renameSync(abs, toAbs); changed = true; summary = `${p.action}d ${p.path} to ${p.to}`; previewTitle = summary; previewContent = `${p.path}\n=> ${p.to}`; }
 			else if (p.action === "extract_section") { if (!p.heading || !p.to) throw new Error("obsidian_write action=extract_section requires heading and to."); const toAbs = vaultFile(v, p.to); if (existsSync(toAbs)) throw new Error(`Destination already exists: ${p.to}`); const old = readVaultMarkdown(v, p.path); const r = findSectionRange(old, p.heading, false); const lines = r.lines; const section = lines.slice(r.start - 1, r.end).join("\n"); lines.splice(r.start - 1, r.end - r.start + 1, `![[${p.to.replace(/\.md$/i, "")}]]`); writeVaultMarkdown(v, p.to, ensureTrailingNewline(section)); writeVaultMarkdown(v, p.path, ensureTrailingNewline(lines.join("\n"))); changed = true; summary = `extracted section ${r.heading.title} to ${p.to}`; previewTitle = `extracted lines ${lineRangeLabel(r.start, r.end)} to ${p.to}`; previewContent = section; }
 			const outPath = (p.action === "rename" || p.action === "move") && p.to ? p.to : p.path; if (changed) appendAuditRecord(v, ctx, toolCallId, p, outPath, summary); const text = readVaultMarkdown(v, outPath); const unresolved = unresolvedFromPage(v, text); const heads = parseHeadings(text);
-			return ok([`write:`, `  changed: ${changed}`, `  action: ${p.action}`, `  path: ${outPath}`, `  summary: ${summary}`, ...formatMutationPreview(previewTitle, previewContent, p.full), `post_write:`, `  words: ${wordCount(text)}`, `  headings: ${heads.length}`, `  unresolved_from_page: ${unresolved.length}`, ...(unresolved.length ? [`unresolved[${Math.min(DEFAULT_LIMIT, unresolved.length)}]{target}:`, ...unresolved.slice(0, DEFAULT_LIMIT).map((u) => `  ${u}`)] : []), `outline[${Math.min(10, heads.length)}]{line,level,title}:`, ...heads.slice(0, 10).map((h) => `  ${h.line},${h.level},${h.title}`)].join("\n") + next([`obsidian_report({kind:"post_write_summary",path:"${outPath}"})`, `obsidian_report({kind:"page_context",path:"${outPath}"})`]), { action: p.action, path: outPath, sourcePath: p.path, destinationPath: p.to, changed, auditPath: changed ? displayLogPath(v, "pi-mutations.jsonl") : undefined, mutationPreview: { title: previewTitle, content: previewContent }, headingLinkExpansions, unresolved, headings: heads });
+			return ok([`write:`, `  changed: ${changed}`, `  action: ${p.action}`, `  path: ${outPath}`, `  summary: ${summary}`, ...formatMutationPreview(previewTitle, previewContent, p.full), `post_write:`, `  words: ${wordCount(text)}`, `  headings: ${heads.length}`, `  unresolved_from_page: ${unresolved.length}`, ...(unresolved.length ? [`unresolved[${Math.min(DEFAULT_LIMIT, unresolved.length)}]{target}:`, ...unresolved.slice(0, DEFAULT_LIMIT).map((u) => `  ${u}`)] : []), `outline[${Math.min(10, heads.length)}]{line,level,title}:`, ...heads.slice(0, 10).map((h) => `  ${h.line},${h.level},${h.title}`)].join("\n") + next([`obsidian_report({kind:"post_write_summary",path:"${outPath}"})`, `obsidian_report({kind:"page_context",path:"${outPath}"})`, `obsidian_report({kind:"docs_commit_plan"})`]), { action: p.action, path: outPath, sourcePath: p.path, destinationPath: p.to, changed, auditPath: changed ? displayLogPath(v, "pi-mutations.jsonl") : undefined, mutationPreview: { title: previewTitle, content: previewContent }, headingLinkExpansions, unresolved, headings: heads });
 		}),
 	});
 
 	pi.registerTool({
 		name: "obsidian_report",
 		label: "Obsidian AXI: Report",
-		description: "Combined Obsidian vault reports: page_context, impact, marker_dashboard, status_report, namespace_summary, divergence_report, reading_path, route_suggestion, post_write_summary, docs_contract_check, spec_implementation_map, marker_lifecycle_check, vault_protocol_check, usage_stats, suggestion_stats, safety_stats, path_trajectory_stats.",
+		description: "Combined Obsidian vault reports: page_context, impact, marker_dashboard, status_report, namespace_summary, divergence_report, reading_path, route_suggestion, post_write_summary, docs_contract_check, spec_implementation_map, marker_lifecycle_check, vault_protocol_check, usage_stats, suggestion_stats, safety_stats, path_trajectory_stats, docs_vcs_status, docs_commit_plan.",
 		promptSnippet: "Get combined compact Obsidian context before editing, refactoring, or planning.",
 		promptGuidelines: ["Use obsidian_report when multiple read-only facts are needed together, especially before editing or reorganizing notes.", "Use page_context before substantial edits to a page and impact before rename/move/extract operations.", "Reports are read-only."],
-		parameters: Type.Object({ kind: Type.Union([Type.Literal("page_context"), Type.Literal("impact"), Type.Literal("namespace_summary"), Type.Literal("marker_dashboard"), Type.Literal("divergence_report"), Type.Literal("status_report"), Type.Literal("reading_path"), Type.Literal("route_suggestion"), Type.Literal("post_write_summary"), Type.Literal("docs_contract_check"), Type.Literal("spec_implementation_map"), Type.Literal("marker_lifecycle_check"), Type.Literal("vault_protocol_check"), Type.Literal("usage_stats"), Type.Literal("suggestion_stats"), Type.Literal("safety_stats"), Type.Literal("path_trajectory_stats"), Type.Literal("heading_resolver"), Type.Literal("format_heading_links")]), path: Type.Optional(Type.String()), topic: Type.Optional(Type.String()), namespace: Type.Optional(Type.String()), content: Type.Optional(Type.String()), limit: Type.Optional(Type.Number()), full: Type.Optional(Type.Boolean()) }),
+		parameters: Type.Object({ kind: Type.Union([Type.Literal("page_context"), Type.Literal("impact"), Type.Literal("namespace_summary"), Type.Literal("marker_dashboard"), Type.Literal("divergence_report"), Type.Literal("status_report"), Type.Literal("reading_path"), Type.Literal("route_suggestion"), Type.Literal("post_write_summary"), Type.Literal("docs_contract_check"), Type.Literal("spec_implementation_map"), Type.Literal("marker_lifecycle_check"), Type.Literal("vault_protocol_check"), Type.Literal("usage_stats"), Type.Literal("suggestion_stats"), Type.Literal("safety_stats"), Type.Literal("path_trajectory_stats"), Type.Literal("docs_vcs_status"), Type.Literal("docs_commit_plan"), Type.Literal("heading_resolver"), Type.Literal("format_heading_links")]), path: Type.Optional(Type.String()), topic: Type.Optional(Type.String()), namespace: Type.Optional(Type.String()), content: Type.Optional(Type.String()), limit: Type.Optional(Type.Number()), full: Type.Optional(Type.Boolean()) }),
 		execute: instrumentTool("obsidian_report", async (_id: string, p: ReportParams, _signal, _onUpdate, ctx) => {
 			const v = findActiveVault(ctx?.cwd ?? process.cwd()); if (!v) throw new Error("No active Obsidian vault found."); if (p.path) { guardVaultPath("obsidian_report", p.path); const ref = parseNoteRef(p.path); p = { ...p, path: ref.path, topic: p.topic ?? ref.heading }; } const limit = p.limit ?? DEFAULT_LIMIT;
 			if (p.kind === "page_context" || p.kind === "impact" || p.kind === "post_write_summary") {
@@ -1203,6 +1235,10 @@ export default function obsidianAxiExtension(pi: ExtensionAPI) {
 			if (p.kind === "path_trajectory_stats") {
 				const report = formatPathTrajectoryStats(v, limit);
 				return ok(report.text + next([`obsidian_report({kind:"usage_stats"})`]), { kind: p.kind, ...report.details });
+			}
+			if (p.kind === "docs_vcs_status" || p.kind === "docs_commit_plan") {
+				const report = formatDocsVcsReport(v, p.kind, p.topic, limit);
+				return ok(report.text, { kind: p.kind, ...report.details });
 			}
 			if (p.kind === "reading_path") {
 				if (!p.topic) throw new Error("obsidian_report kind=reading_path requires topic."); const r = localSearch(v, p.topic, undefined, limit); return ok(`reading_path:\n  topic: ${p.topic}\n  candidates: ${r.total}\nitems[${r.items.length}]{path,line,preview}:\n${formatItems(r.items) || "  0 results"}`, { kind: p.kind, ...r });

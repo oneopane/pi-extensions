@@ -74,6 +74,15 @@ describe("heading link formatting", () => {
 	});
 });
 
+describe("docs vcs reports", () => {
+	test("parses jj status rows and suggests docs messages", () => {
+		expect(__testing.parseJjChangedFiles("M Overview.md\nA Docs/Guide.md\nThe working copy has no changes.")).toEqual(["Overview.md", "Docs/Guide.md"]);
+		expect(__testing.suggestDocsCommitMessage(["Docs/Guide.md"], undefined)).toBe("docs: update docs");
+		expect(__testing.suggestDocsCommitMessage(["Overview.md"], undefined)).toBe("docs: update overview");
+		expect(__testing.suggestDocsCommitMessage(["Overview.md"], "clarify overview")).toBe("docs: clarify overview");
+	});
+});
+
 describe("path trajectory telemetry", () => {
 	test("classifies obsidian and shell path touches", () => {
 		expect(__testing.pathTouchesForToolCall(vault(), "obsidian_read", { path: "Docs/Guide.md#Install" }, root)).toMatchObject([

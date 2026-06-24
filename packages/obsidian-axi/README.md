@@ -6,7 +6,7 @@ Tools:
 
 - `obsidian_read` — read full notes, outlines, section lists, one section, or heading context.
 - `obsidian_query` — compact read-only vault queries: home, files, folders, search, markers, tasks, backlinks, unresolved, orphans, deadends, wordcount.
-- `obsidian_report` — combined context reports: page context, impact, marker dashboard, status, namespace summary, divergence report, reading path, route suggestion, post-write summary, docs contract checks, spec implementation maps, marker lifecycle checks, vault protocol checks, heading resolver, heading-link formatter, usage stats, suggestion stats, safety stats, and path trajectory stats.
+- `obsidian_report` — combined context reports: page context, impact, marker dashboard, status, namespace summary, divergence report, reading path, route suggestion, post-write summary, docs contract checks, spec implementation maps, marker lifecycle checks, vault protocol checks, docs VCS status/commit planning, heading resolver, heading-link formatter, usage stats, suggestion stats, safety stats, and path trajectory stats.
 - `obsidian_write` — one consolidated mutation tool for explicit writes only.
 
 ## Vault resolution
@@ -73,7 +73,16 @@ Ambiguous or missing page/heading targets fail before mutation and return candid
 
 After every successful write, the tool appends a JSONL audit record with timestamp, vault id/path, Pi session metadata, tool call id, action, affected paths, output path, and summary. By default logs live outside the vault/repo at `~/.pi/obsidian-axi/vaults/<vault-id>-<path-hash>/pi-mutations.jsonl` so VCS cleanup commands do not touch generated audit state. Set `PI_OBSIDIAN_AXI_LOG_LOCATION=vault` to opt back into `.obsidian/pi-mutations.jsonl`. Dry runs and no-ops are not audited.
 
-After every successful write, the tool returns the mutation preview plus a compact post-write summary with word/headline counts, unresolved links from the affected page, outline context, and next-step suggestions for `obsidian_report({kind:"post_write_summary"})` and `page_context`.
+After every successful write, the tool returns the mutation preview plus a compact post-write summary with word/headline counts, unresolved links from the affected page, outline context, and next-step suggestions for `obsidian_report({kind:"post_write_summary"})`, `page_context`, and `docs_commit_plan`.
+
+## Docs repo VCS ergonomics
+
+When the active vault is also a Jujutsu repository, use:
+
+- `obsidian_report({kind:"docs_vcs_status"})` to show the docs repo working-copy status, changed files, and current change.
+- `obsidian_report({kind:"docs_commit_plan"})` to add a suggested docs commit message and copyable `jj --repository <vault> ...` commands.
+
+Pass `topic:"..."` to `docs_commit_plan` to seed the suggested `docs: ...` message. These reports are read-only; they do not describe, commit, or create changes.
 
 ## Usage telemetry
 
