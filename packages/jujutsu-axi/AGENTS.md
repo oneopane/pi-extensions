@@ -8,10 +8,11 @@
 
 Do not mirror Obsidian's tool surface. Jujutsu tools should model change management:
 
-- inspect workspace state;
-- analyze changed files and session ownership;
-- plan safe commits/splits;
+- inspect repository/workspace state through compact dashboards;
+- analyze changed files and session/workspace ownership;
+- plan safe commits/splits and workspace merges;
 - commit only explicit safe filesets;
+- make workspace selection/creation/merge phases ergonomic but guarded;
 - refuse ambiguous shared-path session commits.
 
 ## Safety

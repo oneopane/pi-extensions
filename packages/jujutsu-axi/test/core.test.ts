@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { parseStatus, commandString, classifyOwnership, isJjShellCommand, type TouchRecord } from "../src/core";
+import { parseStatus, commandString, classifyOwnership, isJjShellCommand, parseWorkspaceList, splitChangeRange, type TouchRecord } from "../src/core";
 import { __testing } from "../index";
 
 describe("jj parsers and formatting", () => {
@@ -19,6 +19,19 @@ describe("jj parsers and formatting", () => {
     expect(isJjShellCommand("cd repo && jj commit -m hi")).toBe(true);
     expect(isJjShellCommand("/opt/homebrew/bin/jj log")).toBe(true);
     expect(isJjShellCommand("echo jj status")).toBe(false);
+  });
+
+  test("parses workspace list rows tolerantly", () => {
+    expect(parseWorkspaceList("default: /repo/main (current)\ndocs: /repo/docs\nstale: /missing/path (stale)")).toEqual([
+      { name: "default", path: "/repo/main", current: true, stale: false, raw: "default: /repo/main (current)" },
+      { name: "docs", path: "/repo/docs", current: false, stale: false, raw: "docs: /repo/docs" },
+      { name: "stale", path: "/missing/path", current: false, stale: true, raw: "stale: /missing/path (stale)" },
+    ]);
+  });
+
+  test("splits jj change ranges for merge plans", () => {
+    expect(splitChangeRange("abc::def")).toEqual({ first: "abc", last: "def" });
+    expect(splitChangeRange("solo")).toEqual({ first: "solo", last: "solo" });
   });
 });
 
@@ -40,12 +53,41 @@ describe("path ownership", () => {
       ["c.ts", "unattributed"],
     ]);
   });
+
+  test("classifies workspace ownership when session ownership is absent", () => {
+    const touches: TouchRecord[] = [
+      { version: 1, timestamp: 1, repoRoot: "/r", workspaceName: "w1", toolName: "jj_workspace_create", operation: "workspace_create", paths: ["a.ts", "shared.ts"] },
+      { version: 1, timestamp: 2, repoRoot: "/r", workspaceName: "w2", toolName: "jj_workspace_create", operation: "workspace_create", paths: ["b.ts", "shared.ts"] },
+    ];
+    expect(classifyOwnership([
+      { status: "M", path: "a.ts" },
+      { status: "M", path: "b.ts" },
+      { status: "M", path: "shared.ts" },
+    ], touches, undefined, "w1").map((r) => [r.path, r.ownership])).toEqual([
+      ["a.ts", "current_workspace"],
+      ["b.ts", "other_workspace"],
+      ["shared.ts", "shared_path"],
+    ]);
+  });
 });
 
-describe("message suggestions", () => {
+describe("message suggestions and dashboard compatibility", () => {
   test("suggests domain messages", () => {
     expect(__testing.suggestMessage(["packages/workflows/index.ts"])).toBe("workflow: update orchestration");
     expect(__testing.suggestMessage(["README.md"])).toBe("docs: update documentation");
     expect(__testing.suggestMessage(["x.ts"], "feat: custom")).toBe("feat: custom");
+  });
+
+  test("maps legacy workspace scopes to dashboard views", () => {
+    expect(__testing.workspaceScopeToDashboardView()).toBe("current");
+    expect(__testing.workspaceScopeToDashboardView("summary")).toBe("current");
+    expect(__testing.workspaceScopeToDashboardView("merge_survey")).toBe("merge_survey");
+  });
+
+  test("orders workspace ranges by explicit merge order", () => {
+    expect(__testing.orderWorkspaceRanges([
+      { workspace: "b", range: "b1" },
+      { workspace: "a", range: "a1" },
+    ], ["a", "b"]).map((r) => r.workspace)).toEqual(["a", "b"]);
   });
 });

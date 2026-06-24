@@ -27,7 +27,8 @@
     ],
     "skills": [
       "./packages/hunkdiff/skills",
-      "./packages/logseq/skills"
+      "./packages/logseq/skills",
+      "./packages/jujutsu-axi/skills"
     ],
     "prompts": [
       "./commands"

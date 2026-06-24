@@ -2,15 +2,23 @@
 
 Session-aware AXI-style Pi tools for safe Jujutsu workflows.
 
+See `DESIGN.md` for the workspace ergonomics roadmap, including cross-workspace merge/linearization design based on the duplicate-then-rebase workflow.
+
 Tools:
 
-- `jj_workspace` — compact workspace dashboard for status, log, bookmarks, and operations.
-- `jj_changes` — changed-file inventory, diffs, and path/session ownership grouping.
-- `jj_plan` — read-only commit/split/describe/handoff planning with exact commands.
+- Bundled skill: `jujutsu-vcs` — extension-specific agent guidance for using the safe `jj_*` tool surface.
+- `jj_dashboard` — read-only status+diff dashboard, logs/bookmarks/ops, workspace overview/health, and merge survey/status views.
+- `jj_workspace` — compatibility alias for older current-workspace dashboard calls.
+- `jj_changes` — changed-file inventory, diffs, and path/session/workspace ownership grouping.
+- `jj_plan` — read-only commit/split/describe/handoff and workspace-merge planning with exact commands where possible.
+- `jj_workspace_select` — bind the current Pi session to a validated Jujutsu workspace.
+- `jj_workspace_create` — guarded task workspace creation with `dryRun:true`/`confirm:true` safety.
+- `jj_workspace_merge` — guarded phase runner for reviewed workspace merge plans.
+- `jj_conflicts` — read-only conflict list/context/ready dashboard.
 - `jj_commit` — high-level safe `jj commit -m ... [FILESETS]...` helper.
-- `jj_change` — lower-level `describe`, `new`, and future change-shaping helpers.
+- `jj_change` — lower-level `describe`, `new`, and guarded change-shaping helpers.
 
-The package is intentionally centered on Jujutsu change management rather than a generic read/write split. The main goal is helping agents commit the changes they made without accidentally committing unrelated session work.
+The package is intentionally centered on Jujutsu change management rather than a generic read/write split. The main goal is helping agents understand, commit, and merge workspace work without accidentally crossing session/workspace boundaries.
 
 ## Safety
 
@@ -41,8 +49,8 @@ Example project config:
 }
 ```
 
-## Session attribution
+## Workspace attribution
 
-MVP attribution is path-level and stored outside repositories under `~/.pi/jujutsu-axi/repos/<repo-hash>/path-touches.jsonl`.
+MVP attribution is path-level and stored outside repositories under `~/.pi/jujutsu-axi/repos/<repo-hash>/path-touches.jsonl`. Workspace selection and merge plans are also stored outside repositories under the same Pi-owned repo log directory.
 
-Hunk-level attribution is future work.
+Hunk-level attribution and complete duplicate-output substitution for complex cross-workspace merges are future work.
