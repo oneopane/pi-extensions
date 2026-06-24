@@ -12,11 +12,11 @@ interface VaultInfo { id: string; path: string }
 interface RunResult { stdout: string; stderr: string; code: number }
 interface Heading { level: number; title: string; line: number; endLine: number; slug: string }
 interface MatchItem { path: string; line: number; preview: string }
-interface NoteRef { path: string; heading?: string }
-interface HeadingLinkIssue { path: string; line: number; target: string; heading?: string; issue: "missing_page" | "missing_heading" }
+interface NoteRef { path: string; heading?: string; headingPath: string[]; headingSearch?: boolean }
+interface HeadingLinkIssue { path: string; line: number; target: string; heading?: string; headingPath?: string[]; issue: "missing_page" | "missing_heading" | "heading_search" }
 type ReadParams = { path: string; mode?: "full" | "outline" | "sections" | "section" | "context"; heading?: string; includeSubsections?: boolean; beforeLines?: number; afterLines?: number; maxChars?: number; full?: boolean };
 type QueryParams = { kind: "home" | "files" | "folders" | "search" | "markers" | "tasks" | "links" | "backlinks" | "unresolved" | "orphans" | "deadends" | "wordcount"; path?: string; folder?: string; query?: string; marker?: string; namespace?: string; limit?: number; full?: boolean };
-type ReportParams = { kind: "page_context" | "impact" | "namespace_summary" | "marker_dashboard" | "status_report" | "divergence_report" | "reading_path" | "route_suggestion" | "post_write_summary" | "docs_contract_check" | "spec_implementation_map" | "marker_lifecycle_check" | "vault_protocol_check" | "usage_stats" | "suggestion_stats" | "safety_stats" | "path_trajectory_stats"; path?: string; topic?: string; namespace?: string; content?: string; limit?: number; full?: boolean };
+type ReportParams = { kind: "page_context" | "impact" | "namespace_summary" | "marker_dashboard" | "status_report" | "divergence_report" | "reading_path" | "route_suggestion" | "post_write_summary" | "docs_contract_check" | "spec_implementation_map" | "marker_lifecycle_check" | "vault_protocol_check" | "usage_stats" | "suggestion_stats" | "safety_stats" | "path_trajectory_stats" | "heading_resolver" | "format_heading_links"; path?: string; topic?: string; namespace?: string; content?: string; limit?: number; full?: boolean };
 type WriteParams = { action: "create" | "append" | "prepend" | "rename" | "move" | "set_property" | "remove_property" | "task_update" | "insert_section" | "replace_section" | "extract_section"; path: string; to?: string; content?: string; heading?: string; property?: string; value?: string; line?: number; status?: string; confirm?: boolean; createIfMissing?: boolean; dryRun?: boolean; full?: boolean };
 
 const RUN_TIMEOUT_MS = 30_000;
@@ -87,9 +87,15 @@ async function obsCmd(args: string[]): Promise<string> {
 	return (stdout.trim() || stderr.trim()).trim();
 }
 
+function splitHeadingPath(raw: string): string[] {
+	return raw.split("#").map((part) => decodeURIComponent(part).trim()).filter(Boolean);
+}
 function parseNoteRef(path: string): NoteRef {
 	const [notePath, ...headingParts] = path.split("#");
-	return { path: notePath, heading: headingParts.length ? decodeURIComponent(headingParts.join("#")).trim() || undefined : undefined };
+	const headingRaw = headingParts.join("#");
+	const headingSearch = notePath === "" && headingRaw.startsWith("#");
+	const headingPath = headingSearch ? [] : splitHeadingPath(headingRaw);
+	return { path: notePath, heading: headingPath.at(-1), headingPath, headingSearch };
 }
 function isVaultRelative(path: string): boolean {
 	const ref = parseNoteRef(path);
@@ -772,13 +778,34 @@ function findHeading(headings: Heading[], heading: string): Heading | undefined 
 	const q = heading.toLowerCase();
 	return headings.find((h) => h.title.toLowerCase() === q) ?? headings.find((h) => h.title.toLowerCase().includes(q));
 }
+function headingPathFor(headings: Heading[], heading: Heading): string[] {
+	const ancestors: Heading[] = [];
+	for (let i = headings.findIndex((h) => h.line === heading.line) - 1; i >= 0; i--) {
+		const h = headings[i];
+		if (h.level < heading.level && !ancestors.some((a) => a.level <= h.level)) ancestors.unshift(h);
+	}
+	return [...ancestors.map((h) => h.title), heading.title];
+}
+function findHeadingPath(headings: Heading[], headingPath: string[]): Heading | undefined {
+	if (headingPath.length === 0) return undefined;
+	const norm = (s: string) => s.toLowerCase();
+	const candidates = headings.filter((h) => norm(h.title) === norm(headingPath.at(-1) ?? ""));
+	for (const candidate of candidates) {
+		const actual = headingPathFor(headings, candidate).slice(-headingPath.length).map(norm);
+		if (actual.join("#") === headingPath.map(norm).join("#")) return candidate;
+	}
+	return headingPath.length === 1 ? findHeading(headings, headingPath[0]) : undefined;
+}
 function wordCount(text: string): number { return (text.match(/\b\S+\b/g) ?? []).length; }
 function wikilinks(text: string): string[] { return [...text.matchAll(/(?<!!)\[\[([^\]|#]+)(?:[#|][^\]]*)?\]\]/g)].map((m) => m[1]); }
-function wikilinkRefs(text: string): Array<{ target: string; heading?: string; line: number }> {
-	const refs: Array<{ target: string; heading?: string; line: number }> = [];
+function wikilinkRefs(text: string): Array<{ target?: string; heading?: string; headingPath: string[]; headingSearch?: boolean; line: number }> {
+	const refs: Array<{ target?: string; heading?: string; headingPath: string[]; headingSearch?: boolean; line: number }> = [];
 	const lines = text.split(/\r?\n/);
 	for (let i = 0; i < lines.length; i++) {
-		for (const m of lines[i].matchAll(/(?<!!)\[\[([^\]|#]+)(?:#([^\]|]+))?(?:\|[^\]]*)?\]\]/g)) refs.push({ target: m[1], heading: m[2]?.trim(), line: i + 1 });
+		for (const m of lines[i].matchAll(/(?<!!)\[\[([^\]|]*)(?:\|[^\]]*)?\]\]/g)) {
+			const ref = parseNoteRef(m[1]);
+			refs.push({ target: ref.path || undefined, heading: ref.heading, headingPath: ref.headingPath, headingSearch: ref.headingSearch, line: i + 1 });
+		}
 	}
 	return refs;
 }
@@ -790,11 +817,49 @@ function resolveLinkPath(vault: VaultInfo, target: string): string | undefined {
 function headingLinkIssuesFromPage(vault: VaultInfo, path: string, text: string): HeadingLinkIssue[] {
 	const issues: HeadingLinkIssue[] = [];
 	for (const ref of wikilinkRefs(text)) {
-		const linkPath = resolveLinkPath(vault, ref.target);
-		if (!linkPath) { issues.push({ path, line: ref.line, target: ref.target, heading: ref.heading, issue: "missing_page" }); continue; }
-		if (ref.heading && !findHeading(parseHeadings(readVaultMarkdown(vault, linkPath)), ref.heading)) issues.push({ path, line: ref.line, target: ref.target, heading: ref.heading, issue: "missing_heading" });
+		if (ref.headingSearch) { issues.push({ path, line: ref.line, target: ref.target ?? "", heading: ref.heading, headingPath: ref.headingPath, issue: "heading_search" }); continue; }
+		const linkPath = ref.target ? resolveLinkPath(vault, ref.target) : path;
+		if (!linkPath) { issues.push({ path, line: ref.line, target: ref.target ?? "", heading: ref.heading, headingPath: ref.headingPath, issue: "missing_page" }); continue; }
+		if (ref.headingPath.length && !findHeadingPath(parseHeadings(readVaultMarkdown(vault, linkPath)), ref.headingPath)) issues.push({ path, line: ref.line, target: ref.target ?? path, heading: ref.heading, headingPath: ref.headingPath, issue: "missing_heading" });
 	}
 	return issues;
+}
+function canonicalNoteLinkPath(path: string): string { return path.replace(/\.md$/i, ""); }
+function canonicalHeadingLink(path: string, headings: Heading[], heading: Heading): string {
+	let hp = headingPathFor(headings, heading);
+	if (hp.length > 1 && hp[0].toLowerCase() === linkTargetName(path).toLowerCase()) hp = hp.slice(1);
+	return `[[${canonicalNoteLinkPath(path)}#${hp.join("#")}]]`;
+}
+function headingCandidates(vault: VaultInfo, path: string, query?: string, limit = DEFAULT_LIMIT): Array<{ path: string; line: number; level: number; title: string; headingPath: string[]; link: string; score: number }> {
+	const text = readVaultMarkdown(vault, path);
+	const headings = parseHeadings(text);
+	const q = query?.toLowerCase().trim();
+	return headings.map((h) => {
+		const hp = headingPathFor(headings, h);
+		const haystack = `${hp.join(" ")} ${hp.join("#")}`.toLowerCase();
+		const score = !q ? 0 : h.title.toLowerCase() === q ? 100 : hp.join("#").toLowerCase() === q ? 100 : haystack.includes(q) ? 80 : q.split(/[\s#]+/).filter((part) => haystack.includes(part)).length;
+		return { path, line: h.line, level: h.level, title: h.title, headingPath: hp, link: canonicalHeadingLink(path, headings, h), score };
+	}).filter((c) => !q || c.score > 0).sort((a, b) => b.score - a.score || a.line - b.line).slice(0, limit);
+}
+function resolveHeadingLink(vault: VaultInfo, targetPath: string, query: string): { link: string; candidate: ReturnType<typeof headingCandidates>[number] } {
+	const path = resolveLinkPath(vault, targetPath.replace(/\.md$/i, "")) ?? targetPath;
+	guardVaultPath("heading-link", path);
+	if (!existsSync(vaultFile(vault, path))) throw new Error(`Heading link target not found: ${targetPath}`);
+	const candidates = headingCandidates(vault, path, query, 10);
+	const exact = candidates.filter((c) => c.title.toLowerCase() === query.toLowerCase() || c.headingPath.join("#").toLowerCase() === query.toLowerCase());
+	const usable = exact.length ? exact : candidates;
+	if (usable.length === 0) throw new Error(`Heading not found for ${targetPath}: ${query}`);
+	if (usable.length > 1 && usable[0].score === usable[1].score) throw new Error(`Ambiguous heading for ${targetPath}: ${query}. Candidates: ${usable.map((c) => c.link).join(", ")}`);
+	return { link: usable[0].link, candidate: usable[0] };
+}
+function expandHeadingLinkPlaceholders(vault: VaultInfo, content: string): { text: string; expansions: Array<{ placeholder: string; link: string; path: string; headingPath: string[] }> } {
+	const expansions: Array<{ placeholder: string; link: string; path: string; headingPath: string[] }> = [];
+	const text = content.replace(/\{\{heading-link:\s*([^|}]+?)\s*\|\s*([^}]+?)\s*\}\}/g, (placeholder, rawPath, rawHeading) => {
+		const resolved = resolveHeadingLink(vault, rawPath.trim(), rawHeading.trim());
+		expansions.push({ placeholder, link: resolved.link, path: resolved.candidate.path, headingPath: resolved.candidate.headingPath });
+		return resolved.link;
+	});
+	return { text, expansions };
 }
 function codePaths(text: string): string[] { return [...new Set([...text.matchAll(/`([^`\n]+\.(?:ts|tsx|js|jsx|mjs|cjs|json|md|test\.ts|test\.tsx))`/g)].map((m) => m[1]))].sort(); }
 function linksWithPrefix(text: string, prefix: string): string[] { return [...new Set(wikilinks(text).filter((l) => l === prefix.replace(/\/$/, "") || l.startsWith(prefix.replace(/\/$/, "") + "/")))].sort(); }
@@ -869,7 +934,7 @@ function textPart(result: { content?: Array<{ type: string; text?: string }> }):
 	return result.content?.filter((part) => part.type === "text").map((part) => part.text ?? "").join("\n") ?? "";
 }
 
-export const __testing = { isVaultRelative, parseNoteRef, isMutatingBash, commandTouchesVault, wikilinkRefs, headingLinkIssuesFromPage, pathTouchesForToolCall, formatPathTrajectoryStats };
+export const __testing = { isVaultRelative, parseNoteRef, splitHeadingPath, isMutatingBash, commandTouchesVault, wikilinkRefs, headingLinkIssuesFromPage, headingPathFor, findHeadingPath, headingCandidates, resolveHeadingLink, expandHeadingLinkPlaceholders, pathTouchesForToolCall, formatPathTrajectoryStats };
 
 export default function obsidianAxiExtension(pi: ExtensionAPI) {
 	const vault = findActiveVault();
@@ -1000,7 +1065,8 @@ export default function obsidianAxiExtension(pi: ExtensionAPI) {
 		execute: instrumentTool("obsidian_write", async (toolCallId: string, p: WriteParams, _signal, _onUpdate, ctx) => {
 			const v = findActiveVault(); if (!v) throw new Error("No active Obsidian vault found."); guardVaultPath("obsidian_write", p.path); if (p.to) guardVaultPath("obsidian_write", p.to);
 			const pathRef = parseNoteRef(p.path); p = { ...p, path: pathRef.path, heading: p.heading ?? pathRef.heading };
-			const abs = vaultFile(v, p.path); const existed = existsSync(abs); let changed = false; let summary = ""; let previewTitle = ""; let previewContent = "";
+			const abs = vaultFile(v, p.path); const existed = existsSync(abs); let changed = false; let summary = ""; let previewTitle = ""; let previewContent = ""; let headingLinkExpansions: ReturnType<typeof expandHeadingLinkPlaceholders>["expansions"] = [];
+			if (["create", "append", "prepend", "insert_section", "replace_section"].includes(p.action) && p.content) { const expanded = expandHeadingLinkPlaceholders(v, p.content); p = { ...p, content: expanded.text }; headingLinkExpansions = expanded.expansions; }
 			if ((p.action === "rename" || p.action === "move" || p.action === "extract_section") && !p.confirm) throw new Error(`obsidian_write action=${p.action} requires confirm=true after reviewing obsidian_report({kind:"impact",path:"${p.path}"}).`);
 			if (p.dryRun) {
 				if (p.action === "create") { if (existed) return ok(`dry_run: no-op\n  action: create\n  path: ${p.path}\n  reason: already exists`, { action: p.action, path: p.path, changed: false, dryRun: true }); summary = "would create note"; previewTitle = `would create ${p.path}`; previewContent = ensureTrailingNewline(p.content ?? ""); }
@@ -1010,7 +1076,7 @@ export default function obsidianAxiExtension(pi: ExtensionAPI) {
 				else if (p.action === "task_update") { if (!p.line || !p.status) throw new Error("obsidian_write action=task_update requires line and status."); const lines = readVaultMarkdown(v, p.path).split(/\r?\n/); if (!lines[p.line - 1]) throw new Error(`Line out of range: ${p.line}`); if (!/^\s*- \[[ xX-]\]/.test(lines[p.line - 1])) throw new Error(`Line ${p.line} is not a markdown task.`); summary = `would update task line ${p.line}`; previewTitle = summary; previewContent = `${lines[p.line - 1]}\n=> ${lines[p.line - 1].replace(/^(\s*- \[)[ xX-](\])/, `$1${p.status.slice(0,1)}$2`)}`; }
 				else if (p.action === "rename" || p.action === "move") { if (!p.to) throw new Error(`obsidian_write action=${p.action} requires to.`); if (!existed) throw new Error(`Note not found: ${p.path}`); if (existsSync(vaultFile(v, p.to))) throw new Error(`Destination already exists: ${p.to}`); summary = `would ${p.action} ${p.path} to ${p.to}`; previewTitle = summary; previewContent = `${p.path}\n=> ${p.to}`; }
 				else if (p.action === "extract_section") { if (!p.heading || !p.to) throw new Error("obsidian_write action=extract_section requires heading and to."); if (existsSync(vaultFile(v, p.to))) throw new Error(`Destination already exists: ${p.to}`); const r = findSectionRange(readVaultMarkdown(v, p.path), p.heading, false); summary = `would extract section ${p.heading} to ${p.to}`; previewTitle = `would extract lines ${lineRangeLabel(r.start, r.end)} to ${p.to}`; previewContent = r.lines.slice(r.start - 1, r.end).join("\n"); }
-				return ok([`dry_run:`, `  changed: false`, `  would_change: true`, `  action: ${p.action}`, `  path: ${p.path}`, `  to: ${p.to ?? ""}`, `  summary: ${summary}`, ...formatMutationPreview(previewTitle, previewContent, p.full)].join("\n"), { action: p.action, path: p.path, to: p.to, changed: false, wouldChange: true, dryRun: true, preview: previewContent });
+				return ok([`dry_run:`, `  changed: false`, `  would_change: true`, `  action: ${p.action}`, `  path: ${p.path}`, `  to: ${p.to ?? ""}`, `  summary: ${summary}`, ...formatMutationPreview(previewTitle, previewContent, p.full)].join("\n"), { action: p.action, path: p.path, to: p.to, changed: false, wouldChange: true, dryRun: true, preview: previewContent, headingLinkExpansions });
 			}
 			if (p.action === "create") { if (existed) return ok(`write: no-op\n  action: create\n  path: ${p.path}\n  reason: already exists`, { action: p.action, path: p.path, changed: false }); const c = ensureTrailingNewline(p.content ?? ""); writeVaultMarkdown(v, p.path, c); changed = true; summary = "created note"; previewTitle = `created ${p.path}`; previewContent = c; }
 			else if (p.action === "append" || p.action === "prepend") { if (!existed && !p.createIfMissing) throw new Error("Note not found; pass createIfMissing=true to create it."); const old = existed ? readVaultMarkdown(v, p.path) : ""; const c = ensureTrailingNewline(p.content ?? ""); if (p.action === "append") writeVaultMarkdown(v, p.path, ensureTrailingNewline(old) + c); else { const sp = splitFrontmatter(old); writeVaultMarkdown(v, p.path, sp.frontmatter + c + (sp.body ? ensureTrailingNewline(sp.body) : "")); } changed = true; summary = `${p.action}ed content`; previewTitle = `${p.action}ed ${c.split(/\r?\n/).filter(Boolean).length} line(s) ${p.action === "append" ? "at end of file" : "after frontmatter"}`; previewContent = c; }
@@ -1020,7 +1086,7 @@ export default function obsidianAxiExtension(pi: ExtensionAPI) {
 			else if (p.action === "rename" || p.action === "move") { if (!p.to) throw new Error(`obsidian_write action=${p.action} requires to.`); const toAbs = vaultFile(v, p.to); if (existsSync(toAbs)) throw new Error(`Destination already exists: ${p.to}`); mkdirSync(dirname(toAbs), { recursive: true }); renameSync(abs, toAbs); changed = true; summary = `${p.action}d ${p.path} to ${p.to}`; previewTitle = summary; previewContent = `${p.path}\n=> ${p.to}`; }
 			else if (p.action === "extract_section") { if (!p.heading || !p.to) throw new Error("obsidian_write action=extract_section requires heading and to."); const toAbs = vaultFile(v, p.to); if (existsSync(toAbs)) throw new Error(`Destination already exists: ${p.to}`); const old = readVaultMarkdown(v, p.path); const r = findSectionRange(old, p.heading, false); const lines = r.lines; const section = lines.slice(r.start - 1, r.end).join("\n"); lines.splice(r.start - 1, r.end - r.start + 1, `![[${p.to.replace(/\.md$/i, "")}]]`); writeVaultMarkdown(v, p.to, ensureTrailingNewline(section)); writeVaultMarkdown(v, p.path, ensureTrailingNewline(lines.join("\n"))); changed = true; summary = `extracted section ${r.heading.title} to ${p.to}`; previewTitle = `extracted lines ${lineRangeLabel(r.start, r.end)} to ${p.to}`; previewContent = section; }
 			const outPath = (p.action === "rename" || p.action === "move") && p.to ? p.to : p.path; if (changed) appendAuditRecord(v, ctx, toolCallId, p, outPath, summary); const text = readVaultMarkdown(v, outPath); const unresolved = unresolvedFromPage(v, text); const heads = parseHeadings(text);
-			return ok([`write:`, `  changed: ${changed}`, `  action: ${p.action}`, `  path: ${outPath}`, `  summary: ${summary}`, ...formatMutationPreview(previewTitle, previewContent, p.full), `post_write:`, `  words: ${wordCount(text)}`, `  headings: ${heads.length}`, `  unresolved_from_page: ${unresolved.length}`, ...(unresolved.length ? [`unresolved[${Math.min(DEFAULT_LIMIT, unresolved.length)}]{target}:`, ...unresolved.slice(0, DEFAULT_LIMIT).map((u) => `  ${u}`)] : []), `outline[${Math.min(10, heads.length)}]{line,level,title}:`, ...heads.slice(0, 10).map((h) => `  ${h.line},${h.level},${h.title}`)].join("\n") + next([`obsidian_report({kind:"post_write_summary",path:"${outPath}"})`, `obsidian_report({kind:"page_context",path:"${outPath}"})`]), { action: p.action, path: outPath, sourcePath: p.path, destinationPath: p.to, changed, auditPath: changed ? displayLogPath(v, "pi-mutations.jsonl") : undefined, mutationPreview: { title: previewTitle, content: previewContent }, unresolved, headings: heads });
+			return ok([`write:`, `  changed: ${changed}`, `  action: ${p.action}`, `  path: ${outPath}`, `  summary: ${summary}`, ...formatMutationPreview(previewTitle, previewContent, p.full), `post_write:`, `  words: ${wordCount(text)}`, `  headings: ${heads.length}`, `  unresolved_from_page: ${unresolved.length}`, ...(unresolved.length ? [`unresolved[${Math.min(DEFAULT_LIMIT, unresolved.length)}]{target}:`, ...unresolved.slice(0, DEFAULT_LIMIT).map((u) => `  ${u}`)] : []), `outline[${Math.min(10, heads.length)}]{line,level,title}:`, ...heads.slice(0, 10).map((h) => `  ${h.line},${h.level},${h.title}`)].join("\n") + next([`obsidian_report({kind:"post_write_summary",path:"${outPath}"})`, `obsidian_report({kind:"page_context",path:"${outPath}"})`]), { action: p.action, path: outPath, sourcePath: p.path, destinationPath: p.to, changed, auditPath: changed ? displayLogPath(v, "pi-mutations.jsonl") : undefined, mutationPreview: { title: previewTitle, content: previewContent }, headingLinkExpansions, unresolved, headings: heads });
 		}),
 	});
 
@@ -1030,7 +1096,7 @@ export default function obsidianAxiExtension(pi: ExtensionAPI) {
 		description: "Combined Obsidian vault reports: page_context, impact, marker_dashboard, status_report, namespace_summary, divergence_report, reading_path, route_suggestion, post_write_summary, docs_contract_check, spec_implementation_map, marker_lifecycle_check, vault_protocol_check, usage_stats, suggestion_stats, safety_stats, path_trajectory_stats.",
 		promptSnippet: "Get combined compact Obsidian context before editing, refactoring, or planning.",
 		promptGuidelines: ["Use obsidian_report when multiple read-only facts are needed together, especially before editing or reorganizing notes.", "Use page_context before substantial edits to a page and impact before rename/move/extract operations.", "Reports are read-only."],
-		parameters: Type.Object({ kind: Type.Union([Type.Literal("page_context"), Type.Literal("impact"), Type.Literal("namespace_summary"), Type.Literal("marker_dashboard"), Type.Literal("divergence_report"), Type.Literal("status_report"), Type.Literal("reading_path"), Type.Literal("route_suggestion"), Type.Literal("post_write_summary"), Type.Literal("docs_contract_check"), Type.Literal("spec_implementation_map"), Type.Literal("marker_lifecycle_check"), Type.Literal("vault_protocol_check"), Type.Literal("usage_stats"), Type.Literal("suggestion_stats"), Type.Literal("safety_stats"), Type.Literal("path_trajectory_stats")]), path: Type.Optional(Type.String()), topic: Type.Optional(Type.String()), namespace: Type.Optional(Type.String()), content: Type.Optional(Type.String()), limit: Type.Optional(Type.Number()), full: Type.Optional(Type.Boolean()) }),
+		parameters: Type.Object({ kind: Type.Union([Type.Literal("page_context"), Type.Literal("impact"), Type.Literal("namespace_summary"), Type.Literal("marker_dashboard"), Type.Literal("divergence_report"), Type.Literal("status_report"), Type.Literal("reading_path"), Type.Literal("route_suggestion"), Type.Literal("post_write_summary"), Type.Literal("docs_contract_check"), Type.Literal("spec_implementation_map"), Type.Literal("marker_lifecycle_check"), Type.Literal("vault_protocol_check"), Type.Literal("usage_stats"), Type.Literal("suggestion_stats"), Type.Literal("safety_stats"), Type.Literal("path_trajectory_stats"), Type.Literal("heading_resolver"), Type.Literal("format_heading_links")]), path: Type.Optional(Type.String()), topic: Type.Optional(Type.String()), namespace: Type.Optional(Type.String()), content: Type.Optional(Type.String()), limit: Type.Optional(Type.Number()), full: Type.Optional(Type.Boolean()) }),
 		execute: instrumentTool("obsidian_report", async (_id: string, p: ReportParams) => {
 			const v = findActiveVault(); if (!v) throw new Error("No active Obsidian vault found."); if (p.path) { guardVaultPath("obsidian_report", p.path); const ref = parseNoteRef(p.path); p = { ...p, path: ref.path, topic: p.topic ?? ref.heading }; } const limit = p.limit ?? DEFAULT_LIMIT;
 			if (p.kind === "page_context" || p.kind === "impact" || p.kind === "post_write_summary") {
@@ -1075,6 +1141,17 @@ export default function obsidianAxiExtension(pi: ExtensionAPI) {
 				const files = listMarkdown(v); const docs = files.filter((f) => f.startsWith("Docs/")); const docsRows = docs.map((path) => { const t = readVaultMarkdown(v, path); return { path, specLinks: linksWithPrefix(t, "Specs").length, codePaths: codePaths(t).length }; });
 				const docsMissingSpec = docsRows.filter((r) => r.specLinks === 0); const docsMissingCode = docsRows.filter((r) => r.codePaths === 0); const markerIssues = markerLifecycleIssues(v, undefined, limit); const headingIssues = files.flatMap((path) => headingLinkIssuesFromPage(v, path, readVaultMarkdown(v, path))).slice(0, limit); const unresolved = await cliOrEmpty(["unresolved", "counts", "verbose"]); const markerCounts = MARKERS.map((m) => ({ name: m, count: markerMatches(v, m, undefined, 0).total }));
 				return ok([`vault_protocol_check:`, `  files: ${files.length}`, `  docs_pages: ${docs.length}`, `  docs_missing_spec_links: ${docsMissingSpec.length}`, `  docs_missing_code_paths: ${docsMissingCode.length}`, `  marker_lifecycle_issues_shown: ${markerIssues.length}`, `  heading_link_issues_shown: ${headingIssues.length}`, `markers[${markerCounts.length}]{name,count}:`, ...markerCounts.map((m) => `  ${m.name},${m.count}`), `docs_missing_spec_links[${Math.min(limit, docsMissingSpec.length)}]{path}:`, ...(docsMissingSpec.slice(0, limit).map((r) => `  ${r.path}`) || ["  0 results"]), `marker_issues[${markerIssues.length}]{path,line,issue}:`, ...(formatItems(markerIssues) ? [formatItems(markerIssues)] : ["  0 results"]), `heading_issues[${headingIssues.length}]{path,line,target,heading,issue}:`, ...(headingIssues.length ? headingIssues.map((i) => `  ${i.path},${i.line},${i.target},${i.heading ?? "-"},${i.issue}`) : ["  0 results"]), `unresolved: |-`, ...formatRawBlock(unresolved || "0 results", limit, p.full)].join("\n"), { kind: p.kind, docsMissingSpec, docsMissingCode, markerIssues, headingIssues, markerCounts, unresolved });
+			}
+			if (p.kind === "heading_resolver") {
+				if (!p.path) throw new Error("obsidian_report kind=heading_resolver requires path.");
+				const candidates = headingCandidates(v, p.path, p.topic, limit);
+				return ok([`heading_resolver:`, `  path: ${p.path}`, `  query: ${p.topic ?? "*"}`, `candidates[${candidates.length}]{score,line,level,title,heading_path,link}:`, ...(candidates.length ? candidates.map((c) => `  ${c.score},${c.line},${c.level},${c.title},${c.headingPath.join("#")},${c.link}`) : ["  0 results"])].join("\n"), { kind: p.kind, path: p.path, candidates });
+			}
+			if (p.kind === "format_heading_links") {
+				const rows = (p.content ? p.content.split(/\r?\n/) : [p.path && p.topic ? `${p.path} | ${p.topic}` : ""]).map((line) => line.trim()).filter(Boolean);
+				if (!rows.length) throw new Error("obsidian_report kind=format_heading_links requires content lines like: Page.md | Heading");
+				const formatted = rows.map((row) => { const [target, ...headingParts] = row.split("|"); if (!target || !headingParts.length) throw new Error(`Invalid heading link row: ${row}`); return resolveHeadingLink(v, target.trim(), headingParts.join("|").trim()).link; });
+				return ok([`format_heading_links:`, `  rows: ${rows.length}`, `links[${formatted.length}]{link}:`, ...formatted.map((link) => `  ${link}`)].join("\n"), { kind: p.kind, rows, links: formatted });
 			}
 			if (p.kind === "usage_stats") {
 				const report = formatUsageStats(v, limit);

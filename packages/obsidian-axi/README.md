@@ -6,7 +6,7 @@ Tools:
 
 - `obsidian_read` — read full notes, outlines, section lists, one section, or heading context.
 - `obsidian_query` — compact read-only vault queries: home, files, folders, search, markers, tasks, backlinks, unresolved, orphans, deadends, wordcount.
-- `obsidian_report` — combined context reports: page context, impact, marker dashboard, status, namespace summary, divergence report, reading path, route suggestion, post-write summary, docs contract checks, spec implementation maps, marker lifecycle checks, vault protocol checks, usage stats, suggestion stats, safety stats, and path trajectory stats.
+- `obsidian_report` — combined context reports: page context, impact, marker dashboard, status, namespace summary, divergence report, reading path, route suggestion, post-write summary, docs contract checks, spec implementation maps, marker lifecycle checks, vault protocol checks, heading resolver, heading-link formatter, usage stats, suggestion stats, safety stats, and path trajectory stats.
 - `obsidian_write` — one consolidated mutation tool for explicit writes only.
 
 ## Write safety
@@ -17,7 +17,7 @@ When an active vault is detected, this extension protects it from generic mutati
 - mutating `bash` commands that reference the active vault path are blocked, including common `echo`/`printf` redirections and `cd <vault> && ... > relative/path.md` patterns;
 - vault mutations should go through `obsidian_write`, which accepts safe vault-relative paths only.
 
-`obsidian_write` rejects absolute paths, `~`, and `..` segments. Use generic file tools for non-vault files. Note paths may include heading fragments such as `Docs/Guide.md#Install`; read/report/write tools normalize the note path and use the fragment as the heading when applicable.
+`obsidian_write` rejects absolute paths, `~`, and `..` segments. Use generic file tools for non-vault files. Note paths may include heading fragments such as `Docs/Guide.md#Install`; read/report/write tools normalize the note path and use the fragment as the heading when applicable. Nested Obsidian heading links such as `[[Page#Parent#Child]]` are validated and formatted.
 
 Supported actions:
 
@@ -32,6 +32,24 @@ Supported actions:
 For higher-risk structural mutations (`rename`, `move`, `extract_section`), call `obsidian_report({kind:"impact", path:"..."})` first and pass `confirm:true` to `obsidian_write`.
 
 Pass `dryRun:true` to validate and preview the intended mutation without writing files or creating audit records. Write results and dry runs show a compact mutation summary by default; press the configured tool-output expand key (normally Ctrl+O) to show the full `mutation_preview` content in the TUI.
+
+## Heading-link helpers
+
+Use `obsidian_report({kind:"heading_resolver", path:"Docs/Guide.md", topic:"Install"})` to resolve likely heading targets and return canonical Obsidian wikilinks. Use `obsidian_report({kind:"format_heading_links", content:"Docs/Guide.md | Parent#Child"})` to batch-format links.
+
+Content-bearing writes (`create`, `append`, `prepend`, `insert_section`, `replace_section`) also expand placeholders before writing or dry-running:
+
+```md
+See {{heading-link: Docs/Guide.md | Parent#Child}}.
+```
+
+becomes:
+
+```md
+See [[Docs/Guide#Parent#Child]].
+```
+
+Ambiguous or missing page/heading targets fail before mutation and return candidate links in the error where possible.
 
 After every successful write, the tool appends a JSONL audit record with timestamp, vault id/path, Pi session metadata, tool call id, action, affected paths, output path, and summary. By default logs live outside the vault/repo at `~/.pi/obsidian-axi/vaults/<vault-id>-<path-hash>/pi-mutations.jsonl` so VCS cleanup commands do not touch generated audit state. Set `PI_OBSIDIAN_AXI_LOG_LOCATION=vault` to opt back into `.obsidian/pi-mutations.jsonl`. Dry runs and no-ops are not audited.
 

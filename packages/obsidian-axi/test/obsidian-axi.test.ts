@@ -12,25 +12,27 @@ beforeEach(() => {
 	root = mkdtempSync(join(tmpdir(), "obsidian-axi-"));
 	mkdirSync(join(root, "Docs"), { recursive: true });
 	writeFileSync(join(root, "Overview.md"), "# Overview\n\nSee [[Docs/Guide#Install]] and [[Docs/Guide#Missing]].\n", "utf-8");
-	writeFileSync(join(root, "Docs", "Guide.md"), "# Guide\n\n## Install\nSteps.\n", "utf-8");
+	writeFileSync(join(root, "Docs", "Guide.md"), "# Guide\n\n## Install\nSteps.\n\n## Parent\n\n### Child\nDetails.\n", "utf-8");
 });
 
 afterEach(() => rmSync(root, { recursive: true, force: true }));
 
 describe("vault-relative and heading refs", () => {
 	test("accepts safe path#Heading refs and rejects unsafe paths", () => {
-		expect(__testing.parseNoteRef("Docs/Guide.md#Install")).toEqual({ path: "Docs/Guide.md", heading: "Install" });
+		expect(__testing.parseNoteRef("Docs/Guide.md#Install")).toEqual({ path: "Docs/Guide.md", heading: "Install", headingPath: ["Install"], headingSearch: false });
+		expect(__testing.parseNoteRef("Docs/Guide.md#Parent#Child")).toEqual({ path: "Docs/Guide.md", heading: "Child", headingPath: ["Parent", "Child"], headingSearch: false });
 		expect(__testing.isVaultRelative("Docs/Guide.md#Install")).toBe(true);
 		expect(__testing.isVaultRelative("../Guide.md#Install")).toBe(false);
 		expect(__testing.isVaultRelative("/tmp/Guide.md#Install")).toBe(false);
 	});
 
 	test("validates wikilink heading targets", () => {
-		const text = "[[Docs/Guide#Install]]\n[[Docs/Guide#Missing]]\n[[Missing#Nope]]";
+		const text = "[[Docs/Guide#Install]]\n[[Docs/Guide#Missing]]\n[[Missing#Nope]]\n[[#Overview]]\n[[Docs/Guide#Parent#Child]]\n[[## search]]";
 		const issues = __testing.headingLinkIssuesFromPage(vault(), "Overview.md", text);
 		expect(issues).toEqual([
-			{ path: "Overview.md", line: 2, target: "Docs/Guide", heading: "Missing", issue: "missing_heading" },
-			{ path: "Overview.md", line: 3, target: "Missing", heading: "Nope", issue: "missing_page" },
+			{ path: "Overview.md", line: 2, target: "Docs/Guide", heading: "Missing", headingPath: ["Missing"], issue: "missing_heading" },
+			{ path: "Overview.md", line: 3, target: "Missing", heading: "Nope", headingPath: ["Nope"], issue: "missing_page" },
+			{ path: "Overview.md", line: 6, target: "", heading: undefined, headingPath: [], issue: "heading_search" },
 		]);
 	});
 });
@@ -45,6 +47,13 @@ describe("bash write protection", () => {
 
 	test("does not flag harmless stderr redirection", () => {
 		expect(__testing.isMutatingBash("rg foo 2>/dev/null")).toBe(false);
+	});
+});
+
+describe("heading link formatting", () => {
+	test("resolves canonical nested heading links and expands placeholders", () => {
+		expect(__testing.resolveHeadingLink(vault(), "Docs/Guide.md", "Parent#Child").link).toBe("[[Docs/Guide#Parent#Child]]");
+		expect(__testing.expandHeadingLinkPlaceholders(vault(), "See {{heading-link: Docs/Guide.md | Parent#Child}}.").text).toBe("See [[Docs/Guide#Parent#Child]].");
 	});
 });
 
