@@ -85,6 +85,8 @@ export interface WorkflowSnapshot {
   completedAt?: number;
   error?: string;
   result?: unknown;
+  /** Exact final tool response text returned to the parent Pi agent. */
+  finalResponse?: string;
 }
 
 export interface WorkflowDisplay {
@@ -277,7 +279,11 @@ export function renderWorkflowText(
   options: WorkflowDisplayOptions = {},
 ): string {
   const header = completed ? "Workflow completed" : "Workflow running";
-  return [header, ...renderWorkflowLines(snapshot, options)].join("\n");
+  const lines = [header, ...renderWorkflowLines(snapshot, options)];
+  if (completed && snapshot.finalResponse) {
+    lines.push("", "Final response to parent agent:", snapshot.finalResponse);
+  }
+  return lines.join("\n");
 }
 
 function statusLine(snapshot: WorkflowSnapshot, completed: boolean): string {

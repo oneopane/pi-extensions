@@ -105,6 +105,18 @@ test("renderWorkflowText respects log limits", () => {
   assert.match(text, /log: third/);
 });
 
+test("renderWorkflowText includes final response after completion", () => {
+  const text = renderWorkflowText(
+    snapshot({
+      finalResponse: "Workflow demo_workflow completed.\n\nResult:\n{}",
+    }),
+    true,
+  );
+
+  assert.match(text, /Final response to parent agent:/);
+  assert.match(text, /Workflow demo_workflow completed/);
+});
+
 test("renderWorkflowLines includes run id and dashboard URL metadata", () => {
   const lines = renderWorkflowLines(
     snapshot({

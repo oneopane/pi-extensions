@@ -43,7 +43,9 @@ test("createWorkflowTool accepts a loop-only workflow with no direct agent calls
 
   assert.ok(updates.some((update) => update.includes("◆ Loop: tool-loop-only")));
   assert.ok(updates.some((update) => update.includes("tool-kind: extract")));
-  assert.match(result.content[0]?.type === "text" ? result.content[0].text : "", /1 agent\(s\) and 1 loop\(s\)/);
+  const finalResponse = result.content[0]?.type === "text" ? result.content[0].text : "";
+  assert.match(finalResponse, /1 agent\(s\) and 1 loop\(s\)/);
+  assert.equal((result.details as any).finalResponse, finalResponse);
   assert.equal((result.details as any).agentCount, 1);
   assert.equal((result.details as any).loopCount, 1);
   assert.equal((result.details as any).loopActionCount, 1);

@@ -189,7 +189,9 @@ export function createWorkflowTool(options: WorkflowToolOptions = {}): ToolDefin
         throw new Error(message);
       }
 
+      const finalResponse = formatWorkflowFinalResponse(result);
       snapshot.result = result.result;
+      snapshot.finalResponse = finalResponse;
       snapshot.durationMs = result.durationMs;
       snapshot = recomputeWorkflowSnapshot(snapshot);
       workflowRunRegistry.complete(runRecord.runId, snapshot, "completed");
@@ -200,7 +202,7 @@ export function createWorkflowTool(options: WorkflowToolOptions = {}): ToolDefin
         content: [
           {
             type: "text",
-            text: `Workflow ${result.meta.name} completed with ${result.agentCount} agent(s) and ${result.loopCount} loop(s).\n\nResult:\n${JSON.stringify(result.result, null, 2)}`,
+            text: finalResponse,
           },
         ],
         details: {
@@ -362,6 +364,10 @@ function loopActionStatusFromEvent(event: LoopRuntimeEvent): WorkflowLoopActionS
     default:
       return undefined;
   }
+}
+
+function formatWorkflowFinalResponse(result: WorkflowRunResult): string {
+  return `Workflow ${result.meta.name} completed with ${result.agentCount} agent(s) and ${result.loopCount} loop(s).\n\nResult:\n${JSON.stringify(result.result, null, 2)}`;
 }
 
 function normalizeWorkflowToolArgs(args: unknown): WorkflowToolInput {
