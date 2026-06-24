@@ -6,7 +6,7 @@ import { dirname, join, relative, resolve } from "node:path";
 
 import { keyHint, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { average, compactValue, countBy, formatCounts, isRecord, lineCount, numericValues, percentile, readJsonlRecords, recordNumber, recordString, rotateJsonlIfNeeded as rotateJsonlFileIfNeeded, shortHash, stringStats, wordCount } from "@oneopane/shared/metrics";
-import { runFsSearch } from "@oneopane/shared/fs-axi";
+import { runFsSearch } from "../shared/src/fs-axi/index.js";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 

@@ -149,6 +149,19 @@
         "typebox": "^1.1.24",
       },
     },
+    "packages/session-axi": {
+      "name": "@oneopane/pi-session-axi",
+      "version": "0.1.0",
+      "dependencies": {
+        "@earendil-works/pi-coding-agent": "0.74.1",
+        "@oneopane/shared": "workspace:*",
+        "typebox": "^1.1.24",
+      },
+      "peerDependencies": {
+        "@earendil-works/pi-coding-agent": "*",
+        "typebox": "*",
+      },
+    },
     "packages/session-transcript": {
       "name": "@oneopane/session-transcript",
       "version": "0.0.0",
@@ -456,6 +469,8 @@
     "@oneopane/pi-obsidian-axi": ["@oneopane/pi-obsidian-axi@workspace:packages/obsidian-axi"],
 
     "@oneopane/pi-process-axi": ["@oneopane/pi-process-axi@workspace:packages/process-axi"],
+
+    "@oneopane/pi-session-axi": ["@oneopane/pi-session-axi@workspace:packages/session-axi"],
 
     "@oneopane/pi-web-axi": ["@oneopane/pi-web-axi@workspace:packages/web-axi"],
 
