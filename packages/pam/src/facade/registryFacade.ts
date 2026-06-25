@@ -1,15 +1,17 @@
-import { listTypedRegistryAgentsService, listTypedRegistryPoliciesService, listTypedRegistryPromptsService, reloadTypedRegistryService, showTypedRegistryAgentService, showTypedRegistryPolicyService, showTypedRegistryPromptService, validateTypedRegistryDefinitionService, type ServiceContext } from "../services";
+import { installStarterPackService, listStarterPacksService, listTypedRegistryAgentsService, listTypedRegistryPoliciesService, listTypedRegistryPromptsService, reloadTypedRegistryService, showTypedRegistryAgentService, showTypedRegistryPolicyService, showTypedRegistryPromptService, validateTypedRegistryDefinitionService, type ServiceContext } from "../services";
 import { compactRegistryText, normalizeRegistryContract } from "./contracts";
 import type { PamFacadeToolResult } from "./types";
 
 export type PamRegistryFacadeParams = {
-  action: "reload" | "route" | "list" | "show" | "validate";
-  kind?: "agent" | "composite" | "prompt" | "policy" | "workflow";
+  action: "reload" | "route" | "list" | "show" | "validate" | "list-starter-packs" | "install-starter-pack";
+  kind?: "agent" | "composite" | "prompt" | "policy" | "workflow" | "starter-pack";
   id?: string;
   sourcePath?: string;
   cwd?: string;
   projectRoot?: string;
   globalRoot?: string;
+  packId?: string;
+  overwrite?: boolean;
 };
 
 function routeAgent(agent: any) {
@@ -44,6 +46,16 @@ export async function pamRegistryFacadeService(ctx: ServiceContext, params: PamR
     if (!params.sourcePath) throw new Error("pam_registry action 'validate' requires sourcePath");
     const result = await validateTypedRegistryDefinitionService(ctx, params.sourcePath);
     return envelope("validate", kind, result);
+  }
+  if (params.action === "list-starter-packs") {
+    const result = await listStarterPacksService();
+    return envelope("list-starter-packs", "starter-pack", result);
+  }
+  if (params.action === "install-starter-pack") {
+    const packId = params.packId ?? params.id;
+    if (!packId) throw new Error("pam_registry action 'install-starter-pack' requires packId");
+    const result = await installStarterPackService(ctx, { packId, projectRoot: params.projectRoot ?? params.cwd, overwrite: params.overwrite });
+    return envelope("install-starter-pack", "starter-pack", result);
   }
   throw new Error(`Unsupported pam_registry action: ${params.action}`);
 }

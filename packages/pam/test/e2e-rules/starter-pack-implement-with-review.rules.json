@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "rules": [
+    {
+      "id": "starter-worker-output",
+      "when": { "lastUserIncludes": "Implement the scoped change" },
+      "respond": [
+        { "toolCall": { "name": "pam_final_output", "arguments": { "summary": "implemented starter task", "changedFiles": [], "validationsRun": [] } } }
+      ],
+      "stopReason": "toolUse"
+    },
+    {
+      "id": "starter-review-approved",
+      "when": { "lastUserIncludes": "Return approved, summary, issues, and followUp guidance" },
+      "respond": [
+        { "toolCall": { "name": "pam_final_output", "arguments": { "approved": true, "summary": "approved starter implementation", "issues": [] } } }
+      ],
+      "stopReason": "toolUse"
+    }
+  ]
+}

@@ -1,0 +1,60 @@
+import { defineCompositeAgent, z } from "__PAM_SDK_IMPORT__";
+
+export default defineCompositeAgent({
+  id: "implement-with-review",
+  description: "Userspace composite that runs worker then reviewer in a bounded loop.",
+  input: z.object({
+    task: z.string(),
+    plan: z.string().optional(),
+    maxIterations: z.number().int().min(1).max(5).optional(),
+    model: z.string().optional(),
+  }),
+  output: z.object({
+    approved: z.boolean(),
+    summary: z.string(),
+    iterations: z.number().int(),
+  }),
+  defaults: { policy: "no-tools", thinkingLevel: "off" },
+  metadata: {
+    category: "orchestration",
+    cost: "CHEAP",
+    useWhen: ["Run a scoped implementation and read-only review loop."],
+    avoidWhen: ["The project has not explicitly installed or approved the starter pack."],
+  },
+  async run(ctx) {
+    const flow = ctx.flow as any;
+    const maxIterations = Math.max(1, Math.min(ctx.input.maxIterations ?? 2, 5));
+    const childOptions = ctx.input.model ? { model: ctx.input.model } : undefined;
+    const loop = await flow.loop({
+      maxIterations,
+      loopKind: "implement-with-review",
+      body: async ({ index, previous }: any) => {
+        const previousReview = previous?.review?.output?.summary ?? previous?.review?.error?.message;
+        const worker = await flow.call("worker", {
+          task: ctx.input.task,
+          plan: ctx.input.plan,
+          previousReview,
+        }, childOptions).run();
+        const reviewer = await flow.call("reviewer", {
+          task: ctx.input.task,
+          implementation: worker.output ?? { status: worker.status, error: worker.error?.message },
+          iteration: index + 1,
+        }, childOptions).run();
+        return {
+          status: reviewer.status === "succeeded" ? "succeeded" : reviewer.status,
+          worker,
+          review: reviewer,
+          approved: reviewer.output?.approved === true,
+          summary: reviewer.output?.summary ?? reviewer.error?.message ?? "Review produced no summary.",
+        };
+      },
+      until: (iteration: any) => iteration.approved === true,
+    });
+    const last: any = loop.last;
+    return {
+      approved: last?.approved === true,
+      summary: last?.summary ?? `implement-with-review finished with status ${loop.status}`,
+      iterations: loop.iterations,
+    };
+  },
+});

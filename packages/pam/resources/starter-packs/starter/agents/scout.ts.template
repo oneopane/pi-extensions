@@ -1,0 +1,29 @@
+import { defineAgent, prompt, z } from "__PAM_SDK_IMPORT__";
+
+export default defineAgent({
+  id: "scout",
+  description: "Read-only userspace scout for gathering bounded repository facts before planning or implementation.",
+  input: z.object({
+    task: z.string(),
+    focus: z.string().optional(),
+  }),
+  output: z.object({
+    summary: z.string(),
+    findings: z.array(z.string()).optional(),
+    refs: z.array(z.string()).optional(),
+    uncertainties: z.array(z.string()).optional(),
+  }),
+  defaults: { policy: "read-only", thinkingLevel: "minimal" },
+  metadata: {
+    category: "exploration",
+    cost: "CHEAP",
+    useWhen: ["Gather bounded facts before planning or editing."],
+    avoidWhen: ["The task requires modifying files or running broad shell commands."],
+  },
+  system: prompt.text("You are a careful read-only scout. Inspect only what is needed, cite file refs, and do not modify the repository."),
+  task: ctx => [
+    `Task: ${ctx.input.task}`,
+    ctx.input.focus ? `Focus: ${ctx.input.focus}` : undefined,
+    "Return a concise summary, important findings, refs, and uncertainties.",
+  ].filter(Boolean).join("\n"),
+});

@@ -8,7 +8,7 @@ import { dispatchTaskWithSdk, type SdkDispatchProgressEvent } from "../../sdkDis
 import { availableToolsForEffectivePolicy, compileFilesystemPolicy } from "../policy/compiler";
 import { evaluateToolPolicy, recordPolicyDecision } from "../policy/runtimeGate";
 
-export interface PiDispatchOptions { timeoutMs?: number; retryCount?: number; dryRun?: boolean; executionPolicy?: ExecutionPolicy; effectivePolicy?: EffectivePolicy; structuredOutput?: StructuredOutputConfig; onDispatchEvent?: (event: SdkDispatchProgressEvent) => void }
+export interface PiDispatchOptions { timeoutMs?: number; retryCount?: number; dryRun?: boolean; executionPolicy?: ExecutionPolicy; effectivePolicy?: EffectivePolicy; structuredOutput?: StructuredOutputConfig; invocationId?: string; onDispatchEvent?: (event: SdkDispatchProgressEvent) => void }
 export interface PiDispatchResult { taskId: string; agentId: string; sessionId?: string; sessionPath?: string; sessionRoot?: string; bindingStatus?: AgentSessionRef["bindingStatus"]; sessionIndex?: Json; command: string[]; stdout: string; stderr: string; exitCode: number | null; dryRun: boolean; attempt: number; backend: "sdk"; timedOut?: boolean; outputRef?: string; stdoutSha256?: string; stderrSha256?: string; stdoutExcerpt?: string; stderrExcerpt?: string; finalResponse?: string; usage?: any; activities?: any[]; structuredOutput?: StructuredOutputResult }
 
 function hash(value: string): string { return createHash("sha256").update(value).digest("hex"); }
@@ -38,7 +38,7 @@ export async function runModelExecutor(store: MeshStore, task: MeshTask, agent: 
   const prompt = `${task.prompt}${attachmentPrompt}`;
   if (options.dryRun) result = { taskId: task.taskId, agentId: agent.agentId, sessionId: agent.session.sessionId, sessionPath: agent.session.sessionPath, sessionRoot: agent.session.sessionRoot, bindingStatus: agent.session.bindingStatus, sessionIndex: agent.session.index, command: ["sdk", "AgentSession.prompt"], stdout: "", stderr: "", exitCode: 0, dryRun: true, attempt: 1, backend, outputRef: `dry-run:${backend}:${task.taskId}` };
   else {
-    const sdk = await dispatchTaskWithSdk({ task, agent, prompt, attachmentLinks, effectivePolicy, timeoutMs: options.timeoutMs, attempt: 1, structuredOutput: options.structuredOutput, onPolicyDecision: (decision, event) => recordPolicyDecision(store, decision, event, agent.session.sessionPath), onEvent: event => {
+    const sdk = await dispatchTaskWithSdk({ task, agent, prompt, invocationId: options.invocationId, attachmentLinks, effectivePolicy, timeoutMs: options.timeoutMs, attempt: 1, structuredOutput: options.structuredOutput, onPolicyDecision: (decision, event) => recordPolicyDecision(store, decision, event, agent.session.sessionPath), onEvent: event => {
       options.onDispatchEvent?.(event);
       const raw = event.raw as any;
       const normalized = event.normalized as any;

@@ -20,6 +20,8 @@ It provides:
 
 PAM core intentionally does **not** provide semantic roles, built-in `validate_work`, Markdown agents, or generated prompt-fragment APIs. Workflows and roles belong in user TypeScript agents/packages.
 
+Optional starter packs can copy example userspace roles into a project-local `.pi/pam` registry, but they are explicit installs, not built-ins. Installing the packaged `starter` pack adds `scout`, `planner`, `worker`, `reviewer`, and `implement-with-review` TypeScript definitions under the target project; PAM remains role-neutral until a project chooses to install and reload those files.
+
 ## Trusted code boundary
 
 Loading a PAM TypeScript definition is equivalent to running project code. Only load definitions from locations you trust:
@@ -218,11 +220,11 @@ Prefer these tools for normal orchestration:
 - `pam_run` — run one typed/composite/durable agent, sync or background.
 - `pam_flow` — preview/run/draft constrained TypeScript workflows; natural language requires a configured compiler and preview/approval before run.
 - `pam_jobs` — compact v1 background lifecycle: `list`, `show`, `await`, `logs`, `cancel`, and `reconcile`. Detached runs expose `processJobRef`/process log refs for diagnostics, while PAM durable invocation/task/background state remains semantic truth. Cancellation is best-effort and does not roll back completed tool/file side effects; live resume/steering remains granular advanced behavior.
-- `pam_registry_compact` — route/list/show/reload/validate typed definitions.
-- `pam_doctor` — read-only setup/runtime diagnostics.
-- `pam_artifacts` — bounded refs, audits, schema checks, and session evidence.
+- `pam_registry_compact` — route/list/show/reload/validate typed definitions, plus explicit `list-starter-packs`/`install-starter-pack` for optional userspace templates.
+- `pam_doctor` — read-only setup/runtime diagnostics with evidence-backed readiness slots.
+- `pam_artifacts` — bounded refs, audits, schema checks, session evidence, and read-only `run-evidence` summaries.
 
-All compact facades return `details.contractVersion = "pam.compact.v1"` plus stable `tool`/`action` envelopes; clients should depend on `details`, not human summary text or raw backend service fields. Background `pam_run`/`pam_jobs` results include process-axi diagnostic refs and bounded log previews when available; jj evidence and other later-phase refs remain explicit empty/not-ready fields until implemented.
+All compact facades return `details.contractVersion = "pam.compact.v1"` plus stable `tool`/`action` envelopes; clients should depend on `details`, not human summary text or raw backend service fields. Background `pam_run`/`pam_jobs` results include process-axi diagnostic refs and bounded log previews when available. `pam_artifacts action=run-evidence` only summarizes refs already present in PAM durable state; it does not create jj snapshots, copy workflow artifacts, or persist new final-output snapshots. jj evidence and workflow-coupled artifact producers remain explicit deferred/not-ready fields until real bounded producers exist.
 
 See `docs/compact-llm-api.md` and `docs/typescript-workflow-compiler.md`.
 

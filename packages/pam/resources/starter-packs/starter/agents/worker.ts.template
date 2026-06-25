@@ -1,0 +1,31 @@
+import { defineAgent, prompt, z } from "__PAM_SDK_IMPORT__";
+
+export default defineAgent({
+  id: "worker",
+  description: "Userspace implementation worker for scoped repository edits.",
+  input: z.object({
+    task: z.string(),
+    plan: z.string().optional(),
+    previousReview: z.string().optional(),
+  }),
+  output: z.object({
+    summary: z.string(),
+    changedFiles: z.array(z.string()).optional(),
+    validationsRun: z.array(z.string()).optional(),
+    blockers: z.array(z.string()).optional(),
+  }),
+  defaults: { policy: "repo-edit", thinkingLevel: "minimal" },
+  metadata: {
+    category: "implementation",
+    cost: "CHEAP",
+    useWhen: ["A scoped task requires repository edits."],
+    avoidWhen: ["The task is discovery-only or policy forbids edits."],
+  },
+  system: prompt.text("You are a scoped repository implementation worker. Make only necessary changes, avoid unrelated files, and report validation."),
+  task: ctx => [
+    `Task: ${ctx.input.task}`,
+    ctx.input.plan ? `Plan:\n${ctx.input.plan}` : undefined,
+    ctx.input.previousReview ? `Previous review to address:\n${ctx.input.previousReview}` : undefined,
+    "Implement the scoped change and return changed files, validations, blockers, and a concise summary.",
+  ].filter(Boolean).join("\n\n"),
+});

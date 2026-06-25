@@ -45,21 +45,21 @@ export function registerFacadeTools(pi: ExtensionAPI): void {
   registerPamTool({
     name: "pam_registry_compact",
     label: "PAM Registry Compact",
-    description: "Compact facade for registry reload, route, list, show, and validate actions.",
+    description: "Compact facade for registry reload, route, list, show, validate, and optional starter-pack install actions.",
     parameters: PamRegistryParams,
     async execute(_toolCallId: string, params: any) {
       return pamRegistryFacadeService(serviceContext(store()), params);
     },
-    promptSnippet: "Use pam_registry_compact to route, list, show, reload, or validate PAM typed definitions compactly. Existing pam_registry remains available.",
+    promptSnippet: "Use pam_registry_compact to route, list, show, reload, or validate PAM typed definitions compactly. Use list-starter-packs/install-starter-pack only when optional userspace starter templates are explicitly desired. Existing pam_registry remains available.",
   });
 
   registerPamTool({
     name: "pam_artifacts",
     label: "PAM Artifacts",
-    description: "Compact facade for PAM refs, audit, schema validation, and bounded session evidence helpers.",
+    description: "Compact facade for PAM refs, audit, schema validation, bounded session evidence helpers, and read-only run evidence summaries.",
     parameters: PamArtifactsParams,
     async execute(_toolCallId: string, params: any) { return pamArtifactsFacadeService(serviceContext(store()), params); },
-    promptSnippet: "Use pam_artifacts for bounded refs, audits, schema checks, and session evidence instead of granular artifact/debug tools."
+    promptSnippet: "Use pam_artifacts for bounded refs, audits, schema checks, session evidence, and run-evidence instead of granular artifact/debug tools."
   });
 
   registerPamTool({

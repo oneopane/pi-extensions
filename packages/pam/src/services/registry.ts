@@ -1,4 +1,5 @@
 import { approveAgentRevision, listRegistryAgents, listRegistryPolicies, listRegistryPrompts, reloadRegistry, showRegistryAgent, showRegistryPolicy, showRegistryPrompt, validateRegistryDefinition, type RegistryDiscoveryOptions } from "../registry";
+import { installStarterPackFiles, listStarterPacks, type InstallStarterPackResult } from "../core/registry/starterPacks";
 import type { ServiceContext } from "./context";
 
 export async function reloadTypedRegistryService(ctx: ServiceContext, options: RegistryDiscoveryOptions = {}) { return reloadRegistry(ctx.store, options); }
@@ -10,3 +11,18 @@ export async function listTypedRegistryPoliciesService(ctx: ServiceContext) { re
 export async function showTypedRegistryPolicyService(ctx: ServiceContext, policyId: string) { const result = await showRegistryPolicy(ctx.store, policyId); if (!result) throw new Error(`Unknown typed policy: ${policyId}`); return result; }
 export async function validateTypedRegistryDefinitionService(ctx: ServiceContext, sourcePath: string) { return validateRegistryDefinition(ctx.store, sourcePath); }
 export async function approveTypedAgentRevisionService(ctx: ServiceContext, revisionId: string) { return approveAgentRevision(ctx.store, revisionId); }
+export async function listStarterPacksService() { return listStarterPacks(); }
+export async function installStarterPackService(ctx: ServiceContext, request: { packId: string; projectRoot?: string; overwrite?: boolean }): Promise<InstallStarterPackResult & { loadedIds: { agents: string[]; prompts: string[]; policies: string[] }; registryErrors: Array<{ path: string; error: string }> }> {
+  const projectRoot = request.projectRoot ?? ctx.store.cwd;
+  const install = await installStarterPackFiles({ packId: request.packId, projectRoot, overwrite: request.overwrite });
+  const snapshot = await reloadRegistry(ctx.store, { projectRoot, cwd: projectRoot });
+  return {
+    ...install,
+    loadedIds: {
+      agents: snapshot.agents.map(agent => agent.id),
+      prompts: snapshot.prompts.map(prompt => prompt.id),
+      policies: snapshot.policies.map(policy => policy.id),
+    },
+    registryErrors: snapshot.errors,
+  };
+}

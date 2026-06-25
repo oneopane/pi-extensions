@@ -1,3 +1,4 @@
+import { buildDoctorChecks } from "../doctor/readiness";
 export const PAM_COMPACT_CONTRACT_VERSION = "pam.compact.v1" as const;
 
 export type CompactRef = {
@@ -60,7 +61,7 @@ function refArray(values: Array<unknown>, kind: string, source?: string): Compac
     if (typeof value === "string") refs.push(refFromString(kind, value, source));
     else if (isRecord(value)) {
       const path = stringValue(value.path) ?? stringValue(value.resultRef) ?? stringValue(value.statusPath) ?? stringValue(value.eventsPath);
-      refs.push({ kind, id: stringValue(value.id) ?? stringValue(value.artifactId) ?? (path ? idFromPath(path) : undefined), path, sha256: stringValue(value.sha256), source });
+      refs.push({ kind: stringValue(value.kind) ?? kind, id: stringValue(value.id) ?? stringValue(value.artifactId) ?? stringValue(value.decisionId) ?? stringValue(value.jobId) ?? (path ? idFromPath(path) : undefined), path, sha256: stringValue(value.sha256), status: stringValue(value.status), source: stringValue(value.source) ?? source, ...value });
     }
   }
   return refs;
@@ -356,6 +357,7 @@ function artifactRefsFromResult(result: any): CompactRef[] {
   refs.push(...refArray([result?.path, result?.artifactPath, result?.reportPath, result?.outputPath], "artifact"));
   if (Array.isArray(result?.reads)) refs.push(...refArray(result.reads.map((read: any) => read?.ref), "artifact", "reads"));
   if (Array.isArray(result?.artifacts)) refs.push(...refArray(result.artifacts, "artifact", "artifacts"));
+  if (Array.isArray(result?.artifactRefs)) refs.push(...refArray(result.artifactRefs, "artifact", "artifactRefs"));
   return refs;
 }
 
@@ -369,13 +371,13 @@ export function normalizeArtifactsContract(action: string, result: any) {
     action,
     status,
     artifactRefs: artifactRefsFromResult(result),
-    manifestRefs: refArray([result?.manifestRef], "manifest"),
-    sessionRefs: refArray([result?.sessionPath, result?.sessionRef], "session"),
-    processLogRefs: [] as CompactRef[],
-    jjEvidenceRefs: [] as CompactRef[],
-    workflowArtifactRefs: [] as CompactRef[],
-    policyRefs: [] as CompactRef[],
-    finalOutputRefs: refArray([result?.resultRef, result?.finalOutputRef], "finalOutput"),
+    manifestRefs: refArray([result?.manifestRef, ...(result?.manifestRefs ?? [])], "manifest"),
+    sessionRefs: refArray([result?.sessionPath, result?.sessionRef, ...(result?.sessionRefs ?? [])], "session"),
+    processLogRefs: refArray(result?.processLogRefs ?? [], "processLog"),
+    jjEvidenceRefs: refArray(result?.jjEvidenceRefs ?? [], "jjEvidence"),
+    workflowArtifactRefs: refArray(result?.workflowArtifactRefs ?? [], "workflowArtifact"),
+    policyRefs: refArray(result?.policyRefs ?? [], "policy"),
+    finalOutputRefs: refArray([result?.resultRef, result?.finalOutputRef, ...(result?.finalOutputRefs ?? [])], "finalOutput"),
     issues,
     payload: result,
     preview: compactPreview(result)
@@ -386,41 +388,6 @@ export function compactArtifactsText(details: any): string {
   const issueText = details.issues?.length ? ` issues=${details.issues.length}` : "";
   const refs = details.artifactRefs?.length ? ` refs=${details.artifactRefs.length}` : "";
   return `pam_artifacts ${details.action}: status=${details.status}${refs}${issueText}${details.preview ? `\n${details.preview}` : ""}`;
-}
-
-export type ReadinessSlot = {
-  status: "ready" | "degraded" | "not_ready" | "blocked" | "unknown" | "deferred";
-  severity: "ok" | "info" | "warning" | "error";
-  summary: string;
-  itemIds?: string[];
-};
-
-const readinessSlots = ["registry", "approvedAgents", "sdkDispatch", "dummySmoke", "executorMode", "policyEnforcement", "childTools", "processAxi", "sessionIndexing", "jjEvidence", "lastOrchestrationFailure"] as const;
-
-function slotFromItems(items: any[], ids: string[], summary: string): ReadinessSlot {
-  const matched = items.filter(item => ids.some(id => String(item.id ?? "").startsWith(id)));
-  if (!matched.length) return { status: "unknown", severity: "info", summary: `${summary}: not checked in this scope.`, itemIds: [] };
-  const severity = matched.some(item => item.severity === "error") ? "error" : matched.some(item => item.severity === "warning") ? "warning" : matched.some(item => item.severity === "info") ? "info" : "ok";
-  const status = severity === "error" ? "not_ready" : severity === "warning" ? "degraded" : "ready";
-  return { status, severity, summary: matched.map(item => `${item.id}: ${item.detail}`).join(" | ").slice(0, 800), itemIds: matched.map(item => item.id) };
-}
-
-export function buildDoctorChecks(items: any[]): Record<(typeof readinessSlots)[number], ReadinessSlot> {
-  const checks: any = {
-    registry: slotFromItems(items, ["registry."], "Registry"),
-    approvedAgents: slotFromItems(items, ["agent.count", "agent."], "Approved/active typed agents"),
-    sdkDispatch: slotFromItems(items, ["runtime.sdk-dispatch"], "SDK dispatch"),
-    dummySmoke: { status: "deferred", severity: "info", summary: "Dummy end-to-end smoke is not run by compact doctor Phase 0." },
-    executorMode: slotFromItems(items, ["daemon.", "runtime.backend"], "Executor mode"),
-    policyEnforcement: slotFromItems(items, ["policy."], "Policy registry") ,
-    childTools: { status: "unknown", severity: "info", summary: "Child tool exposure is policy/runtime dependent and is not asserted by compact doctor Phase 0." },
-    processAxi: { status: "ready", severity: "info", summary: "process-axi is wired as PAM diagnostic plumbing for detached processJobRef and bounded process log refs; PAM durable records remain semantic truth." },
-    sessionIndexing: slotFromItems(items, ["sessions."], "Session indexing/bindings"),
-    jjEvidence: { status: "not_ready", severity: "info", summary: "jj evidence producers are later-phase work and are not available in Phase 0." },
-    lastOrchestrationFailure: slotFromItems(items, ["runtime.snapshot"], "Last orchestration failure")
-  };
-  if (checks.policyEnforcement.status === "ready") checks.policyEnforcement.summary = `${checks.policyEnforcement.summary} Enforcement is still verified at invocation boundaries, not by this facade-only doctor.`;
-  return checks;
 }
 
 export function normalizeDoctorContract(report: any, counts: Record<string, number>, params: any) {
@@ -496,6 +463,24 @@ export function normalizeRegistryContract(action: string, kind: string, result: 
     details.validation = result;
     details.counts = { errors: result?.errors?.length ?? 0 };
     if (result?.ok === false) details.status = "issues";
+  } else if (action === "list-starter-packs") {
+    details.starterPacks = result?.packs ?? [];
+    details.counts = { starterPacks: details.starterPacks.length };
+    details.next = details.starterPacks.map((pack: any) => ({ tool: "pam_registry_compact", action: "install-starter-pack", id: pack.id, description: `Install optional starter pack ${pack.id} into a project .pi/pam directory.` }));
+  } else if (action === "install-starter-pack") {
+    details.pack = result?.pack;
+    details.projectRoot = result?.projectRoot;
+    details.pamRoot = result?.pamRoot;
+    details.installed = result?.installed ?? [];
+    details.skipped = result?.skipped ?? [];
+    details.overwritten = result?.overwritten ?? [];
+    details.loadedIds = result?.loadedIds ?? { agents: [], prompts: [], policies: [] };
+    details.counts = { installed: details.installed.length, skipped: details.skipped.length, overwritten: details.overwritten.length, loadedAgents: details.loadedIds.agents?.length ?? 0, registryErrors: result?.registryErrors?.length ?? 0 };
+    if (result?.registryErrors?.length) {
+      details.status = "issues";
+      details.issues = result.registryErrors.map((error: any, index: number) => issueFromUnknown({ severity: "error", code: `registry-error-${index + 1}`, message: error.error, path: error.path }, `registry-error-${index + 1}`));
+    }
+    details.next = [{ tool: "pam_registry_compact", action: "route", description: "Route among loaded typed agents after starter-pack install." }];
   }
   return details;
 }
@@ -508,5 +493,7 @@ export function compactRegistryText(details: any): string {
     return rows.length ? rows.map((item: any) => `${item.id}${item.kind ? ` kind=${item.kind}` : ""}${item.status ? ` status=${item.status}` : ""}`).join("\n") : `No typed PAM ${details.kind} definitions.`;
   }
   if (details.action === "show" || details.action === "validate") return JSON.stringify(details.definition ?? details.validation ?? details, null, 2);
+  if (details.action === "list-starter-packs") return details.starterPacks?.length ? details.starterPacks.map((pack: any) => `${pack.id} files=${pack.fileCount} — ${pack.description ?? pack.name}`).join("\n") : "No packaged PAM starter packs.";
+  if (details.action === "install-starter-pack") return `Installed starter pack ${details.pack?.id ?? "unknown"}: installed=${details.counts.installed} overwritten=${details.counts.overwritten} skipped=${details.counts.skipped} loadedAgents=${details.counts.loadedAgents}`;
   return JSON.stringify(details, null, 2);
 }

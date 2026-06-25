@@ -142,6 +142,7 @@ export class InvocationRunner {
         task,
         agent,
         agentLookupId: request.agent,
+        invocationId,
         mode: request.mode,
         timeout: request.timeout,
         timeoutMs: request.timeoutMs,

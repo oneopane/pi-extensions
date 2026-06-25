@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { registerFacadeTools } from "../src/facade/registerFacadeTools";
 import { PAM_COMPACT_CONTRACT_VERSION } from "../src/facade/contracts";
-import { PamArtifactsParams, PamDoctorParams, PamJobsParams } from "../src/facade/schemas";
+import { PamArtifactsParams, PamDoctorParams, PamJobsParams, PamRegistryParams } from "../src/facade/schemas";
 
 function constValues(schema: any): string[] {
   const variants = schema?.anyOf ?? schema?.oneOf ?? [];
@@ -34,7 +34,10 @@ describe("compact API contract", () => {
       "await", "cancel", "list", "logs", "reconcile", "show"
     ].sort());
     expect(constValues((PamArtifactsParams as any).properties.action)).toEqual([
-      "audit", "query-artifact", "read-ref", "schema-validate", "session-excerpt", "session-search", "validate-ref"
+      "audit", "query-artifact", "read-ref", "run-evidence", "schema-validate", "session-excerpt", "session-search", "validate-ref"
+    ].sort());
+    expect(constValues((PamRegistryParams as any).properties.action)).toEqual([
+      "install-starter-pack", "list", "list-starter-packs", "reload", "route", "show", "validate"
     ].sort());
   });
 

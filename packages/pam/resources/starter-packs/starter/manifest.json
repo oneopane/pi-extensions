@@ -1,0 +1,13 @@
+{
+  "id": "starter",
+  "name": "PAM Orchestration Starter Pack",
+  "description": "Optional userspace scout/planner/worker/reviewer agents and a bounded implement-with-review composite.",
+  "version": "1.0.0",
+  "files": [
+    { "source": "agents/scout.ts.template", "target": "agents/scout.ts", "kind": "agent", "description": "Read-only repository scout." },
+    { "source": "agents/planner.ts.template", "target": "agents/planner.ts", "kind": "agent", "description": "Read-only task planner." },
+    { "source": "agents/worker.ts.template", "target": "agents/worker.ts", "kind": "agent", "description": "Repo-edit implementation worker." },
+    { "source": "agents/reviewer.ts.template", "target": "agents/reviewer.ts", "kind": "agent", "description": "Read-only reviewer." },
+    { "source": "agents/implement-with-review.ts.template", "target": "agents/implement-with-review.ts", "kind": "agent", "description": "No-tools composite review loop." }
+  ]
+}

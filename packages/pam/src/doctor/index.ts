@@ -12,6 +12,7 @@ import { artifactDoctor } from "./artifactDoctor";
 import { auditDoctor } from "./auditDoctor";
 import { uiDoctor } from "./uiDoctor";
 export * from "./types";
+export * from "./readiness";
 export * from "./agentDoctor";
 export * from "./registryDoctor";
 export * from "./runtimeDoctor";

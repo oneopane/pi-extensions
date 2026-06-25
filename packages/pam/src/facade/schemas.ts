@@ -31,13 +31,15 @@ export const PamFlowParams = Type.Object({
 });
 
 export const PamRegistryParams = Type.Object({
-  action: Type.Union([Type.Literal("reload"), Type.Literal("route"), Type.Literal("list"), Type.Literal("show"), Type.Literal("validate")]),
-  kind: Type.Optional(Type.Union([Type.Literal("agent"), Type.Literal("composite"), Type.Literal("prompt"), Type.Literal("policy"), Type.Literal("workflow")])),
+  action: Type.Union([Type.Literal("reload"), Type.Literal("route"), Type.Literal("list"), Type.Literal("show"), Type.Literal("validate"), Type.Literal("list-starter-packs"), Type.Literal("install-starter-pack")]),
+  kind: Type.Optional(Type.Union([Type.Literal("agent"), Type.Literal("composite"), Type.Literal("prompt"), Type.Literal("policy"), Type.Literal("workflow"), Type.Literal("starter-pack")])),
   id: Type.Optional(Type.String()),
   sourcePath: Type.Optional(Type.String()),
   cwd: Type.Optional(Type.String()),
   projectRoot: Type.Optional(Type.String()),
-  globalRoot: Type.Optional(Type.String())
+  globalRoot: Type.Optional(Type.String()),
+  packId: Type.Optional(Type.String()),
+  overwrite: Type.Optional(Type.Boolean())
 });
 
 export const PamJobsParams = Type.Object({
@@ -60,7 +62,7 @@ export const PamDoctorParams = Type.Object({
 });
 
 export const PamArtifactsParams = Type.Object({
-  action: Type.Union([Type.Literal("read-ref"), Type.Literal("validate-ref"), Type.Literal("query-artifact"), Type.Literal("audit"), Type.Literal("schema-validate"), Type.Literal("session-search"), Type.Literal("session-excerpt")]),
+  action: Type.Union([Type.Literal("read-ref"), Type.Literal("validate-ref"), Type.Literal("query-artifact"), Type.Literal("audit"), Type.Literal("schema-validate"), Type.Literal("session-search"), Type.Literal("session-excerpt"), Type.Literal("run-evidence")]),
   ref: Type.Optional(Type.Any()),
   refs: Type.Optional(Type.Array(Type.Any())),
   artifact: Type.Optional(Type.Any()),
@@ -81,5 +83,8 @@ export const PamArtifactsParams = Type.Object({
   root: Type.Optional(Type.String()),
   aroundLine: Type.Optional(Type.Number()),
   contextLines: Type.Optional(Type.Number()),
-  cwd: Type.Optional(Type.String())
+  cwd: Type.Optional(Type.String()),
+  invocationId: Type.Optional(Type.String()),
+  taskId: Type.Optional(Type.String()),
+  backgroundId: Type.Optional(Type.String())
 });

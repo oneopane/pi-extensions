@@ -19,3 +19,4 @@ export * from "./manifests";
 export * from "./policyTrace";
 export * from "./programs";
 export * from "./resume";
+export * from "./evidence";

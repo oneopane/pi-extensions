@@ -1,4 +1,4 @@
-import { auditRunService, auditSessionService, reportOperationsService, validateSchemaService, type ServiceContext } from "../services";
+import { auditRunService, auditSessionService, reportOperationsService, runEvidenceService, validateSchemaService, type ServiceContext } from "../services";
 import { searchSessions, sessionExcerpt } from "../session-search";
 import { queryStructuredArtifact, readStructuredReferences, validateStructuredArtifact } from "../structuredRefs";
 import { compactArtifactsText, normalizeArtifactsContract } from "./contracts";
@@ -23,6 +23,7 @@ export async function pamArtifactsFacadeService(ctx: ServiceContext, params: Pam
     case "schema-validate" as any: result = await validateSchemaService(ctx, { schemaPath: params.schemaPath, artifactPath: params.artifactPath ?? params.path, definition: params.definition }); break;
     case "session-search" as any: result = await searchSessions({ query: params.query ?? "", root: params.root, limit: 10 } as any); break;
     case "session-excerpt" as any: result = await sessionExcerpt({ path: params.path ?? "", aroundLine: params.aroundLine ?? 1, contextLines: params.contextLines, maxBytes: params.maxBytes } as any); break;
+    case "run-evidence" as any: result = await runEvidenceService(ctx, { runId: params.runId, invocationId: (params as any).invocationId, taskId: (params as any).taskId, backgroundId: (params as any).backgroundId, limit: params.maxBytes }); break;
     default: throw new Error(`Unsupported pam_artifacts action: ${params.action}`);
   }
   const details = normalizeArtifactsContract(params.action, result);

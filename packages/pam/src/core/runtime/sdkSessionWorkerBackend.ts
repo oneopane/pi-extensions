@@ -7,6 +7,7 @@ export interface SdkSessionWorkerRequest {
   task: MeshTask;
   agent: AgentRecord;
   agentLookupId: string;
+  invocationId?: string;
   mode?: "normal" | "dry-run" | "shadow";
   timeout?: number;
   timeoutMs?: number;
@@ -30,6 +31,7 @@ export class SdkSessionWorkerBackend {
       timeoutMs: request.timeoutMs ?? request.timeout ?? request.resolvedPolicy.limits.timeoutMs ?? request.resolvedPolicy.executionPolicy.timeoutMs,
       effectivePolicy: request.resolvedPolicy,
       structuredOutput,
+      invocationId: request.invocationId,
       onDispatchEvent: request.onDispatchEvent
     });
     return {

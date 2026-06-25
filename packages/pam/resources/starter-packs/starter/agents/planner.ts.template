@@ -1,0 +1,31 @@
+import { defineAgent, prompt, z } from "__PAM_SDK_IMPORT__";
+
+export default defineAgent({
+  id: "planner",
+  description: "Read-only userspace planner that turns a task and optional evidence into a compact implementation plan.",
+  input: z.object({
+    task: z.string(),
+    evidence: z.array(z.string()).optional(),
+    constraints: z.array(z.string()).optional(),
+  }),
+  output: z.object({
+    summary: z.string(),
+    steps: z.array(z.string()).optional(),
+    risks: z.array(z.string()).optional(),
+    validation: z.array(z.string()).optional(),
+  }),
+  defaults: { policy: "read-only", thinkingLevel: "minimal" },
+  metadata: {
+    category: "planning",
+    cost: "CHEAP",
+    useWhen: ["A task needs a concise plan before implementation."],
+    avoidWhen: ["The next action is obvious and does not need planning overhead."],
+  },
+  system: prompt.text("You are a read-only planner. Produce actionable, scoped plans without editing files."),
+  task: ctx => [
+    `Task: ${ctx.input.task}`,
+    ctx.input.evidence?.length ? `Evidence:\n${ctx.input.evidence.map(item => `- ${item}`).join("\n")}` : undefined,
+    ctx.input.constraints?.length ? `Constraints:\n${ctx.input.constraints.map(item => `- ${item}`).join("\n")}` : undefined,
+    "Return summary, steps, risks, and validation suggestions.",
+  ].filter(Boolean).join("\n\n"),
+});

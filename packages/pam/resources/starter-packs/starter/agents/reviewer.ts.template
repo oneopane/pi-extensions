@@ -1,0 +1,31 @@
+import { defineAgent, prompt, z } from "__PAM_SDK_IMPORT__";
+
+export default defineAgent({
+  id: "reviewer",
+  description: "Read-only userspace reviewer for implementation results.",
+  input: z.object({
+    task: z.string(),
+    implementation: z.any().optional(),
+    iteration: z.number().optional(),
+  }),
+  output: z.object({
+    approved: z.boolean().optional(),
+    summary: z.string(),
+    issues: z.array(z.string()).optional(),
+    followUp: z.string().optional(),
+  }),
+  defaults: { policy: "read-only", thinkingLevel: "minimal" },
+  metadata: {
+    category: "review",
+    cost: "CHEAP",
+    useWhen: ["Review implementation output without making edits."],
+    avoidWhen: ["The review itself must modify files."],
+  },
+  system: prompt.text("You are a read-only reviewer. Check correctness, scope, and validation evidence. Set approved true only when no blocking issues remain."),
+  task: ctx => [
+    `Task: ${ctx.input.task}`,
+    `Iteration: ${ctx.input.iteration ?? 1}`,
+    `Implementation output:\n${JSON.stringify(ctx.input.implementation ?? {}, null, 2)}`,
+    "Return approved, summary, issues, and followUp guidance.",
+  ].join("\n\n"),
+});

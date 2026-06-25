@@ -11,9 +11,9 @@ All compact facades return a stable machine-readable envelope in `details` with 
 | `pam_run` | `run` | Run one typed/composite/durable agent, foreground or background. | `pam_run_typed`, `pam_run_composite`, `pam_call_agent`, `pam_spawn_agent`, plus `pam_jobs await` for blocking background completion. |
 | `pam_jobs` | `list`, `show`, `await`, `logs`, `cancel`, `reconcile` | List, inspect, await, read bounded existing log/status refs, best-effort cancel, and reconcile background work. | `pam_agent_status`, `pam_await_agent`, `pam_interrupt_agent`, queue/status services, durable invocation/task records. Live steering/resume remains granular advanced behavior, not an MVP compact lifecycle promise. |
 | `pam_flow` | `preview`, `run`, `draft` | Draft, preview, or run TypeScript workflows from explicit code or natural language. | `createFlow`, composite agents, `pam_run_composite`, future workflow compiler/validator/runner modules. |
-| `pam_registry_compact` | `reload`, `route`, `list`, `show`, `validate` | Reload, route, list, show, and validate typed definitions behind the compact v1 envelope. | Existing `pam_registry`, `pam_reload_registry`, and list/show prompt/agent/policy tools. Create/edit/approve remain granular advanced tools. |
-| `pam_doctor` | `diagnose` | Read-only setup/runtime/agent/workflow diagnostics with explicit readiness slots. | Registry snapshot, store/status projections, schema validation, session/runtime checks, durable event inspection. |
-| `pam_artifacts` | `read-ref`, `validate-ref`, `query-artifact`, `audit`, `schema-validate`, `session-search`, `session-excerpt` | Read refs, validate/query artifacts, produce audits, run schema checks, and gather bounded session evidence. | `pam_ref_read`, `pam_ref_validate`, `pam_artifact_query`, `pam_artifact`, `pam_audit`, `pam_schema_validate`, session search/excerpt tools. |
+| `pam_registry_compact` | `reload`, `route`, `list`, `show`, `validate`, `list-starter-packs`, `install-starter-pack` | Reload, route, list, show, validate typed definitions, and explicitly install optional userspace starter templates behind the compact v1 envelope. | Existing `pam_registry`, `pam_reload_registry`, and list/show prompt/agent/policy tools. Create/edit/approve remain granular advanced tools; starter packs copy normal project-local registry files. |
+| `pam_doctor` | `diagnose` | Read-only setup/runtime/agent/workflow diagnostics with evidence-backed readiness slots. | Registry snapshot, store/status projections, schema validation, session/runtime checks, durable event inspection. |
+| `pam_artifacts` | `read-ref`, `validate-ref`, `query-artifact`, `audit`, `schema-validate`, `session-search`, `session-excerpt`, `run-evidence` | Read refs, validate/query artifacts, produce audits, run schema checks, gather bounded session evidence, and summarize existing run evidence refs. | `pam_ref_read`, `pam_ref_validate`, `pam_artifact_query`, `pam_artifact`, `pam_audit`, `pam_schema_validate`, session search/excerpt tools, durable run/task/invocation/background state. |
 
 The compact tools should become the default guidance for LLMs. Existing granular tools remain available for advanced/full mode and explicit debugging, not as the default contract.
 
@@ -39,15 +39,15 @@ The MVP action vocabulary is exactly `list | show | await | logs | cancel | reco
 
 ### `pam_artifacts`
 
-All artifact actions return one bounded envelope: `status`, `action`, typed ref arrays (`artifactRefs`, `manifestRefs`, `sessionRefs`, `processLogRefs`, `jjEvidenceRefs`, `workflowArtifactRefs`, `policyRefs`, `finalOutputRefs`), `issues`, `payload`, and `preview`. Process log refs are surfaced primarily through `pam_run`/`pam_jobs`; artifact actions use empty arrays when no refs are present rather than implying hidden evidence.
+All artifact actions return one bounded envelope: `status`, `action`, typed ref arrays (`artifactRefs`, `manifestRefs`, `sessionRefs`, `processLogRefs`, `jjEvidenceRefs`, `workflowArtifactRefs`, `policyRefs`, `finalOutputRefs`), `issues`, `payload`, and `preview`. `run-evidence` resolves by `runId`, `invocationId`, `taskId`, or `backgroundId` and returns only refs already present in PAM store state: manifests, child/session refs, process log refs, policy decisions, durable final-output refs, artifact refs, issues, and counts. It is read-only and does not create jj snapshots, copy workflow artifacts, persist new final-output snapshots, or read arbitrary files.
 
 ### `pam_doctor`
 
-`pam_doctor` keeps `scope`, `severity`, `counts`, and `items`, and adds compact readiness `checks` for `registry`, `approvedAgents`, `sdkDispatch`, `dummySmoke`, `executorMode`, `policyEnforcement`, `childTools`, `processAxi`, `sessionIndexing`, `jjEvidence`, and `lastOrchestrationFailure`. `processAxi` reports diagnostic plumbing readiness only: process-axi refs/logs improve inspectability, but PAM durable records remain the canonical lifecycle source. Unknown/deferred/not-ready checks are explicit.
+`pam_doctor` keeps `scope`, `severity`, `counts`, and `items`, and adds compact readiness `checks` for `registry`, `approvedAgents`, `sdkDispatch`, `dummySmoke`, `executorMode`, `policyEnforcement`, `childTools`, `processAxi`, `sessionIndexing`, `jjEvidence`, and `lastOrchestrationFailure`. Readiness is derived from actual doctor items; slots not covered by the selected scope say `not checked in this scope`. `processAxi` is ready only when real processJobRef/log metadata is present in the checked evidence. `jjEvidence` remains deferred until a real bounded producer records refs.
 
 ### `pam_registry_compact`
 
-Registry actions return the same compact v1 envelope with action-specific `counts`, compact `agents`/`prompts`/`policies`, `item`/`definition` for `show`, `validation` for `validate`, `issues`, and `next` guidance. The envelope is stable even when the shown definition payload is richer than route/list summaries.
+Registry actions return the same compact v1 envelope with action-specific `counts`, compact `agents`/`prompts`/`policies`, `item`/`definition` for `show`, `validation` for `validate`, starter-pack summaries for `list-starter-packs`, install/skip/overwrite file reports plus `loadedIds` for `install-starter-pack`, `issues`, and `next` guidance. Starter packs are optional userspace files copied into `.pi/pam`; their roles are not PAM built-ins and are not advertised through `resources_discover`.
 
 ## Mapping to current tool categories
 
@@ -67,7 +67,7 @@ Two output paths are planned:
 1. **Ephemeral workflow**: compile, validate, preview, and optionally run a temporary workflow for one task. Natural-language `run` requires an explicit ephemeral approval or a matching preview hash from a prior preview.
 2. **Durable composite draft**: generate a typed composite agent source file as a draft revision that must be approved before regular execution.
 
-The compiler should favor concise, explainable plans; file-only references for large outputs; single-writer defaults; and parent-owned orchestration boundaries.
+The compiler should favor concise, explainable plans; file-only references for large outputs; single-writer defaults; and parent-owned orchestration boundaries. The separate workflows extension remains an ad hoc/deprecated scratchpad during this slice; PAM does not delete it or couple compact evidence APIs to workflow internals until explicit removal criteria and bounded artifact producers exist.
 
 ## Tool-surface modes
 

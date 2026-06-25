@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -35,5 +35,22 @@ describe("pam_registry compact facade", () => {
     const validate = await pamRegistryFacadeService(ctx, { action: "validate", sourcePath });
     expect(validate.details).toBeTruthy();
     await expect(pamRegistryFacadeService(ctx, { action: "show", kind: "agent", id: "missing" })).rejects.toThrow("Unknown typed agent");
+  });
+
+  test("lists and installs optional starter packs", async () => {
+    const { ctx, root } = await setup();
+    const listed = await pamRegistryFacadeService(ctx, { action: "list-starter-packs" });
+    expect((listed.details as any).tool).toBe("pam_registry_compact");
+    expect((listed.details as any).kind).toBe("starter-pack");
+    expect((listed.details as any).starterPacks.some((pack: any) => pack.id === "starter")).toBe(true);
+
+    const installed = await pamRegistryFacadeService(ctx, { action: "install-starter-pack", packId: "starter", projectRoot: root });
+    expect((installed.details as any).counts.installed).toBe(5);
+    expect((installed.details as any).loadedIds.agents).toEqual(expect.arrayContaining(["scout", "planner", "worker", "reviewer", "implement-with-review"]));
+    const worker = await readFile(join(root, ".pi", "pam", "agents", "worker.ts"), "utf8");
+    expect(worker).toContain("file://");
+
+    const skipped = await pamRegistryFacadeService(ctx, { action: "install-starter-pack", packId: "starter", projectRoot: root });
+    expect((skipped.details as any).counts.skipped).toBe(5);
   });
 });

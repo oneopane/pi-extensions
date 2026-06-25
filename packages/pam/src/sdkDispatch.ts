@@ -17,6 +17,7 @@ export interface SdkDispatchRequest {
   task: MeshTask;
   agent: AgentRecord;
   prompt: string;
+  invocationId?: string;
   attachmentLinks?: ArtifactLink[];
   effectivePolicy?: EffectivePolicy;
   timeoutMs?: number;
@@ -267,11 +268,12 @@ async function registerPamSdkSession(request: SdkDispatchRequest, sessionManager
         taskId: request.task.taskId,
         agentId: request.agent.agentId,
         agentRole: request.agent.role,
+        ...(request.invocationId ? { invocationId: request.invocationId } : {}),
         attempt: String(request.attempt),
         dispatchBackend: "sdk",
         binding: request.agent.session.sessionPath ? "opened" : "created",
       },
-      links: pamSessionLinks({ runId: request.task.runId, taskId: request.task.taskId, agentId: request.agent.agentId, invocationId: (request.task as any).invocationId }),
+      links: pamSessionLinks({ runId: request.task.runId, taskId: request.task.taskId, agentId: request.agent.agentId, invocationId: request.invocationId }),
     });
     return { record, activity: { type: "pam.pi_session_index.registered", record: summarizeSessionIndexRecord(record) } as Json };
   } catch (error) {

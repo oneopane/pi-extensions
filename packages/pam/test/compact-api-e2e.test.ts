@@ -66,7 +66,8 @@ describe("compact PAM API e2e", () => {
     for (const scope of ["all", "storage", "workflow"] as const) {
       const doctor = await pamDoctorFacadeService(ctx, { scope, format: "json" });
       expect((doctor.details as any).items.length).toBeGreaterThan(0);
-      expect((doctor.details as any).checks.processAxi.status).toBe("ready");
+      if (scope === "all") expect((doctor.details as any).checks.processAxi.status).toBe("ready");
+      else expect((doctor.details as any).checks.processAxi.summary).toContain("not checked in this scope");
     }
 
     const read = await pamArtifactsFacadeService(ctx, { action: "read-ref", ref: { path: "evidence.txt", startLine: 2, endLine: 2 }, cwd: root });

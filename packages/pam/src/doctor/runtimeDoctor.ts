@@ -14,5 +14,6 @@ export async function runtimeDoctor(ctx: ServiceContext): Promise<PamDoctorItem[
   const sdkSmoke = await smokeTestPiSdkAdapter();
   items.push(item("runtime.sdk-dispatch", sdkSmoke.ok ? "ok" : "error", "SDK dispatch path", sdkSmoke.ok ? "Pi SDK createAgentSession available" : `Pi SDK unavailable: ${sdkSmoke.blocker ?? "unknown error"}`, { evidence: sdkSmoke }));
   if (process.env.PAM_FAKE_SDK_DISPATCH === "1") items.push(item("runtime.sdk-dispatch.fake", "info", "Fake SDK dispatch", "PAM_FAKE_SDK_DISPATCH=1 is enabled for tests/diagnostics only"));
+  items.push(item("runtime.dummy-smoke", "info", "Dummy model smoke", "Dummy end-to-end smoke is not run by read-only doctor; use targeted tests for active smoke evidence.", { evidence: { readinessStatus: "deferred" } }));
   return items;
 }

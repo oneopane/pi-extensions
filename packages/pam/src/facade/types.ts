@@ -43,7 +43,7 @@ export type PamDoctorParams = {
 };
 
 export type PamArtifactsParams = {
-  action: "read-ref" | "validate-ref" | "query-artifact" | "audit" | "schema-validate" | "session-search" | "session-excerpt";
+  action: "read-ref" | "validate-ref" | "query-artifact" | "audit" | "schema-validate" | "session-search" | "session-excerpt" | "run-evidence";
   ref?: unknown;
   refs?: unknown[];
   artifact?: unknown;
@@ -65,6 +65,9 @@ export type PamArtifactsParams = {
   aroundLine?: number;
   contextLines?: number;
   cwd?: string;
+  invocationId?: string;
+  taskId?: string;
+  backgroundId?: string;
 };
 
 export type PamFacadeToolResult<TDetails = unknown> = {
