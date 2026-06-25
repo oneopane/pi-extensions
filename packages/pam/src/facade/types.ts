@@ -24,10 +24,10 @@ export type PamFlowParams = {
 };
 
 export type PamJobsParams = {
-  action: "list" | "status" | "await" | "interrupt" | "resume";
+  action: "list" | "show" | "await" | "logs" | "cancel" | "reconcile";
   id?: string;
   idKind?: "auto" | "backgroundId" | "invocationId" | "runId" | "taskId";
-  message?: string;
+  reason?: string;
   mode?: "soft" | "hard";
   timeoutMs?: number;
   pollIntervalMs?: number;

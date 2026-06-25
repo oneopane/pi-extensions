@@ -9,9 +9,10 @@ describe("compact facade renderers", () => {
     const samples: Array<[string, string, any, string[]]> = [
       ["pam_run", "agent", { status: "succeeded", target: "agent-a", runId: "run-1", invocationId: "inv-1" }, ["status=succeeded", "target=agent-a", "run=run-1"]],
       ["pam_flow", "agent", { status: "succeeded", sourceHash: "abcdef1234567890", agents: ["agent-a"], flowShape: ["call"] }, ["status=succeeded", "agents=agent-a", "source=abcdef123456"]],
-      ["pam_jobs", "bg", { status: "running", id: "bg-1", jobs: [{ id: "bg-1" }] }, ["status=running", "id=bg-1", "jobs=1"]],
+      ["pam_jobs", "bg", { status: "ok", action: "show", lifecycleStatus: "running", backgroundId: "bg-1", jobs: [{ id: "bg-1" }] }, ["status=ok", "action=show", "id=bg-1", "jobs=1"]],
       ["pam_doctor", "status", { scope: "all", severity: "warning", counts: { ok: 1, info: 2, warning: 1, error: 0 } }, ["severity=warning", "warnings=1"]],
-      ["pam_artifacts", "artifact", { ok: true, id: "item-1", found: [{ id: "item-1" }], issues: [] }, ["status=ok", "found=1", "id=item-1"]]
+      ["pam_artifacts", "artifact", { status: "ok", action: "query-artifact", payload: { id: "item-1", found: [{ id: "item-1" }] }, issues: [], artifactRefs: [] }, ["status=ok", "found=1", "id=item-1"]],
+      ["pam_registry_compact", "registry", { status: "ok", action: "list", kind: "agent", agents: [{ id: "agent-a" }], counts: { agents: 1 } }, ["status=ok", "action=list", "kind=agent", "items=1"]]
     ];
     for (const [name, family, details, expected] of samples) {
       expect(pamToolProfile({ name }).family).toBe(family as any);

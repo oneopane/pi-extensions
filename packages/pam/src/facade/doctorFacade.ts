@@ -1,5 +1,6 @@
 import type { ServiceContext } from "../services";
 import { formatPamDoctorReport, runPamDoctor, type PamDoctorItem, type PamDoctorReport, type PamDoctorScope, type PamDoctorSeverity } from "../doctor";
+import { normalizeDoctorContract } from "./contracts";
 import type { PamDoctorParams, PamFacadeToolResult } from "./types";
 
 const rank: Record<PamDoctorSeverity, number> = { ok: 0, info: 1, warning: 2, error: 3 };
@@ -52,7 +53,7 @@ export async function pamDoctorFacadeService(ctx: ServiceContext, params: PamDoc
 
   const report = filterById(await runPamDoctor(ctx, scope), params.id);
   const itemCounts = counts(report.items);
-  const details = { ...report, counts: itemCounts, id: params.id, fix };
+  const details = normalizeDoctorContract(report, itemCounts, { id: params.id, fix });
   const text = format === "json"
     ? JSON.stringify(details, null, 2)
     : format === "detailed"

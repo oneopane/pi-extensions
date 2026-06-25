@@ -217,10 +217,12 @@ Prefer these tools for normal orchestration:
 
 - `pam_run` — run one typed/composite/durable agent, sync or background.
 - `pam_flow` — preview/run/draft constrained TypeScript workflows; natural language requires a configured compiler and preview/approval before run.
-- `pam_jobs` — list/status/await/interrupt/resume background work.
+- `pam_jobs` — compact v1 background lifecycle: `list`, `show`, `await`, `logs`, `cancel`, and `reconcile`. Cancellation is best-effort and does not roll back completed tool/file side effects; live resume/steering remains granular advanced behavior.
 - `pam_registry_compact` — route/list/show/reload/validate typed definitions.
 - `pam_doctor` — read-only setup/runtime diagnostics.
 - `pam_artifacts` — bounded refs, audits, schema checks, and session evidence.
+
+All compact facades return `details.contractVersion = "pam.compact.v1"` plus stable `tool`/`action` envelopes; clients should depend on `details`, not human summary text or raw backend service fields. Later-phase producers such as process-axi logs, jj evidence, and final-output files are explicit empty/not-ready refs until implemented.
 
 See `docs/compact-llm-api.md` and `docs/typescript-workflow-compiler.md`.
 

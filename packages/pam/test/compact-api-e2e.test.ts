@@ -11,7 +11,7 @@ import { pamRunFacadeService } from "../src/facade/runFacade";
 import { pamJobsFacadeService } from "../src/facade/jobsFacade";
 import { pamFlowFacadeService } from "../src/facade/flowFacade";
 import { pamArtifactsFacadeService } from "../src/facade/artifactsFacade";
-import { runPamDoctor } from "../src/doctor";
+import { pamDoctorFacadeService } from "../src/facade/doctorFacade";
 import { pamCommandByName } from "../src/ui/commandMetadata";
 
 const sdkUrl = pathToFileURL(join(import.meta.dir, "..", "src", "sdk.ts")).href;
@@ -39,11 +39,13 @@ describe("compact PAM API e2e", () => {
     expect(route.content[0].text).toContain("compact-agent");
 
     const run = await pamRunFacadeService(ctx, { target: "compact-agent", input: { task: "hello" }, inputMode: "json" });
+    expect((run.details as any).contractVersion).toBe("pam.compact.v1");
     expect((run.details as any).status).toBe("succeeded");
 
     const bg = await pamRunFacadeService(ctx, { target: "compact-agent", input: "background", execution: "background" });
     expect((bg.details as any).backgroundId).toBeTruthy();
-    const status = await pamJobsFacadeService(ctx, { action: "status", id: (bg.details as any).backgroundId, idKind: "backgroundId" });
+    const status = await pamJobsFacadeService(ctx, { action: "show", id: (bg.details as any).backgroundId, idKind: "backgroundId" });
+    expect((status.details as any).contractVersion).toBe("pam.compact.v1");
     expect(status.content[0].text).toContain("status=");
 
     const source = `export default async function run(ctx){ return await ctx.flow.call("compact-agent", { task: ctx.input.task }); }`;
@@ -55,18 +57,19 @@ describe("compact PAM API e2e", () => {
     expect((naturalPreview.details as any).agents).toEqual(["compact-agent"]);
 
     for (const scope of ["all", "storage", "workflow"] as const) {
-      const doctor = await runPamDoctor(ctx, scope);
-      expect(doctor.items.length).toBeGreaterThan(0);
+      const doctor = await pamDoctorFacadeService(ctx, { scope, format: "json" });
+      expect((doctor.details as any).items.length).toBeGreaterThan(0);
+      expect((doctor.details as any).checks.processAxi.status).toBe("not_ready");
     }
 
     const read = await pamArtifactsFacadeService(ctx, { action: "read-ref", ref: { path: "evidence.txt", startLine: 2, endLine: 2 }, cwd: root });
     expect(read.content[0].text).toContain("2: beta");
     const valid = await pamArtifactsFacadeService(ctx, { action: "validate-ref", artifact: { id: "root", refs: [{ id: "line", path: "evidence.txt", startLine: 1, endLine: 1 }] }, cwd: root });
-    expect((valid.details as any).ok).toBe(true);
+    expect((valid.details as any).payload.ok).toBe(true);
     const query = await pamArtifactsFacadeService(ctx, { action: "query-artifact", artifact: { id: "root", items: [{ id: "needle", value: 1 }] }, id: "needle" });
-    expect((query.details as any).found.length).toBe(1);
+    expect((query.details as any).payload.found.length).toBe(1);
 
-    expect(pamCommandByName("status")?.aliases ?? []).toContain("/pam jobs");
+    expect(pamCommandByName("jobs")?.usage).toContain("show");
     expect(pamCommandByName("flow")?.usage).toContain("/pam flow");
   });
 });

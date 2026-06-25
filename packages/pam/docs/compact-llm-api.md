@@ -4,21 +4,55 @@ PAM keeps its typed, durable runtime and adds a smaller intent-oriented tool sur
 
 ## Compact tools
 
-| Compact tool | Intent | Existing PAM mapping |
-|---|---|---|
-| `pam_run` | Run one typed/composite/durable agent, foreground or background. | `pam_run_typed`, `pam_run_composite`, `pam_call_agent`, `pam_spawn_agent`, plus `pam_await_agent` for blocking background completion. |
-| `pam_jobs` | List, inspect, await, interrupt, and resume background work. | `pam_agent_status`, `pam_await_agent`, `pam_interrupt_agent`, `pam_resume_agent`, queue/status services, durable invocation/task records. |
-| `pam_flow` | Draft, preview, or run TypeScript workflows from explicit code or natural language. | `createFlow`, composite agents, `pam_run_composite`, future workflow compiler/validator/runner modules. |
-| `pam_registry_compact` | Reload, route, list, show, and validate typed definitions. | Existing `pam_registry`, `pam_reload_registry`, and list/show prompt/agent/policy tools. Create/edit/approve remain granular advanced tools. |
-| `pam_doctor` | Read-only setup/runtime/agent/workflow diagnostics. | Registry snapshot, store/status projections, schema validation, session/runtime checks, durable event inspection. |
-| `pam_artifacts` | Link/read refs, session/audit/schema/artifact helpers. | `pam_ref_read`, `pam_ref_validate`, `pam_artifact_query`, `pam_artifact`, `pam_audit`, `pam_schema_validate`, session search/excerpt tools. |
+All compact facades return a stable machine-readable envelope in `details` with `contractVersion: "pam.compact.v1"`, `tool`, `action`, `status`, bounded previews, explicit refs, and `next` guidance where applicable. Human text in `content[0].text` is only a summary; clients should assert `details` fields.
 
-The compact tools should become the default guidance for LLMs. Existing granular tools remain available for advanced/full mode, explicit debugging, and backward compatibility.
+| Compact tool | MVP actions | Intent | Existing PAM mapping |
+|---|---|---|---|
+| `pam_run` | `run` | Run one typed/composite/durable agent, foreground or background. | `pam_run_typed`, `pam_run_composite`, `pam_call_agent`, `pam_spawn_agent`, plus `pam_jobs await` for blocking background completion. |
+| `pam_jobs` | `list`, `show`, `await`, `logs`, `cancel`, `reconcile` | List, inspect, await, read bounded existing log/status refs, best-effort cancel, and reconcile background work. | `pam_agent_status`, `pam_await_agent`, `pam_interrupt_agent`, queue/status services, durable invocation/task records. Live steering/resume remains granular advanced behavior, not an MVP compact lifecycle promise. |
+| `pam_flow` | `preview`, `run`, `draft` | Draft, preview, or run TypeScript workflows from explicit code or natural language. | `createFlow`, composite agents, `pam_run_composite`, future workflow compiler/validator/runner modules. |
+| `pam_registry_compact` | `reload`, `route`, `list`, `show`, `validate` | Reload, route, list, show, and validate typed definitions behind the compact v1 envelope. | Existing `pam_registry`, `pam_reload_registry`, and list/show prompt/agent/policy tools. Create/edit/approve remain granular advanced tools. |
+| `pam_doctor` | `diagnose` | Read-only setup/runtime/agent/workflow diagnostics with explicit readiness slots. | Registry snapshot, store/status projections, schema validation, session/runtime checks, durable event inspection. |
+| `pam_artifacts` | `read-ref`, `validate-ref`, `query-artifact`, `audit`, `schema-validate`, `session-search`, `session-excerpt` | Read refs, validate/query artifacts, produce audits, run schema checks, and gather bounded session evidence. | `pam_ref_read`, `pam_ref_validate`, `pam_artifact_query`, `pam_artifact`, `pam_audit`, `pam_schema_validate`, session search/excerpt tools. |
+
+The compact tools should become the default guidance for LLMs. Existing granular tools remain available for advanced/full mode and explicit debugging, not as the default contract.
+
+## Compact v1 envelope details
+
+### `pam_run`
+
+Required top-level `details` fields: `contractVersion`, `tool: "pam_run"`, `action: "run"`, `status`, `runId`, `invocationId`, `target`, `mode`, `artifactRefs`, `policyRef`, `manifestRef`, and `next`. Optional fields include `taskId`, `backgroundId`, `sessionRef`, `processJobRef`, `finalOutputRef`, `finalOutputPreview`, and `errorRef`.
+
+Raw backend fields such as `output`, `structuredOutput`, `session`, `evidenceRefs`, and object-shaped backend `manifestRef` are not compact contract fields. They are normalized into bounded previews or typed refs.
+
+### `pam_jobs`
+
+The MVP action vocabulary is exactly `list | show | await | logs | cancel | reconcile`.
+
+- `show` maps to current status lookup.
+- `await` waits for terminal lifecycle status and reports `timedOut` separately from tool `status`.
+- `logs` returns stable refs from existing `statusPath`, `eventsPath`, or `resultRef` when present. If no refs exist, it returns `status: "not_available"` with an explicit issue; Phase 0 does not implement process-axi log plumbing.
+- `cancel` maps to best-effort interruption/cancellation. PAM can mark durable records and may signal a runner, but it does not roll back completed tool/file side effects.
+- `reconcile` reuses status lookup and exposes `reconciled`/`reconcileReason`.
+
+`pam_jobs` distinguishes command outcome from job lifecycle: `status` is the compact command outcome; `lifecycleStatus`, `terminal`, and `timedOut` describe the job. Stable refs include `backgroundId`, `runId`, `taskId`, `invocationId`, `manifestRef`, `sessionRef`, optional `processJobRef`, `logRefs`, `finalOutputRef`, `errorRef`, and `next` where available.
+
+### `pam_artifacts`
+
+All artifact actions return one bounded envelope: `status`, `action`, typed ref arrays (`artifactRefs`, `manifestRefs`, `sessionRefs`, `processLogRefs`, `jjEvidenceRefs`, `workflowArtifactRefs`, `policyRefs`, `finalOutputRefs`), `issues`, `payload`, and `preview`. Later-phase producers such as process logs, jj evidence, workflow artifacts, policy evidence, and final-output files are represented as empty arrays when absent rather than implied.
+
+### `pam_doctor`
+
+`pam_doctor` keeps `scope`, `severity`, `counts`, and `items`, and adds compact readiness `checks` for `registry`, `approvedAgents`, `sdkDispatch`, `dummySmoke`, `executorMode`, `policyEnforcement`, `childTools`, `processAxi`, `sessionIndexing`, `jjEvidence`, and `lastOrchestrationFailure`. Unknown/deferred/not-ready checks are explicit.
+
+### `pam_registry_compact`
+
+Registry actions return the same compact v1 envelope with action-specific `counts`, compact `agents`/`prompts`/`policies`, `item`/`definition` for `show`, `validation` for `validate`, `issues`, and `next` guidance. The envelope is stable even when the shown definition payload is richer than route/list summaries.
 
 ## Mapping to current tool categories
 
 - **Typed runtime execution**: `pam_run` fronts typed agent, composite, normal-session durable call, and spawn/await paths.
-- **Background/control**: `pam_jobs` compresses lifecycle status, await, soft/hard interrupt, resume/follow-up, and queue visibility.
+- **Background/control**: `pam_jobs` compresses list/show/await/logs/cancel/reconcile and queue visibility. Resume/follow-up remains a granular advanced capability outside the compact MVP lifecycle.
 - **Registry/discovery/evolution**: `pam_registry_compact` is the compact registry surface for reload/route/list/show/validate. The older `pam_registry` plus create/edit/approve tools remain available in full/advanced mode.
 - **Flow/composition**: `pam_flow` wraps TypeScript flow preview/run/draft behavior rather than adding a second chain runtime.
 - **Artifacts/audit/session/schema**: `pam_artifacts` groups safe reference reads, structured artifact queries (`query-artifact`), audit reports, schema validation, and bounded session search/excerpts. Artifact link/excerpt granular tools remain advanced/full-mode helpers.
@@ -41,7 +75,7 @@ The compiler should favor concise, explainable plans; file-only references for l
 - **full**: expose current granular tools for migration/debugging.
 - **both**: expose compact tools and retain granular tools with guidance that compact tools are preferred.
 
-Rollout should start in `both` mode to preserve compatibility, then move documentation and prompt snippets toward `compact` as smoke tests and migration guidance mature.
+Rollout can start in `both` mode while tests and guidance settle, but compact v1 is the preferred contract and does not keep aliases for superseded compact action names.
 
 ## Rollout strategy
 

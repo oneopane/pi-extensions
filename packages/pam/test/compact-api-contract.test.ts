@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { registerFacadeTools } from "../src/facade/registerFacadeTools";
-import { PamArtifactsParams, PamDoctorParams } from "../src/facade/schemas";
+import { PAM_COMPACT_CONTRACT_VERSION } from "../src/facade/contracts";
+import { PamArtifactsParams, PamDoctorParams, PamJobsParams } from "../src/facade/schemas";
 
 function constValues(schema: any): string[] {
   const variants = schema?.anyOf ?? schema?.oneOf ?? [];
@@ -27,7 +28,11 @@ describe("compact API contract", () => {
     expect(constValues((PamDoctorParams as any).properties.format)).toEqual(["detailed", "json", "summary"]);
   });
 
-  test("pam_artifacts schema exposes only implemented compact actions", () => {
+  test("compact v1 constants and action schemas are frozen", () => {
+    expect(PAM_COMPACT_CONTRACT_VERSION).toBe("pam.compact.v1");
+    expect(constValues((PamJobsParams as any).properties.action)).toEqual([
+      "await", "cancel", "list", "logs", "reconcile", "show"
+    ].sort());
     expect(constValues((PamArtifactsParams as any).properties.action)).toEqual([
       "audit", "query-artifact", "read-ref", "schema-validate", "session-excerpt", "session-search", "validate-ref"
     ].sort());

@@ -76,7 +76,7 @@ export function registerFacadeTools(pi: ExtensionAPI): void {
   registerPamTool({
     name: "pam_jobs",
     label: "PAM Jobs",
-    description: "Compact facade for PAM background work: list, status, await, interrupt, and resume durable jobs.",
+    description: "Compact facade for PAM background work: list, show, await, logs, cancel, and reconcile durable jobs.",
     parameters: PamJobsParams,
     async execute(_toolCallId: string, params: any) {
       return pamJobsFacadeService(serviceContext(store()), params);
@@ -84,9 +84,10 @@ export function registerFacadeTools(pi: ExtensionAPI): void {
     promptSnippet: "Use pam_jobs to inspect and control background PAM work through one compact surface.",
     promptGuidelines: [
       "Use action=list for active/recent work and queue state.",
-      "Use action=status or action=await with id plus idKind when you know the handle type.",
-      "Use action=interrupt with mode=soft before hard cancellation unless the user explicitly asks otherwise.",
-      "Use action=resume with a concrete follow-up message."
+      "Use action=show or action=await with id plus idKind when you know the handle type.",
+      "Use action=logs for bounded existing status/event/result refs; process-axi log plumbing is not an MVP Phase 0 promise.",
+      "Use action=cancel for best-effort cancellation; PAM does not roll back completed tool/file side effects.",
+      "Use action=reconcile when you need status lookup plus background reconciliation metadata."
     ]
   });
 }

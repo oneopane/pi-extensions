@@ -29,7 +29,9 @@ describe("pam_registry compact facade", () => {
     const list = await pamRegistryFacadeService(ctx, { action: "list", kind: "agent" });
     expect(list.content[0].text).toContain("registry-agent");
     const show = await pamRegistryFacadeService(ctx, { action: "show", kind: "agent", id: "registry-agent" });
-    expect((show.details as any).id).toBe("registry-agent");
+    expect((show.details as any).contractVersion).toBe("pam.compact.v1");
+    expect((show.details as any).tool).toBe("pam_registry_compact");
+    expect((show.details as any).item.id).toBe("registry-agent");
     const validate = await pamRegistryFacadeService(ctx, { action: "validate", sourcePath });
     expect(validate.details).toBeTruthy();
     await expect(pamRegistryFacadeService(ctx, { action: "show", kind: "agent", id: "missing" })).rejects.toThrow("Unknown typed agent");

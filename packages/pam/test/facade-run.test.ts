@@ -32,7 +32,12 @@ describe("pam_run facade", () => {
     const ctx = await setup();
     const result = await pamRunFacadeService(ctx, { target: "facade-agent", input: { task: "typed" }, inputMode: "json" });
     expect(result.content[0].text).toContain("status=succeeded");
-    expect((result.details as any).output).toEqual({ summary: "ok" });
+    expect((result.details as any).contractVersion).toBe("pam.compact.v1");
+    expect((result.details as any).tool).toBe("pam_run");
+    expect((result.details as any).action).toBe("run");
+    expect((result.details as any).status).toBe("succeeded");
+    expect((result.details as any).finalOutputPreview).toContain('"summary": "ok"');
+    expect((result.details as any).policyRef.id).toBe("read-only");
   });
 
   test("routes freeform text input through durable call", async () => {
@@ -40,14 +45,17 @@ describe("pam_run facade", () => {
     const result = await pamRunFacadeService(ctx, { target: "facade-agent", input: "freeform", inputMode: "text" });
     expect(result.content[0].text).toContain("status=");
     expect((result.details as any).invocationId).toBeTruthy();
+    expect((result.details as any).sessionRef.kind).toBe("session");
   });
 
   test("runs composite targets and background execution", async () => {
     const ctx = await setup();
     const composite = await pamRunFacadeService(ctx, { target: "facade-composite", input: { task: "composite" } });
-    expect((composite.details as any).output).toEqual({ summary: "composite" });
+    expect((composite.details as any).finalOutputPreview).toContain("composite");
     const bg = await pamRunFacadeService(ctx, { target: "facade-agent", input: "background", execution: "background" });
     expect((bg.details as any).backgroundId).toBeTruthy();
+    expect((bg.details as any).mode).toBe("background");
+    expect((bg.details as any).next.map((step: any) => step.action)).toContain("cancel");
   });
 
   test("unknown target fails clearly", async () => {

@@ -41,10 +41,10 @@ export const PamRegistryParams = Type.Object({
 });
 
 export const PamJobsParams = Type.Object({
-  action: Type.Union([Type.Literal("list"), Type.Literal("status"), Type.Literal("await"), Type.Literal("interrupt"), Type.Literal("resume")]),
+  action: Type.Union([Type.Literal("list"), Type.Literal("show"), Type.Literal("await"), Type.Literal("logs"), Type.Literal("cancel"), Type.Literal("reconcile")]),
   id: Type.Optional(Type.String()),
   idKind: Type.Optional(IdKind),
-  message: Type.Optional(Type.String()),
+  reason: Type.Optional(Type.String()),
   mode: Type.Optional(Type.Union([Type.Literal("soft"), Type.Literal("hard")])),
   timeoutMs: Type.Optional(Type.Number()),
   pollIntervalMs: Type.Optional(Type.Number()),

@@ -25,7 +25,7 @@ describe("compact /pam command aliases", () => {
   test("metadata exposes compact flow and aliases", () => {
     expect(pamCommandByName("flow")?.usage).toContain("/pam flow");
     expect(pamCommandByName("registry")?.aliases ?? []).toContain("/pam route");
-    expect(pamCommandByName("status")?.aliases ?? []).toContain("/pam jobs");
+    expect(pamCommandByName("jobs")?.usage).toContain("cancel");
   });
   test("registers pam command handler", () => {
     expect(registerPamHandler()).toBeFunction();

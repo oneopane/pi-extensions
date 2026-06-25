@@ -1,3 +1,4 @@
+export * from "./contracts";
 export * from "./schemas";
 export type {
   PamArtifactsParams as PamArtifactsInput,

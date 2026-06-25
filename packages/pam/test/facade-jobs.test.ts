@@ -30,14 +30,17 @@ describe("pam_jobs facade", () => {
     const ctx = await tempContext();
     const result = await pamJobsFacadeService(ctx, { action: "list" });
     expect(result.content[0].text).toContain("PAM jobs:");
-    expect(result.details).toHaveProperty("snapshot");
-    expect(result.details).toHaveProperty("queue");
+    expect((result.details as any).contractVersion).toBe("pam.compact.v1");
+    expect((result.details as any).tool).toBe("pam_jobs");
+    expect((result.details as any).action).toBe("list");
+    expect((result.details as any).jobs).toBeArray();
   });
 
-  test("requires ids and resume messages for mutating actions", async () => {
+  test("requires ids for job-specific actions", async () => {
     const ctx = await tempContext();
     await expect(pamJobsFacadeService(ctx, { action: "await" })).rejects.toThrow("requires id");
-    await expect(pamJobsFacadeService(ctx, { action: "resume", id: "job-1" })).rejects.toThrow("requires message");
+    await expect(pamJobsFacadeService(ctx, { action: "logs" })).rejects.toThrow("requires id");
+    await expect(pamJobsFacadeService(ctx, { action: "cancel" })).rejects.toThrow("requires id");
   });
 
   test("status supports taskId lookup", async () => {
@@ -48,11 +51,22 @@ describe("pam_jobs facade", () => {
     const invocation = await repo.createInvocation({ runId: task.runId, taskId: task.taskId, targetAgentId: agent.agentId, session: agent.session });
     const background = await repo.createBackgroundInvocation({ invocationId: invocation.invocationId, runId: task.runId, taskId: task.taskId, agentId: agent.agentId, status: "running", session: agent.session });
 
-    const status = await pamJobsFacadeService(ctx, { action: "status", id: task.taskId, idKind: "taskId" });
+    const status = await pamJobsFacadeService(ctx, { action: "show", id: task.taskId, idKind: "taskId" });
+    expect((status.details as any).contractVersion).toBe("pam.compact.v1");
+    expect((status.details as any).action).toBe("show");
     expect((status.details as any).backgroundId).toBe(background.backgroundId);
+    expect((status.details as any).lifecycleStatus).toBe("running");
     expect(status.content[0].text).toContain(`task=${task.taskId}`);
 
-    const auto = await pamJobsFacadeService(ctx, { action: "status", id: task.taskId });
+    const auto = await pamJobsFacadeService(ctx, { action: "show", id: task.taskId });
     expect((auto.details as any).backgroundId).toBe(background.backgroundId);
+
+    const reconcile = await pamJobsFacadeService(ctx, { action: "reconcile", id: task.taskId, idKind: "taskId" });
+    expect((reconcile.details as any).action).toBe("reconcile");
+    expect((reconcile.details as any)).toHaveProperty("reconciled");
+
+    const logs = await pamJobsFacadeService(ctx, { action: "logs", id: task.taskId, idKind: "taskId" });
+    expect((logs.details as any).action).toBe("logs");
+    expect(["ok", "not_available"]).toContain((logs.details as any).status);
   });
 });

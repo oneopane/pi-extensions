@@ -386,16 +386,22 @@ function compactFacadeProfileSummary(result: any, details: Record<string, any>, 
     return [`severity=${details.severity ?? status ?? "unknown"}`, details.scope ? `scope=${details.scope}` : undefined, counts.error !== undefined ? `errors=${counts.error}` : undefined, counts.warning !== undefined ? `warnings=${counts.warning}` : undefined, counts.info !== undefined ? `info=${counts.info}` : undefined].filter(Boolean).join(" · ");
   }
   if (profile.name === "pam_artifacts") {
-    const reads = findArray(details, ["reads"]);
-    const found = findArray(details, ["found"]);
+    const reads = findArray(details, ["reads"]) ?? findArray(details.payload, ["reads"]);
+    const found = findArray(details, ["found"]) ?? findArray(details.payload, ["found"]);
     const issuesCount = findArray(details, ["issues"])?.length ?? findArray(details, ["errors"])?.length;
-    return [status ? `status=${status}` : undefined, reads ? `refs=${reads.length}` : undefined, found ? `found=${found.length}` : undefined, details.path ? `path=${compactValue(details.path, 120)}` : undefined, details.id ? `id=${details.id}` : undefined, issuesCount ? `issues=${issuesCount}` : undefined].filter(Boolean).join(" · ") || compactToolSummary(result);
+    const refs = findArray(details, ["artifactRefs"]);
+    return [status ? `status=${status}` : undefined, reads ? `refs=${reads.length}` : refs ? `refs=${refs.length}` : undefined, found ? `found=${found.length}` : undefined, details.path ? `path=${compactValue(details.path, 120)}` : undefined, details.id ?? details.payload?.id ? `id=${details.id ?? details.payload?.id}` : undefined, issuesCount ? `issues=${issuesCount}` : undefined].filter(Boolean).join(" · ") || compactToolSummary(result);
+  }
+  if (profile.name === "pam_registry_compact") {
+    const counts = asRecord(details.counts);
+    const rows = findArray(details, ["agents"]) ?? findArray(details, ["prompts"]) ?? findArray(details, ["policies"]);
+    return [status ? `status=${status}` : undefined, details.action ? `action=${details.action}` : undefined, details.kind ? `kind=${details.kind}` : undefined, rows ? `items=${rows.length}` : undefined, counts.errors ? `errors=${counts.errors}` : undefined].filter(Boolean).join(" · ") || compactToolSummary(result);
   }
   return undefined;
 }
 
 function appendCompactFacadeSections(lines: string[], result: any, details: Record<string, any>, profile: PamToolProfile): boolean {
-  if (!profile.name || !["pam_run", "pam_flow", "pam_jobs", "pam_doctor", "pam_artifacts"].includes(profile.name)) return false;
+  if (!profile.name || !["pam_run", "pam_flow", "pam_jobs", "pam_doctor", "pam_artifacts", "pam_registry_compact"].includes(profile.name)) return false;
   appendSection(lines, "Summary:", [compactFacadeProfileSummary(result, details, profile)]);
   appendSection(lines, "Status:", expandedOutcomeLines(details, undefined));
   appendSection(lines, "Refs:", expandedRefLines(details));
@@ -407,7 +413,11 @@ function appendCompactFacadeSections(lines: string[], result: any, details: Reco
     appendSection(lines, "Doctor:", [`scope: ${details.scope ?? "all"}`, `severity: ${details.severity ?? "unknown"}`, `ok: ${counts.ok ?? 0}`, `info: ${counts.info ?? 0}`, `warning: ${counts.warning ?? 0}`, `error: ${counts.error ?? 0}`]);
   }
   if (profile.name === "pam_artifacts") {
-    appendSection(lines, "Artifacts:", [findArray(details, ["reads"]) ? `refs read: ${findArray(details, ["reads"])!.length}` : undefined, findArray(details, ["found"]) ? `found: ${findArray(details, ["found"])!.length}` : undefined, findArray(details, ["issues"]) ? `issues: ${findArray(details, ["issues"])!.length}` : undefined].filter((line): line is string => Boolean(line)));
+    appendSection(lines, "Artifacts:", [findArray(details.payload, ["reads"]) ? `refs read: ${findArray(details.payload, ["reads"])!.length}` : undefined, findArray(details.payload, ["found"]) ? `found: ${findArray(details.payload, ["found"])!.length}` : undefined, findArray(details, ["artifactRefs"]) ? `artifact refs: ${findArray(details, ["artifactRefs"])!.length}` : undefined, findArray(details, ["issues"]) ? `issues: ${findArray(details, ["issues"])!.length}` : undefined].filter((line): line is string => Boolean(line)));
+  }
+  if (profile.name === "pam_registry_compact") {
+    const rows = findArray(details, ["agents"]) ?? findArray(details, ["prompts"]) ?? findArray(details, ["policies"]);
+    appendSection(lines, "Registry:", [details.action ? `action: ${details.action}` : undefined, details.kind ? `kind: ${details.kind}` : undefined, rows ? `items: ${rows.length}` : undefined, details.counts ? `counts: ${safeJson(details.counts, 0)}` : undefined].filter((line): line is string => Boolean(line)));
   }
   appendSection(lines, "Activity:", expandedActivityLines(details));
   const output = firstContentText(result);

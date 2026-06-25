@@ -1,5 +1,6 @@
 import { createFlow } from "../flow";
 import { callAgentService, showTypedRegistryAgentService, spawnAgentService, type ServiceContext } from "../services";
+import { compactRunText, normalizeRunContract } from "./contracts";
 import type { PamFacadeToolResult, PamRunParams } from "./types";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -18,12 +19,9 @@ function textTask(input: unknown): string {
   return JSON.stringify(input, null, 2);
 }
 
-function compactRunText(result: any): string {
-  const status = result.status ?? "completed";
-  const output = result.output ?? result.structuredOutput?.output ?? result.finalResponse ?? result.result?.finalResponse;
-  const refs = [result.runId && `run=${result.runId}`, result.invocationId && `invocation=${result.invocationId}`, result.taskId && `task=${result.taskId}`, result.backgroundId && `background=${result.backgroundId}`].filter(Boolean).join(" · ");
-  const body = typeof output === "string" ? output : output !== undefined ? JSON.stringify(output, null, 2) : result.summary ?? `PAM run ${status}`;
-  return refs ? `${body}\nstatus=${status} · ${refs}` : `${body}\nstatus=${status}`;
+function resultEnvelope(params: PamRunParams, result: unknown, definition: unknown): PamFacadeToolResult {
+  const details = normalizeRunContract(params, result, definition);
+  return { content: [{ type: "text", text: compactRunText(details) }], details };
 }
 
 export async function pamRunFacadeService(ctx: ServiceContext, params: PamRunParams): Promise<PamFacadeToolResult> {
@@ -44,7 +42,7 @@ export async function pamRunFacadeService(ctx: ServiceContext, params: PamRunPar
       policy: params.policy,
       target: "new"
     } as any);
-    return { content: [{ type: "text", text: compactRunText(result) }], details: { ...result, definition: typed } };
+    return resultEnvelope(params, result, typed);
   }
 
   if (wantsTyped(params)) {
@@ -56,7 +54,7 @@ export async function pamRunFacadeService(ctx: ServiceContext, params: PamRunPar
       policy: params.policy,
       cwd: params.cwd
     }).run();
-    return { content: [{ type: "text", text: compactRunText(result) }], details: { ...result, definition: typed } };
+    return resultEnvelope(params, result, typed);
   }
 
   const result = await callAgentService(ctx, {
@@ -70,5 +68,5 @@ export async function pamRunFacadeService(ctx: ServiceContext, params: PamRunPar
     policy: params.policy,
     target: "new"
   } as any);
-  return { content: [{ type: "text", text: compactRunText(result) }], details: { ...result, definition: typed } };
+  return resultEnvelope(params, result, typed);
 }

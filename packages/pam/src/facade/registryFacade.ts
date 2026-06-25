@@ -1,4 +1,5 @@
 import { listTypedRegistryAgentsService, listTypedRegistryPoliciesService, listTypedRegistryPromptsService, reloadTypedRegistryService, showTypedRegistryAgentService, showTypedRegistryPolicyService, showTypedRegistryPromptService, validateTypedRegistryDefinitionService, type ServiceContext } from "../services";
+import { compactRegistryText, normalizeRegistryContract } from "./contracts";
 import type { PamFacadeToolResult } from "./types";
 
 export type PamRegistryFacadeParams = {
@@ -15,29 +16,34 @@ function routeAgent(agent: any) {
   return { id: agent.id, kind: agent.kind, description: agent.description, status: agent.status, category: agent.metadata?.category ?? "other", cost: agent.metadata?.cost ?? "CHEAP", useWhen: agent.metadata?.useWhen ?? [], avoidWhen: agent.metadata?.avoidWhen ?? [], triggers: agent.metadata?.triggers ?? [], defaults: agent.defaults };
 }
 
+function envelope(action: string, kind: string, result: unknown): PamFacadeToolResult {
+  const details = normalizeRegistryContract(action, kind, result);
+  return { content: [{ type: "text", text: compactRegistryText(details) }], details };
+}
+
 export async function pamRegistryFacadeService(ctx: ServiceContext, params: PamRegistryFacadeParams): Promise<PamFacadeToolResult> {
   const kind = params.kind ?? "agent";
   if (params.action === "reload") {
     const result = await reloadTypedRegistryService(ctx, params);
-    return { content: [{ type: "text", text: `Registry reloaded: agents=${result.agents.length} prompts=${result.prompts.length} policies=${result.policies.length} errors=${result.errors.length}` }], details: result };
+    return envelope("reload", kind, result);
   }
   if (params.action === "route") {
     const agents = (await listTypedRegistryAgentsService(ctx)).map(routeAgent);
-    return { content: [{ type: "text", text: agents.length ? agents.map(a => `${a.id} kind=${a.kind} category=${a.category} cost=${a.cost} — ${a.description}`).join("\n") : "No typed PAM agent definitions." }], details: { agents } };
+    return envelope("route", "agent", { agents });
   }
   if (params.action === "list") {
     const result = kind === "prompt" ? await listTypedRegistryPromptsService(ctx) : kind === "policy" ? await listTypedRegistryPoliciesService(ctx) : await listTypedRegistryAgentsService(ctx);
-    return { content: [{ type: "text", text: result.length ? result.map((item: any) => `${item.id}${item.kind ? ` kind=${item.kind}` : ""}${item.status ? ` status=${item.status}` : ""}`).join("\n") : `No typed PAM ${kind} definitions.` }], details: { [kind === "prompt" ? "prompts" : kind === "policy" ? "policies" : "agents"]: result } };
+    return envelope("list", kind, result);
   }
   if (params.action === "show") {
     if (!params.id) throw new Error("pam_registry action 'show' requires id");
     const result = kind === "prompt" ? await showTypedRegistryPromptService(ctx, params.id) : kind === "policy" ? await showTypedRegistryPolicyService(ctx, params.id) : await showTypedRegistryAgentService(ctx, params.id);
-    return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }], details: result };
+    return envelope("show", kind, result);
   }
   if (params.action === "validate") {
     if (!params.sourcePath) throw new Error("pam_registry action 'validate' requires sourcePath");
     const result = await validateTypedRegistryDefinitionService(ctx, params.sourcePath);
-    return { content: [{ type: "text", text: JSON.stringify(result, null, 2) }], details: result };
+    return envelope("validate", kind, result);
   }
   throw new Error(`Unsupported pam_registry action: ${params.action}`);
 }
