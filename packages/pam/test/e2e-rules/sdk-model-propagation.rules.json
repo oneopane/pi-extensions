@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "rules": [
+    { "id": "model-propagation", "when": { "lastUserIncludes": "which model" }, "respond": [{ "text": "model propagation observed for dummy/rulebot" }], "stopReason": "stop" }
+  ]
+}

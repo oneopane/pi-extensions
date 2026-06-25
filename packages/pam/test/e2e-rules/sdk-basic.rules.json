@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "rules": [
+    { "id": "sdk-basic", "when": { "lastUserIncludes": "hello from pam sdk" }, "respond": [{ "text": "Hello from PAM real SDK dummy dispatch." }], "stopReason": "stop" }
+  ]
+}

@@ -10,5 +10,5 @@ async function ctx() { const root = await mkdtemp(join(tmpdir(), "pam-doctor-sto
 
 describe("storage and runtime doctor", () => {
   test("checks initialized temp store", async () => { const items = await storageDoctor(await ctx()); expect(items.some(i => i.id === "storage.load" && i.severity === "ok")).toBe(true); expect(items.some(i => i.id === "storage.events" && i.severity === "ok")).toBe(true); });
-  test("runtime snapshot and sdk dispatch availability", async () => { const items = await runtimeDoctor(await ctx()); expect(items.some(i => i.id === "runtime.snapshot" && i.severity === "ok")).toBe(true); expect(items.some(i => i.id === "runtime.sdk-dispatch")).toBe(true); });
+  test("runtime snapshot and sdk dispatch availability", async () => { const items = await runtimeDoctor(await ctx()); expect(items.some(i => i.id === "runtime.snapshot" && i.severity === "ok")).toBe(true); const sdk = items.find(i => i.id === "runtime.sdk-dispatch"); expect(sdk).toBeTruthy(); expect(sdk?.severity).not.toBe("warn"); expect((sdk?.evidence as any)?.createAgentSessionAvailable).toBe(true); expect((sdk?.evidence as any)?.sessionManagerAvailable).toBe(true); });
 });

@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "rules": [
+    { "id": "read-first", "when": { "callIndex": 0, "lastUserIncludes": "read then finish" }, "respond": [{ "toolCall": { "name": "read", "arguments": { "path": "package.json" } } }] },
+    { "id": "final-output", "when": { "callIndex": 1, "lastToolResult": { "toolName": "read" } }, "respond": [{ "toolCall": { "name": "pam_final_output", "arguments": { "summary": "read package and finished", "sawPackage": true } } }], "stopReason": "toolUse" }
+  ]
+}
