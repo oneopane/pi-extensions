@@ -64,6 +64,7 @@ bun run test:logseq
 bun run test:dummy-model
 bun run test:fs-axi
 bun run test:lsp-axi
+bun run test:zigdoc-axi
 bun run test:process-axi
 bun run test:web-axi
 bun run test:workspace-axi
@@ -90,6 +91,8 @@ bun run typecheck:fs-axi
 bun run typecheck:test:fs-axi
 bun run typecheck:lsp-axi
 bun run typecheck:test:lsp-axi
+bun run typecheck:zigdoc-axi
+bun run typecheck:test:zigdoc-axi
 bun run typecheck:process-axi
 bun run typecheck:test:process-axi
 bun run typecheck:web-axi
@@ -230,6 +233,7 @@ bash scripts/check-generated-artifacts.sh
 | Logseq filesystem graph tool | logseq tests + `typecheck:logseq` |
 | Filesystem AXI tool | fs-axi tests + shared fs-axi test + `typecheck:fs-axi` + `typecheck:shared` |
 | LSP AXI tool | lsp-axi tests + shared lsp-axi typecheck + `typecheck:lsp-axi` + `typecheck:shared` |
+| Zigdoc AXI tool | zigdoc-axi tests + shared zigdoc-axi typecheck + `typecheck:zigdoc-axi` + `typecheck:shared` |
 | Process AXI tool | process-axi tests + shared process-axi test + `typecheck:process-axi` + `typecheck:shared` |
 | Web AXI tool | web-axi tests + shared web-axi test + `typecheck:web-axi` + `typecheck:shared` |
 | Workspace AXI tool | workspace-axi tests + shared workspace-axi test + `typecheck:workspace-axi` + `typecheck:shared` |

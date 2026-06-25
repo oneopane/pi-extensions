@@ -18,6 +18,7 @@
   - `packages/jujutsu-axi/index.ts`
   - `packages/fs-axi/index.ts`
   - `packages/lsp-axi/index.ts`
+  - `packages/zigdoc-axi/index.ts`
   - `packages/process-axi/index.ts`
   - `packages/web-axi/index.ts`
   - `packages/workspace-axi/index.ts`
@@ -53,6 +54,7 @@ Before editing:
 | `dummy-model` | Deterministic provider/model test harness | `packages/dummy-model/AGENTS.md` |
 | `fs-axi` | Safe bounded filesystem search, inventory, inspect, and dry-run mutation tools | `packages/fs-axi/AGENTS.md` |
 | `lsp-axi` | Safe bounded read-only Language Server Protocol semantic inspection tools | `packages/lsp-axi/AGENTS.md` |
+| `zigdoc-axi` | Safe bounded read-only Zig documentation lookup tools | `packages/zigdoc-axi/AGENTS.md` |
 | `process-axi` | Safe local process checks and managed detached jobs | `packages/process-axi/AGENTS.md` |
 | `web-axi` | Safe bounded public web read/search/crawl AXI tools | `packages/web-axi/AGENTS.md` |
 | `workspace-axi` | Safe workspace detection, check recipes, and package plans | `packages/workspace-axi/AGENTS.md` |
