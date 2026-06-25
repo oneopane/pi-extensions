@@ -1,6 +1,13 @@
 import type { PolicyDefinition } from "../../sdk/types";
 import type { Json } from "./runtime";
 
+export interface FilesystemPolicy {
+  readRoots: string[];
+  writeRoots: string[];
+  denyGlobs: string[];
+}
+
+
 export type DispatchBackend = "sdk";
 
 export interface ExecutionPolicy {
@@ -13,6 +20,7 @@ export interface ExecutionPolicy {
   environment?: Record<string, string>;
   readOnly?: boolean;
   dispatchBackend?: DispatchBackend;
+  filesystem?: Partial<FilesystemPolicy>;
   timeoutMs?: number;
   maxPromptBytes?: number;
   maxToolCalls?: number;
@@ -29,6 +37,7 @@ export interface EffectivePolicy {
     agentPolicy?: ExecutionPolicy;
     policyDefinition?: Json;
   };
+  filesystem?: FilesystemPolicy;
   enforcedTools: {
     mode: "normal" | "none" | "allowlist";
     allowlist: string[];

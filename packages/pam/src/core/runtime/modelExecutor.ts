@@ -5,7 +5,8 @@ import { RuntimeRepo } from "../storage/runtimeRepo";
 import { finalizeStructuredOutput } from "../../structuredOutput";
 import { recordSemanticPiEvents } from "../../piJsonEvents";
 import { dispatchTaskWithSdk, type SdkDispatchProgressEvent } from "../../sdkDispatch";
-import { availableToolsForEffectivePolicy } from "../policy/compiler";
+import { availableToolsForEffectivePolicy, compileFilesystemPolicy } from "../policy/compiler";
+import { evaluateToolPolicy, recordPolicyDecision } from "../policy/runtimeGate";
 
 export interface PiDispatchOptions { timeoutMs?: number; retryCount?: number; dryRun?: boolean; executionPolicy?: ExecutionPolicy; effectivePolicy?: EffectivePolicy; structuredOutput?: StructuredOutputConfig; onDispatchEvent?: (event: SdkDispatchProgressEvent) => void }
 export interface PiDispatchResult { taskId: string; agentId: string; sessionId?: string; sessionPath?: string; sessionRoot?: string; bindingStatus?: AgentSessionRef["bindingStatus"]; sessionIndex?: Json; command: string[]; stdout: string; stderr: string; exitCode: number | null; dryRun: boolean; attempt: number; backend: "sdk"; timedOut?: boolean; outputRef?: string; stdoutSha256?: string; stderrSha256?: string; stdoutExcerpt?: string; stderrExcerpt?: string; finalResponse?: string; usage?: any; activities?: any[]; structuredOutput?: StructuredOutputResult }
@@ -25,7 +26,7 @@ export function toInvocationExecutionResult(result: PiDispatchResult): Invocatio
 export async function runModelExecutor(store: MeshStore, task: MeshTask, agent: AgentRecord, options: PiDispatchOptions = {}): Promise<PiDispatchResult> {
   const repo = new RuntimeRepo(store);
   const effectiveExecutionPolicy: ExecutionPolicy = normalizePolicy({ extensions: "normal", tools: "normal", ...(agent.executionPolicy ?? {}), ...(options.effectivePolicy?.executionPolicy ?? options.executionPolicy ?? {}) });
-  const effectivePolicy: EffectivePolicy = options.effectivePolicy ?? { policyId: effectiveExecutionPolicy.policyId ?? (effectiveExecutionPolicy.readOnly ? "read-only" : "default"), policyHash: "runtime", executionPolicy: effectiveExecutionPolicy, declared: { agentPolicy: agent.executionPolicy }, enforcedTools: { mode: effectiveExecutionPolicy.tools ?? "normal", allowlist: effectiveExecutionPolicy.toolAllowlist ?? [], availableTools: availableToolsForEffectivePolicy(effectiveExecutionPolicy), readOnly: Boolean(effectiveExecutionPolicy.readOnly) }, runtimeGuards: [], limits: {}, manifestSnapshot: effectiveExecutionPolicy as any, availableTools: availableToolsForEffectivePolicy(effectiveExecutionPolicy), dispatchBackend: "sdk", environment: effectiveExecutionPolicy.environment };
+  const effectivePolicy: EffectivePolicy = options.effectivePolicy ?? { policyId: effectiveExecutionPolicy.policyId ?? (effectiveExecutionPolicy.readOnly ? "read-only" : "default"), policyHash: "runtime", executionPolicy: effectiveExecutionPolicy, declared: { agentPolicy: agent.executionPolicy }, enforcedTools: { mode: effectiveExecutionPolicy.tools ?? "normal", allowlist: effectiveExecutionPolicy.toolAllowlist ?? [], availableTools: availableToolsForEffectivePolicy(effectiveExecutionPolicy), readOnly: Boolean(effectiveExecutionPolicy.readOnly) }, runtimeGuards: [], limits: {}, filesystem: compileFilesystemPolicy(undefined, agent.cwd, effectiveExecutionPolicy.filesystem), manifestSnapshot: effectiveExecutionPolicy as any, availableTools: availableToolsForEffectivePolicy(effectiveExecutionPolicy), dispatchBackend: "sdk", environment: effectiveExecutionPolicy.environment };
   const state = await store.load();
   const attachmentLinks = (task.attachmentIds ?? []).map(id => state.attachments[id] ?? state.artifacts[id]).filter(Boolean) as ArtifactLink[];
   const attachmentPrompt = attachmentLinks.length ? `\n\nAttachments available to this task:\n${attachmentLinks.map(a => `- ${a.artifactId}: ${a.path} (${a.mimeType ?? "unknown"}, sha256=${a.sha256 ?? "unknown"}, transport=${"transportRef" in a ? (a as any).transportRef : a.path}, policy=${a.policyDecision ?? "allowed"})`).join("\n")}` : "";
@@ -37,7 +38,16 @@ export async function runModelExecutor(store: MeshStore, task: MeshTask, agent: 
   const prompt = `${task.prompt}${attachmentPrompt}`;
   if (options.dryRun) result = { taskId: task.taskId, agentId: agent.agentId, sessionId: agent.session.sessionId, sessionPath: agent.session.sessionPath, sessionRoot: agent.session.sessionRoot, bindingStatus: agent.session.bindingStatus, sessionIndex: agent.session.index, command: ["sdk", "AgentSession.prompt"], stdout: "", stderr: "", exitCode: 0, dryRun: true, attempt: 1, backend, outputRef: `dry-run:${backend}:${task.taskId}` };
   else {
-    const sdk = await dispatchTaskWithSdk({ task, agent, prompt, attachmentLinks, effectivePolicy, timeoutMs: options.timeoutMs, attempt: 1, structuredOutput: options.structuredOutput, onEvent: options.onDispatchEvent });
+    const sdk = await dispatchTaskWithSdk({ task, agent, prompt, attachmentLinks, effectivePolicy, timeoutMs: options.timeoutMs, attempt: 1, structuredOutput: options.structuredOutput, onPolicyDecision: (decision, event) => recordPolicyDecision(store, decision, event, agent.session.sessionPath), onEvent: event => {
+      options.onDispatchEvent?.(event);
+      const raw = event.raw as any;
+      const normalized = event.normalized as any;
+      const toolName = raw?.toolName ?? normalized?.toolName;
+      if (toolName) {
+        const decision = evaluateToolPolicy({ ...raw, toolName, input: raw?.input ?? raw?.args ?? raw?.params, runId: task.runId, taskId: task.taskId }, effectivePolicy);
+        void recordPolicyDecision(store, decision, { ...raw, toolName, runId: task.runId, taskId: task.taskId }, agent.session.sessionPath).catch(() => undefined);
+      }
+    } });
     const structuredOutput = finalizeStructuredOutput(options.structuredOutput, sdk.structuredOutput);
     const exitCode = structuredOutput?.status === "output_invalid" ? 1 : sdk.exitCode;
     const stderr = structuredOutput?.status === "output_invalid"

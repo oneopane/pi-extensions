@@ -1,9 +1,12 @@
 import { createHash } from "node:crypto";
 import { mkdtempSync } from "node:fs";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { delimiter, isAbsolute, join, resolve } from "node:path";
+import { delimiter, dirname, isAbsolute, join, resolve } from "node:path";
 import { registerSessionManager, type PiSessionIndexRecord, type PiSessionLink } from "@oneopane/shared/pi/session-index";
 import { PAM_FINAL_OUTPUT_TOOL, structuredOutputInstructions } from "./structuredOutput";
+import { isRecursiveOrchestrationTool } from "./core/policy/compiler";
+import { evaluateToolPolicy, type PamPolicyDecision } from "./core/policy/runtimeGate";
 import { searchSessions, sessionExcerpt } from "./session-search";
 import { queryStructuredArtifact, readStructuredReferences, validateStructuredArtifact } from "./structuredRefs";
 import type { AgentRecord, ArtifactLink, EffectivePolicy, Json, MeshTask, StructuredOutputCapture, StructuredOutputConfig } from "./types";
@@ -21,6 +24,7 @@ export interface SdkDispatchRequest {
   structuredOutput?: StructuredOutputConfig;
   sdkExtensionPaths?: string[];
   onEvent?: (event: SdkDispatchProgressEvent) => void;
+  onPolicyDecision?: (decision: PamPolicyDecision, event: Json) => void | Promise<void>;
 }
 
 export interface SdkDispatchResult {
@@ -110,13 +114,95 @@ function finalOutputTool(sdk: any, config: StructuredOutputConfig, payloads: unk
     }
   });
 }
+
+const GUARDED_FILESYSTEM_TOOLS = new Set(["read", "write", "edit", "ls", "grep", "find"]);
+function toolText(text: string, details: Record<string, unknown> = {}) { return { content: [{ type: "text", text }], details }; }
+async function maybeDenyToolCall(request: SdkDispatchRequest, denials: PamPolicyDecision[], toolName: string, toolCallId: string, params: unknown): Promise<PamPolicyDecision | undefined> {
+  const event = { type: "tool_call", toolName, toolCallId, input: params, runId: request.task.runId, taskId: request.task.taskId, agentId: request.agent.agentId } as Json;
+  const decision = evaluateToolPolicy(event, request.effectivePolicy);
+  await request.onPolicyDecision?.(decision, event);
+  if (decision.allowed) return undefined;
+  denials.push(decision);
+  return decision;
+}
+function deniedToolResult(toolName: string, decision: PamPolicyDecision) { return toolText(`PAM policy denied ${toolName}: ${decision.reason}`, { blocked: true, ruleId: decision.ruleId, decisionId: decision.decisionId }); }
+function guardedPath(cwd: string, path: unknown): string { return resolve(cwd, typeof path === "string" && path.length ? path : "."); }
+function createPolicyGuardedBuiltinTools(sdk: any, request: SdkDispatchRequest, denials: PamPolicyDecision[]): unknown[] {
+  const defineTool = sdk.defineTool;
+  if (typeof defineTool !== "function" || !request.effectivePolicy?.filesystem) return [];
+  const selected = selectedToolNames(request.effectivePolicy).filter(name => GUARDED_FILESYSTEM_TOOLS.has(name));
+  return selected.map(name => defineTool({
+    name,
+    label: `PAM guarded ${name}`,
+    description: `PAM policy-enforced ${name} tool for child SDK sessions.`,
+    parameters: { type: "object", additionalProperties: true, properties: { path: { type: "string" }, query: { type: "string" }, content: { type: "string" }, edits: { type: "array", items: { type: "object", properties: { oldText: { type: "string" }, newText: { type: "string" } } } }, offset: { type: "number" }, limit: { type: "number" } } },
+    async execute(toolCallId: string, params: any) {
+      const denied = await maybeDenyToolCall(request, denials, name, toolCallId, params);
+      if (denied) return deniedToolResult(name, denied);
+      const cwd = request.agent.cwd;
+      if (name === "read") {
+        const text = await readFile(guardedPath(cwd, params?.path), "utf8");
+        const lines = text.split("\n");
+        const start = Math.max(0, Number(params?.offset ?? 1) - 1);
+        const end = params?.limit ? start + Math.max(0, Number(params.limit)) : lines.length;
+        return toolText(lines.slice(start, end).join("\n"), { lines: lines.length });
+      }
+      if (name === "write") {
+        const file = guardedPath(cwd, params?.path);
+        await mkdir(dirname(file), { recursive: true });
+        await writeFile(file, String(params?.content ?? ""));
+        return toolText(`Wrote ${params?.path ?? file}`, { path: file });
+      }
+      if (name === "edit") {
+        const file = guardedPath(cwd, params?.path);
+        let text = await readFile(file, "utf8");
+        for (const edit of Array.isArray(params?.edits) ? params.edits : []) {
+          const oldText = String(edit?.oldText ?? "");
+          const newText = String(edit?.newText ?? "");
+          if (!oldText || text.split(oldText).length !== 2) throw new Error(`edit oldText must match exactly once in ${params?.path ?? file}`);
+          text = text.replace(oldText, newText);
+        }
+        await writeFile(file, text);
+        return toolText(`Edited ${params?.path ?? file}`, { path: file });
+      }
+      if (name === "ls") {
+        const entries = await readdir(guardedPath(cwd, params?.path), { withFileTypes: true });
+        return toolText(entries.slice(0, 200).map(entry => `${entry.isDirectory() ? "d" : "f"} ${entry.name}`).join("\n"), { entries: entries.length });
+      }
+      if (name === "grep") {
+        const file = guardedPath(cwd, params?.path ?? ".");
+        const query = String(params?.query ?? "");
+        const text = await readFile(file, "utf8");
+        const matches = text.split("\n").map((line, i) => ({ line: i + 1, text: line })).filter(row => !query || row.text.includes(query)).slice(0, 100);
+        return toolText(matches.map(row => `${row.line}:${row.text}`).join("\n"), { matches: matches.length });
+      }
+      if (name === "find") {
+        const entries = await readdir(guardedPath(cwd, params?.path ?? "."), { withFileTypes: true });
+        const query = String(params?.query ?? "").toLowerCase();
+        const matches = entries.map(entry => entry.name).filter(entry => !query || entry.toLowerCase().includes(query)).slice(0, 200);
+        return toolText(matches.join("\n"), { matches: matches.length });
+      }
+      return toolText(`${name} completed`, {});
+    }
+  }));
+}
+function assertExposableToolNames(names: string[]): void {
+  const recursive = names.filter(isRecursiveOrchestrationTool);
+  if (recursive.length) throw new Error(`PAM SDK dispatch cannot expose recursive orchestration tool(s): ${recursive.sort().join(", ")}`);
+  const unknown = names.filter(name => !BUILTIN_TOOL_NAMES.has(name) && !PAM_CUSTOM_TOOL_NAMES.has(name));
+  if (unknown.length) throw new Error(`PAM SDK dispatch cannot expose unknown policy tool(s): ${unknown.sort().join(", ")}`);
+}
 function createSdkTools(_sdk: any, _cwd: string, policy?: EffectivePolicy, finalOutputConfig?: StructuredOutputConfig): string[] | undefined {
-  const names = selectedToolNames(policy).filter(name => BUILTIN_TOOL_NAMES.has(name) || PAM_CUSTOM_TOOL_NAMES.has(name));
+  const selected = selectedToolNames(policy);
+  assertExposableToolNames(selected);
+  const names = selected.filter(name => BUILTIN_TOOL_NAMES.has(name) || PAM_CUSTOM_TOOL_NAMES.has(name));
   if (finalOutputConfig) names.push(PAM_FINAL_OUTPUT_TOOL);
   return [...new Set(names)].sort();
 }
 function customToolNames(policy: EffectivePolicy | undefined, finalOutputConfig: StructuredOutputConfig | undefined): string[] {
-  const names = selectedToolNames(policy).filter(name => PAM_CUSTOM_TOOL_NAMES.has(name));
+  const selected = selectedToolNames(policy);
+  assertExposableToolNames(selected);
+  const names = selected.filter(name => PAM_CUSTOM_TOOL_NAMES.has(name));
   if (finalOutputConfig) names.push(PAM_FINAL_OUTPUT_TOOL);
   return [...new Set(names)].sort();
 }
@@ -209,16 +295,16 @@ function structuredOutputDiagnostic(args: { enabled: boolean; sdkTools?: string[
   } as Json;
 }
 
-function createPamCustomTools(sdk: any, policy: EffectivePolicy | undefined, finalOutputConfig: StructuredOutputConfig | undefined, payloads: unknown[]): unknown[] | undefined {
+function createPamCustomTools(sdk: any, request: SdkDispatchRequest, finalOutputConfig: StructuredOutputConfig | undefined, payloads: unknown[], policyDenials: PamPolicyDecision[]): unknown[] | undefined {
   const defineTool = sdk.defineTool;
+  const policy = request.effectivePolicy;
   if (typeof defineTool !== "function") {
-    if (finalOutputConfig || selectedToolNames(policy).some(name => PAM_CUSTOM_TOOL_NAMES.has(name))) throw new Error("Pi SDK defineTool export is unavailable for PAM custom tools");
+    if (finalOutputConfig || selectedToolNames(policy).some(name => PAM_CUSTOM_TOOL_NAMES.has(name) || GUARDED_FILESYSTEM_TOOLS.has(name))) throw new Error("Pi SDK defineTool export is unavailable for PAM custom tools");
     return undefined;
   }
   const names = selectedToolNames(policy);
-  const unknown = names.filter(name => !BUILTIN_TOOL_NAMES.has(name) && !PAM_CUSTOM_TOOL_NAMES.has(name));
-  if (unknown.length) throw new Error(`PAM SDK dispatch cannot expose unknown policy tool(s): ${unknown.join(", ")}`);
-  const tools: unknown[] = [];
+  assertExposableToolNames(names);
+  const tools: unknown[] = [...createPolicyGuardedBuiltinTools(sdk, request, policyDenials)];
   if (names.includes("pam_session_search")) tools.push(defineTool({
     name: "pam_session_search",
     label: "PAM Session Search",
@@ -337,7 +423,8 @@ export async function dispatchTaskWithSdk(request: SdkDispatchRequest): Promise<
     const sessionManager = request.agent.session.sessionPath && SessionManager?.open ? SessionManager.open(request.agent.session.sessionPath) : SessionManager?.create ? SessionManager.create(request.agent.cwd, isolated.sessionDir) : SessionManager?.inMemory?.(request.agent.cwd);
     const tools = createSdkTools(sdk, request.agent.cwd, request.effectivePolicy, request.structuredOutput);
     const customNames = customToolNames(request.effectivePolicy, request.structuredOutput);
-    const customTools = createPamCustomTools(sdk, request.effectivePolicy, request.structuredOutput, finalPayloads);
+    const policyDenials: PamPolicyDecision[] = [];
+    const customTools = createPamCustomTools(sdk, request, request.structuredOutput, finalPayloads, policyDenials);
     const baseOptions: Record<string, unknown> = { cwd: request.agent.cwd, sessionManager, ...isolated.options, tools, customTools };
     const preModel = resolveSdkModel(isolated.modelRegistry, request.agent.model);
     if (preModel.model) baseOptions.model = preModel.model;
@@ -377,7 +464,9 @@ export async function dispatchTaskWithSdk(request: SdkDispatchRequest): Promise<
       if (timer) clearTimeout(timer);
       if (typeof unsubscribe === "function") unsubscribe();
     }
-    return { stdout: text || events.map(e => JSON.stringify(e)).join("\n"), stderr, exitCode: 0, timedOut, sessionId: session.sessionId ?? request.agent.session.sessionId, sessionPath: session.sessionFile ?? request.agent.session.sessionPath, sessionRoot: request.agent.cwd, bindingStatus: request.agent.session.sessionPath ? "sdk-bound" : "sdk-created", finalResponse: text, usage: extractUsage(events), activities: [sessionIndexActivity, ...resourceDiagnostics, modelDiagnostic, ...events.map(normalizeSdkEvent).filter(Boolean), structuredOutputDiagnostic({ enabled: Boolean(request.structuredOutput), sdkTools: tools, customToolNames: customNames, finalPayloadCount: finalPayloads.length, eventCount: events.length, timedOut })].filter(Boolean) as Json[], structuredOutput: request.structuredOutput ? { payloads: finalPayloads, timedOut, assistantText: text, repairAttempts } : undefined, sessionIndex, eventCount: events.length, backend: "sdk" };
+    const policyBlocked = policyDenials.length > 0;
+    const policyStderr = policyBlocked ? `PAM policy blocked ${policyDenials.length} tool call(s): ${policyDenials.map(decision => `${decision.toolName ?? "tool"}/${decision.ruleId}`).join(", ")}` : stderr;
+    return { stdout: text || events.map(e => JSON.stringify(e)).join("\n"), stderr: policyStderr, exitCode: policyBlocked ? 1 : 0, timedOut, sessionId: session.sessionId ?? request.agent.session.sessionId, sessionPath: session.sessionFile ?? request.agent.session.sessionPath, sessionRoot: request.agent.cwd, bindingStatus: request.agent.session.sessionPath ? "sdk-bound" : "sdk-created", finalResponse: text, usage: extractUsage(events), activities: [sessionIndexActivity, ...resourceDiagnostics, modelDiagnostic, ...policyDenials.map(decision => ({ type: "policy.decision", allowed: decision.allowed, ruleId: decision.ruleId, toolName: decision.toolName, reason: decision.reason, evidence: decision.evidence } as Json)), ...events.map(normalizeSdkEvent).filter(Boolean), structuredOutputDiagnostic({ enabled: Boolean(request.structuredOutput), sdkTools: tools, customToolNames: customNames, finalPayloadCount: finalPayloads.length, eventCount: events.length, timedOut, error: policyBlocked ? policyStderr : undefined })].filter(Boolean) as Json[], structuredOutput: request.structuredOutput ? { payloads: finalPayloads, timedOut, assistantText: text, repairAttempts } : undefined, sessionIndex, eventCount: events.length, backend: "sdk" };
   } catch (error) {
     stderr = error instanceof Error ? error.message : String(error);
     const tools = createSdkTools(undefined, request.agent.cwd, request.effectivePolicy, request.structuredOutput);

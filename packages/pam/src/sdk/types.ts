@@ -68,7 +68,7 @@ export interface PolicyDefinition {
     allow?: string[];
     deny?: string[];
   };
-  /** Declared today: persisted in the compiled policy snapshot; runtime guard coverage currently blocks catastrophic .env writes and broad rm -rf. */
+  /** Enforced by PAM preflight/runtime gates where SDK lacks native filesystem root/glob policy options. */
   filesystem?: {
     readRoots?: string[];
     writeRoots?: string[];

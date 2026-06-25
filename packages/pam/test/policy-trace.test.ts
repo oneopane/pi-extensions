@@ -40,6 +40,7 @@ async function seedPolicyTrace(store: MeshStore) {
       policyHash: "policy-hash-1234567890",
       declared: { requestPolicyId: "policy-safe", typedDefaultPolicyId: "policy-safe" },
       enforcedTools: { mode: "allowlist", allowlist: ["read", "grep"], availableTools: ["read", "grep"], readOnly: true },
+      filesystem: { readRoots: ["/repo"], writeRoots: [], denyGlobs: [".env", "**/.env", "**/secrets/**"] },
       runtimeGuards: [{ ruleId: "PAM-TOOL-SECRET-FILE", severity: "error", reason: "blocks .env writes" }],
       limits: { timeoutMs: 1000 }
     },
@@ -61,7 +62,7 @@ async function seedPolicyTrace(store: MeshStore) {
     state.typedRegistry.agents["agent-policy"] = { id: "agent-policy", kind: "agent", description: "policy agent", currentRevisionId: "rev-policy", status: "active", trustOrigin: "human-authored", sourceHash: "agent-hash", inputSchema: {}, outputSchema: {}, defaults: { policy: "policy-safe" } };
     state.typedRegistry.policies["policy-safe"] = { id: "policy-safe", description: "safe policy", sourcePath: "policies/safe.ts", sourceHash: "source-hash", trustOrigin: "human-authored", policyHash: "policy-hash-1234567890", updatedAt: at, definition: { __pamDefinition: "policy", id: "policy-safe", description: "safe policy", tools: { allow: ["read", "grep"] }, limits: { timeoutMs: 1000 } } };
     state.gateDecisions ??= {};
-    state.gateDecisions["gate-1"] = { decisionId: "gate-1", gateId: "PAM-TOOL-SECRET-FILE", status: "block", severity: "error", reason: "blocked .env write", runId: "run-policy", taskId: "task-policy", invocationId: "inv-policy", agentId: "agent-policy", evidenceRefs: ["toolCall:1"], createdAt: at, metadata: { policyId: "policy-safe", toolName: "write" } };
+    state.gateDecisions["gate-1"] = { decisionId: "gate-1", gateId: "PAM-TOOL-SECRET-FILE", status: "block", severity: "error", reason: "blocked .env write", runId: "run-policy", taskId: "task-policy", invocationId: "inv-policy", agentId: "agent-policy", evidenceRefs: ["toolCall:1"], createdAt: at, metadata: { policyId: "policy-safe", toolName: "write", evidence: { policyId: "policy-safe", ruleId: "PAM-FS-DENY-GLOB", toolName: "write", normalizedPath: "/repo/.env", matchedGlob: ".env", inputSummary: { keys: ["path"] } } } };
   });
 }
 
@@ -77,6 +78,7 @@ describe("PAM policy trace", () => {
     expect((trace.declaredPolicy.manifestDeclared as any).requestPolicyId).toBe("policy-safe");
     expect(trace.enforcedTools.mode).toBe("allowlist");
     expect(trace.enforcedTools.availableTools).toEqual(["read", "grep"]);
+    expect((trace.manifestSnapshots[0].enforcementSnapshot as any).filesystem.readRoots).toEqual(["/repo"]);
     expect(trace.runtimeGuards[0].ruleId).toBe("PAM-TOOL-SECRET-FILE");
     expect(trace.matchedGateDecisions).toHaveLength(1);
     expect(trace.manifestSnapshots[0].manifestId).toBe("inv-policy");

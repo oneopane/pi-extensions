@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { createPiSessionIndexStore } from "@oneopane/shared/pi/session-index";
@@ -44,7 +44,19 @@ describe("real SDK dummy dispatch", () => {
     expect(result.activities?.some((a: any) => a.type === "tool_execution_start" && a.toolName === "read")).toBe(true);
     expect(result.activities?.some((a: any) => a.type === "tool_execution_end" && a.toolName === "read")).toBe(true);
     expect(result.structuredOutput?.payloads).toEqual([{ summary: "read package and finished", sawPackage: true }]);
-    expect(result.activities?.find((a: any) => a.type === "pam.structured_output.diagnostic")).toMatchObject({ finalOutputToolRegistered: true, finalOutputPayloadCount: 1 });
+    expect(result.activities?.find((a: any) => a.type === "pam.structured_output.diagnostic")).toMatchObject({ sdkTools: ["read"], customToolNames: ["pam_final_output"], finalOutputToolRegistered: true, finalOutputPayloadCount: 1 });
+  }));
+
+  test("blocks real SDK filesystem reads outside policy roots before file access", async () => withTempDir(async (dir) => {
+    await mkdir(join(dir, "allowed"));
+    await writeFile(join(dir, "secret.txt"), "SECRET_DO_NOT_LEAK");
+    setRules("sdk-policy-denied-read.rules.json");
+    const effectivePolicy: EffectivePolicy = { ...policy(dir, ["read"]), filesystem: { readRoots: [join(dir, "allowed")], writeRoots: [], denyGlobs: ["**/.env", "secrets/**"] }, manifestSnapshot: { cwd: dir }, runtimeGuards: [] };
+    const result = await dispatchTaskWithSdk({ task: task("try denied read"), agent: agent(dir), prompt: "try denied read", attempt: 1, effectivePolicy });
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toContain("PAM policy blocked");
+    expect(result.stdout).not.toContain("SECRET_DO_NOT_LEAK");
+    expect(result.activities?.some((a: any) => a.type === "policy.decision" && a.allowed === false && a.toolName === "read" && a.ruleId === "PAM-FS-READ-ROOT")).toBe(true);
   }));
 
   test("registers created SDK session in isolated session index", async () => withTempDir(async (dir) => {

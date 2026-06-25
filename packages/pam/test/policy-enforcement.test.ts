@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { definePolicy } from "../src/sdk";
 import { MeshStore, sha256Text } from "../src/store";
 import { callAgentService, serviceContext } from "../src/services";
@@ -70,11 +70,39 @@ describe("typed invocation policy enforcement", () => {
     expect(effective.policyId).toBe("read-only");
     expect(effective.availableTools).toEqual(["find", "grep", "ls", "read"]);
     expect(effective.enforcedTools).toMatchObject({ mode: "allowlist", availableTools: ["find", "grep", "ls", "read"], readOnly: true });
+    expect(effective.filesystem).toMatchObject({ readRoots: [agent.cwd], writeRoots: [], denyGlobs: ["**/.env", "**/secrets/**", ".env"] });
+    expect((effective.manifestSnapshot as any).filesystem).toEqual(effective.filesystem);
     expect((effective.manifestSnapshot as any).enforcedTools.availableTools).toEqual(effective.availableTools);
     expect(runtimeGuardRules.map(rule => rule.ruleId)).toEqual(expect.arrayContaining(["PAM-TOOL-BASH-RM-RF", "PAM-TOOL-SECRET-FILE"]));
     expect(evaluateToolPolicy({ toolName: "bash", input: { command: "rm -rf /" } }, effective).allowed).toBe(false);
-    expect(evaluateToolPolicy({ toolName: "write", input: { path: ".env" } }, effective).ruleId).toBe("PAM-TOOL-SECRET-FILE");
+    expect(evaluateToolPolicy({ toolName: "write", input: { path: ".env" } }, effective).ruleId).toBe("PAM-FS-DENY-GLOB");
+    expect(evaluateToolPolicy({ toolName: "read", input: { path: resolve(agent.cwd, "../outside.txt") } }, effective).ruleId).toBe("PAM-FS-READ-ROOT");
     expect(evaluateToolPolicy({ toolName: "bash", input: { command: "rm -rf /" } }, { ...effective, runtimeGuards: [] }).allowed).toBe(true);
+  });
+
+
+  test("filesystem gates block deny globs and writes outside roots", async () => {
+    const store = await tempStore();
+    const agent = await createAgent(store);
+    const effective = await compileEffectivePolicy(store, { agent: "policy-agent", task: "Edit", policy: "repo-edit" }, agent);
+    expect(effective.filesystem?.readRoots).toEqual([agent.cwd]);
+    expect(effective.filesystem?.writeRoots).toEqual([agent.cwd]);
+    expect(evaluateToolPolicy({ toolName: "edit", input: { path: join(agent.cwd, "secrets/token.txt") } }, effective)).toMatchObject({ allowed: false, ruleId: "PAM-FS-DENY-GLOB" });
+    expect(evaluateToolPolicy({ toolName: "write", input: { path: resolve(agent.cwd, "../outside.txt") } }, effective)).toMatchObject({ allowed: false, ruleId: "PAM-FS-WRITE-ROOT" });
+    expect(evaluateToolPolicy({ toolName: "write", input: { path: join(agent.cwd, "src/ok.txt") } }, effective).allowed).toBe(true);
+  });
+
+  test("recursive orchestration tools are denied by default and fail closed when explicitly allowed", async () => {
+    const store = await tempStore();
+    const agent = await createAgent(store);
+    const normal = await compileEffectivePolicy(store, { agent: "policy-agent", task: "Normal", policy: "full-local" }, agent);
+    expect(normal.availableTools).not.toContain("pam_run");
+    expect(normal.availableTools).not.toContain("workflow");
+    const recursive = definePolicy({ id: "recursive-child", tools: { allow: ["read", "workflow"] } });
+    const state = await store.load();
+    state.typedRegistry!.policies[recursive.id] = { id: recursive.id, sourcePath: "test", sourceHash: "test", trustOrigin: "human-authored", policyHash: sha256Text(JSON.stringify(recursive)), updatedAt: new Date().toISOString(), definition: recursive } satisfies TypedPolicyRecord;
+    await store.save(state);
+    await expect(compileEffectivePolicy(store, { agent: "policy-agent", task: "No recurse", policy: "recursive-child" }, agent)).rejects.toThrow("recursive orchestration");
   });
 
   test("policy prompt limits produce durable blocked records", async () => {

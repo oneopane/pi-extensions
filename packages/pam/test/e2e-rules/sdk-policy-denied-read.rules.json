@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "rules": [
+    { "id": "denied-read", "when": { "callIndex": 0, "lastUserIncludes": "try denied read" }, "respond": [{ "toolCall": { "name": "read", "arguments": { "path": "secret.txt" } } }] },
+    { "id": "after-denied-read", "when": { "callIndex": 1, "lastToolResult": { "toolName": "read", "textIncludes": "PAM policy denied" } }, "respond": [{ "text": "Denied read was observed." }], "stopReason": "stop" }
+  ]
+}
