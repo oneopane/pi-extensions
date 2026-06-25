@@ -1,10 +1,11 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { okText } from "@oneopane/shared/axi";
-import { formatLspSymbolsResult, runLspSymbols, type LspServerId, type LspSymbolView, type LspSymbolsParams } from "@oneopane/shared/lsp-axi";
+import { formatLspHoverResult, formatLspSymbolsResult, runLspHover, runLspSymbols, type LspHoverParams, type LspServerId, type LspSymbolView, type LspSymbolsParams } from "@oneopane/shared/lsp-axi";
 import { Type } from "typebox";
 
 type ToolCtx = { cwd?: string } | undefined;
 type LspSymbolsToolParams = Omit<LspSymbolsParams, "root">;
+type LspHoverToolParams = Omit<LspHoverParams, "root">;
 
 const Limit = Type.Optional(Type.Number());
 const MaxChars = Type.Optional(Type.Number());
@@ -49,6 +50,31 @@ export default function registerLspAxi(pi: ExtensionAPI) {
       const result = await runLspSymbols({ root: rootFrom(ctx), ...p });
       const next = symbolsNext(result.path, result.items[0]?.line);
       return okText(formatLspSymbolsResult(result, next), { ...result });
+    },
+  });
+
+  pi.registerTool({
+    name: "lsp_hover",
+    label: "LSP AXI: Hover",
+    description: "Bounded read-only LSP hover text for Python files via BasedPyright.",
+    promptSnippet: "Use lsp_hover for concise BasedPyright hover/type documentation at a known Python position.",
+    promptGuidelines: [
+      "Read-only LSP semantic inspection tool.",
+      "Use safe relative paths only; positions are 1-based line and 0-based character.",
+      "Prefer lsp_symbols first when you need to discover candidate line positions.",
+    ],
+    parameters: Type.Object({
+      path: SafePath,
+      line: Type.Number(),
+      character: Type.Number(),
+      server: Server,
+      maxChars: MaxChars,
+      full: Full,
+      timeoutMs: Type.Optional(Type.Number()),
+    }),
+    execute: async (_id: string, p: LspHoverToolParams, _signal, _onUpdate, ctx) => {
+      const result = await runLspHover({ root: rootFrom(ctx), ...p });
+      return okText(formatLspHoverResult(result, [`fs_inspect({path:"${quote(result.path)}",mode:"range",startLine:${Math.max(1, result.line - 3)},lines:20})`]), { ...result });
     },
   });
 }
