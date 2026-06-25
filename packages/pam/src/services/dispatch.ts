@@ -8,6 +8,7 @@ import { InvocationRunner } from "../core/runtime/invocationRunner";
 import type { ServiceContext } from "./context";
 import type { PamExecutor } from "../core/executor/pamExecutor";
 import { DetachedQueueOwner } from "../core/executor/queueOwner";
+import { refreshPamProcessJobRef, stopPamProcessJob } from "../core/executor/processAxiLifecycle";
 import { PamDaemonClient, daemonDisabledFromEnv, daemonEndpointFromEnv } from "../core/executor/daemonClient";
 import { discoverPamDaemonEndpoint } from "../core/executor/daemonProcess";
 
@@ -94,7 +95,11 @@ async function agentStatusDetached(ctx: ServiceContext, request: PamAgentStatusR
   const found = await repo.findBackgroundInvocation(request);
   if (!found) throw new Error(`Unknown background invocation for ${lookupDescription(request)}`);
   const reconciled = await reconcileBackgroundInvocation(ctx.store, found, { staleMs: Number(process.env.PAM_BACKGROUND_RECONCILE_STALE_MS ?? "30000"), queuedStaleMs: Number(process.env.PAM_BACKGROUND_RECONCILE_QUEUED_MS ?? "30000") });
-  const background = reconciled.background;
+  let background = reconciled.background;
+  const refreshedProcessJobRef = await refreshPamProcessJobRef(background.processJobRef);
+  if (refreshedProcessJobRef && JSON.stringify(refreshedProcessJobRef) !== JSON.stringify(background.processJobRef)) {
+    background = await repo.updateBackgroundInvocation(background.backgroundId, { processJobRef: refreshedProcessJobRef });
+  }
   const [task, run, invocation, agent] = await Promise.all([repo.getTask(background.taskId), repo.getRun(background.runId), repo.getInvocation(background.invocationId), repo.getAgent(background.agentId)]);
   let finalResponse: string | undefined;
   let structuredOutput: PamCallAgentResult["structuredOutput"] | undefined;
@@ -121,6 +126,7 @@ async function agentStatusDetached(ctx: ServiceContext, request: PamAgentStatusR
     backgroundId: background.backgroundId,
     session: background.session,
     manifestRef: background.manifestRef ?? invocation?.manifestRef,
+    processJobRef: background.processJobRef,
     pid: background.pid,
     workerId: background.workerId,
     runnerId: background.runnerId,
@@ -162,27 +168,43 @@ async function interruptAgentDetached(ctx: ServiceContext, request: PamInterrupt
   const found = await repo.findBackgroundInvocation(request);
   if (!found) throw new Error(`Unknown background invocation for ${lookupDescription(request)}`);
   const reconciled = await reconcileBackgroundInvocation(ctx.store, found, { staleMs: Number(process.env.PAM_BACKGROUND_RECONCILE_STALE_MS ?? "30000"), queuedStaleMs: Number(process.env.PAM_BACKGROUND_RECONCILE_QUEUED_MS ?? "30000") });
-  const background = reconciled.background;
+  let background = reconciled.background;
+  const refreshedProcessJobRef = await refreshPamProcessJobRef(background.processJobRef);
+  if (refreshedProcessJobRef && JSON.stringify(refreshedProcessJobRef) !== JSON.stringify(background.processJobRef)) {
+    background = await repo.updateBackgroundInvocation(background.backgroundId, { processJobRef: refreshedProcessJobRef });
+  }
   if (BACKGROUND_TERMINAL_STATUSES.has(background.status)) {
-    return { status: "not_running", effective: false, mode, backgroundId: background.backgroundId, invocationId: background.invocationId, runId: background.runId, taskId: background.taskId, summary: `PAM background invocation ${background.backgroundId} is already ${background.status}` };
+    return { status: "not_running", effective: false, mode, backgroundId: background.backgroundId, invocationId: background.invocationId, runId: background.runId, taskId: background.taskId, processJobRef: background.processJobRef, summary: `PAM background invocation ${background.backgroundId} is already ${background.status}` };
   }
   const reason = request.reason ?? `Interrupted by pam_interrupt_agent (${mode})`;
   if (mode === "soft") {
     await repo.updateBackgroundInvocation(background.backgroundId, { interruptRequestedAt: now(), interruptMode: "soft", interruptReason: reason });
-    await ctx.store.record("pam.background_invocation.interrupt_requested", [{ backgroundId: background.backgroundId, invocationId: background.invocationId, runId: background.runId, taskId: background.taskId, mode, effective: false, reason }], { runId: background.runId, inputs: [{ backgroundId: background.backgroundId, mode }], causality: { runId: background.runId, taskId: background.taskId } });
-    return { status: "interrupt_requested", effective: false, mode, backgroundId: background.backgroundId, invocationId: background.invocationId, runId: background.runId, taskId: background.taskId, summary: `Recorded soft interrupt intent for ${background.backgroundId}; detached backend cannot abort the live SDK session handle` };
+    await ctx.store.record("pam.background_invocation.interrupt_requested", [{ backgroundId: background.backgroundId, invocationId: background.invocationId, runId: background.runId, taskId: background.taskId, mode, effective: false, reason, processJobRef: background.processJobRef }], { runId: background.runId, inputs: [{ backgroundId: background.backgroundId, mode }], causality: { runId: background.runId, taskId: background.taskId } });
+    return { status: "interrupt_requested", effective: false, mode, backgroundId: background.backgroundId, invocationId: background.invocationId, runId: background.runId, taskId: background.taskId, processJobRef: background.processJobRef, summary: `Recorded soft interrupt intent for ${background.backgroundId}; detached backend cannot abort the live SDK session handle` };
   }
   const pid = background.runnerPid ?? background.pid;
+  let processJobRef = background.processJobRef;
   let signalSent: "SIGTERM" | undefined;
   let signalError: string | undefined;
-  if (pid) {
+  let processStopMessage: string | undefined;
+  if (processJobRef) {
+    try {
+      const stopped = await stopPamProcessJob(processJobRef, "SIGTERM");
+      processJobRef = stopped.processJobRef;
+      processStopMessage = stopped.message;
+      if (stopped.changed) signalSent = "SIGTERM";
+    } catch (error) {
+      signalError = error instanceof Error ? error.message : String(error);
+    }
+  }
+  if (!signalSent && pid) {
     try { (options.signal ?? process.kill)(pid, "SIGTERM"); signalSent = "SIGTERM"; }
-    catch (error) { signalError = error instanceof Error ? error.message : String(error); }
+    catch (error) { signalError = [signalError, error instanceof Error ? error.message : String(error)].filter(Boolean).join("; "); }
   }
   await repo.cancelInvocationResult({ invocationId: background.invocationId, runId: background.runId, taskId: background.taskId, reason });
-  await repo.updateBackgroundInvocation(background.backgroundId, { status: "cancelled", interruptRequestedAt: now(), interruptMode: "hard", interruptReason: reason, error: reason, exitSignal: signalSent ?? background.exitSignal ?? null });
-  await ctx.store.record("pam.background_invocation.cancelled", [{ backgroundId: background.backgroundId, invocationId: background.invocationId, runId: background.runId, taskId: background.taskId, mode, signalSent, signalError, reason }], { runId: background.runId, inputs: [{ backgroundId: background.backgroundId, mode }], causality: { runId: background.runId, taskId: background.taskId } });
-  return { status: "cancelled", effective: Boolean(signalSent), mode, backgroundId: background.backgroundId, invocationId: background.invocationId, runId: background.runId, taskId: background.taskId, signalSent, error: signalError, summary: signalSent ? `Cancelled ${background.backgroundId} and sent SIGTERM to pid ${pid}` : `Cancelled ${background.backgroundId}; no live runner pid was signalled${signalError ? ` (${signalError})` : ""}` };
+  await repo.updateBackgroundInvocation(background.backgroundId, { status: "cancelled", interruptRequestedAt: now(), interruptMode: "hard", interruptReason: reason, processJobRef, error: reason, exitSignal: signalSent ?? background.exitSignal ?? null });
+  await ctx.store.record("pam.background_invocation.cancelled", [{ backgroundId: background.backgroundId, invocationId: background.invocationId, runId: background.runId, taskId: background.taskId, mode, signalSent, signalError, processStopMessage, processJobRef, reason }], { runId: background.runId, inputs: [{ backgroundId: background.backgroundId, mode }], causality: { runId: background.runId, taskId: background.taskId } });
+  return { status: "cancelled", effective: Boolean(signalSent), mode, backgroundId: background.backgroundId, invocationId: background.invocationId, runId: background.runId, taskId: background.taskId, processJobRef, signalSent, error: signalError, summary: signalSent ? `Cancelled ${background.backgroundId} and sent SIGTERM${processJobRef ? ` through process-axi job ${processJobRef.jobId}` : pid ? ` to pid ${pid}` : ""}` : `Cancelled ${background.backgroundId}; no live runner pid was signalled${signalError ? ` (${signalError})` : ""}` };
 }
 
 async function resumeAgentDetached(ctx: ServiceContext, request: PamResumeAgentRequest): Promise<PamResumeAgentResult> {
@@ -215,7 +237,7 @@ async function awaitAgentDetached(ctx: ServiceContext, request: PamAwaitAgentReq
       let result: PamCallAgentResult | undefined;
       if (status.resultRef) {
         const read = await readBackgroundResult(status.resultRef, request.maxResultBytes);
-        result = read.result;
+        result = status.processJobRef && !read.result.processJobRef ? { ...read.result, processJobRef: status.processJobRef } : read.result;
         status.finalResponse = status.finalResponse ?? read.finalResponse;
         status.structuredOutput = status.structuredOutput ?? read.structuredOutput;
         status.resultTruncated = status.resultTruncated ?? read.resultTruncated;

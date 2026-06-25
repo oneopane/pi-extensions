@@ -1,4 +1,3 @@
-import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { hostname } from "node:os";
@@ -9,6 +8,7 @@ import { MeshStore, now } from "../../store";
 import { RuntimeRepo } from "../storage/runtimeRepo";
 import { InvocationRunner, type PreparedInvocation } from "../runtime/invocationRunner";
 import type { ServiceContext } from "../../services/context";
+import { plannedPamBackgroundProcessJobRef, startPamBackgroundProcessJob } from "./processAxiLifecycle";
 
 function backgroundRunnerCommand(configPath: string): { command: string; args: string[] } {
   if (process.env.PAM_BACKGROUND_RUNNER_CMD) return { command: process.env.PAM_BACKGROUND_RUNNER_CMD, args: [configPath] };
@@ -82,8 +82,10 @@ export class DetachedQueueOwner {
   static async finalizeCompleted(store: MeshStore, backgroundId: string, result: PamCallAgentResult, resultRef: string, handoffPath?: string): Promise<BackgroundInvocation> {
     const repo = new RuntimeRepo(store);
     const status = result.status === "succeeded" ? "succeeded" : result.status === "blocked" ? "blocked" : result.status === "cancelled" ? "cancelled" : "failed";
-    const updated = await repo.updateBackgroundInvocation(backgroundId, { status, resultRef, session: result.session, manifestRef: result.manifestRef, error: result.redactedLogs.stderrExcerpt, exitCode: status === "succeeded" ? 0 : 1, exitSignal: null });
-    await store.record(status === "succeeded" ? "pam.background_invocation.completed" : "pam.background_invocation.failed", [{ backgroundId, invocationId: result.invocationId, runId: result.runId, taskId: result.taskId, status, resultRef, handoffPath, manifestRef: result.manifestRef, ownerMediated: true }], { runId: result.runId, inputs: [{ backgroundId, handoffPath }], causality: { runId: result.runId, taskId: result.taskId } });
+    const fields: Partial<BackgroundInvocation> = { status, resultRef, session: result.session, manifestRef: result.manifestRef, error: result.redactedLogs.stderrExcerpt, exitCode: status === "succeeded" ? 0 : 1, exitSignal: null };
+    if (result.processJobRef) fields.processJobRef = result.processJobRef;
+    const updated = await repo.updateBackgroundInvocation(backgroundId, fields);
+    await store.record(status === "succeeded" ? "pam.background_invocation.completed" : "pam.background_invocation.failed", [{ backgroundId, invocationId: result.invocationId, runId: result.runId, taskId: result.taskId, status, resultRef, handoffPath, manifestRef: result.manifestRef, processJobRef: result.processJobRef, ownerMediated: true }], { runId: result.runId, inputs: [{ backgroundId, handoffPath }], causality: { runId: result.runId, taskId: result.taskId } });
     return updated;
   }
 
@@ -125,15 +127,20 @@ export class DetachedQueueOwner {
     const dir = join(this.ctx.store.dir, "background-invocations", "configs");
     await mkdir(dir, { recursive: true });
     const configPath = join(dir, `${background.backgroundId}.json`);
-    await writeFile(configPath, `${JSON.stringify({ storeRoot: this.ctx.store.root, cwd: this.ctx.store.cwd, backgroundId: background.backgroundId, prepared }, null, 2)}\n`, { mode: 0o600 });
+    const plannedProcessJobRef = plannedPamBackgroundProcessJobRef(this.ctx.store, background.backgroundId);
+    await writeFile(configPath, `${JSON.stringify({ storeRoot: this.ctx.store.root, cwd: this.ctx.store.cwd, backgroundId: background.backgroundId, prepared, handoffOnly: true, processJobRef: plannedProcessJobRef }, null, 2)}\n`, { mode: 0o600 });
     const command = backgroundRunnerCommand(configPath);
     const runnerId = `detached-parent-${randomUUID()}`;
     const runnerStartedAt = now();
-    const child = spawn(command.command, command.args, { cwd: this.ctx.store.cwd, detached: true, stdio: "ignore", env: { ...process.env, PAM_STORE_DIR: this.ctx.store.root, PAM_BACKGROUND_HANDOFF_ONLY: "1" } });
-    child.once("error", error => { void repo.updateBackgroundInvocation(background.backgroundId, { status: "failed", error: error.message, exitCode: 1, exitSignal: null }).catch(() => undefined); });
-    child.unref();
-    const running = await repo.updateBackgroundInvocation(background.backgroundId, { status: child.pid ? "running" : "queued", pid: child.pid, workerId: this.ownerId, runnerId, runnerKind: "detached", runnerPid: child.pid, runnerPpid: process.pid, runnerHostname: hostname(), runnerStartedAt, lastHeartbeatAt: runnerStartedAt, statusPath: configPath });
-    await this.ctx.store.record("pam.spawn_agent.accepted", [{ backgroundId: running.backgroundId, invocationId: running.invocationId, runId: running.runId, taskId: running.taskId, agentId: running.agentId, status: running.status, pid: running.pid, runnerId, runnerKind: "detached", runnerPid: child.pid, runnerPpid: process.pid, runnerHostname: hostname(), runnerStartedAt, configPath, manifestRef: running.manifestRef }], { runId: running.runId, inputs: [{ agent: request.agent, target }], causality: { runId: running.runId, taskId: running.taskId } });
-    return { handle: { backgroundId: running.backgroundId, invocationId: running.invocationId, runId: running.runId, taskId: running.taskId }, status: running.status === "running" ? "running" : "queued", agent: request.agent, runId: running.runId, taskId: running.taskId, invocationId: running.invocationId, backgroundId: running.backgroundId, session: running.session, manifestRef: running.manifestRef, configPath, pid: running.pid, summary: `PAM spawned ${request.agent} as background invocation ${running.backgroundId}` };
+    let processJobRef = plannedProcessJobRef;
+    try {
+      processJobRef = await startPamBackgroundProcessJob(this.ctx.store, background.backgroundId, [command.command, ...command.args]);
+    } catch (error) {
+      await repo.updateBackgroundInvocation(background.backgroundId, { status: "failed", processJobRef, error: error instanceof Error ? error.message : String(error), exitCode: 1, exitSignal: null }).catch(() => undefined);
+      throw error;
+    }
+    const running = await repo.updateBackgroundInvocation(background.backgroundId, { status: processJobRef.pid ? "running" : "queued", pid: processJobRef.pid, workerId: this.ownerId, runnerId, runnerKind: "detached", runnerPid: processJobRef.pid, runnerPpid: process.pid, runnerHostname: hostname(), runnerStartedAt, lastHeartbeatAt: runnerStartedAt, processJobRef, statusPath: configPath });
+    await this.ctx.store.record("pam.spawn_agent.accepted", [{ backgroundId: running.backgroundId, invocationId: running.invocationId, runId: running.runId, taskId: running.taskId, agentId: running.agentId, status: running.status, pid: running.pid, runnerId, runnerKind: "detached", runnerPid: processJobRef.pid, runnerPpid: process.pid, runnerHostname: hostname(), runnerStartedAt, configPath, manifestRef: running.manifestRef, processJobRef }], { runId: running.runId, inputs: [{ agent: request.agent, target }], causality: { runId: running.runId, taskId: running.taskId } });
+    return { handle: { backgroundId: running.backgroundId, invocationId: running.invocationId, runId: running.runId, taskId: running.taskId }, status: running.status === "running" ? "running" : "queued", agent: request.agent, runId: running.runId, taskId: running.taskId, invocationId: running.invocationId, backgroundId: running.backgroundId, session: running.session, manifestRef: running.manifestRef, processJobRef, configPath, pid: running.pid, summary: `PAM spawned ${request.agent} as background invocation ${running.backgroundId}` };
   }
 }

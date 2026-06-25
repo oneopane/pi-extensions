@@ -7,6 +7,7 @@ import { pamJobsFacadeService } from "../src/facade/jobsFacade";
 import { MeshStore } from "../src/store";
 import { serviceContext } from "../src/services";
 import { RuntimeRepo } from "../src/core/storage/runtimeRepo";
+import { startPamBackgroundProcessJob } from "../src/core/executor/processAxiLifecycle";
 
 async function tempContext() {
   const root = await mkdtemp(join(tmpdir(), "pam-facade-jobs-test-"));
@@ -68,5 +69,23 @@ describe("pam_jobs facade", () => {
     const logs = await pamJobsFacadeService(ctx, { action: "logs", id: task.taskId, idKind: "taskId" });
     expect((logs.details as any).action).toBe("logs");
     expect(["ok", "not_available"]).toContain((logs.details as any).status);
+  });
+
+  test("logs tails process-axi managed output when a processJobRef is present", async () => {
+    const ctx = await tempContext();
+    const repo = new RuntimeRepo(ctx.store);
+    const agent = await repo.ensureAgentRecord({ agentId: "agent-process-logs", role: "agent-process-logs" });
+    const task = await repo.createTaskAndRun({ agentId: agent.agentId, prompt: "background logs" });
+    const invocation = await repo.createInvocation({ runId: task.runId, taskId: task.taskId, targetAgentId: agent.agentId, session: agent.session });
+    const background = await repo.createBackgroundInvocation({ invocationId: invocation.invocationId, runId: task.runId, taskId: task.taskId, agentId: agent.agentId, status: "running", runnerStartedAt: new Date().toISOString(), lastHeartbeatAt: new Date().toISOString(), session: agent.session });
+    const processJobRef = await startPamBackgroundProcessJob(ctx.store, background.backgroundId, [process.execPath, "-e", "console.log('pam process log line')"]);
+    await repo.updateBackgroundInvocation(background.backgroundId, { processJobRef, pid: processJobRef.pid, runnerPid: processJobRef.pid });
+
+    const logs = await pamJobsFacadeService(ctx, { action: "logs", id: background.backgroundId, idKind: "backgroundId" });
+
+    expect((logs.details as any).status).toBe("ok");
+    expect((logs.details as any).processJobRef.id).toBe(processJobRef.jobId);
+    expect((logs.details as any).logRefs.some((ref: any) => ref.kind === "processLog" && ref.jobId === processJobRef.jobId)).toBe(true);
+    expect((logs.details as any).logPreview).toContain("process_axi start");
   });
 });

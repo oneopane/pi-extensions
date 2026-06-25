@@ -21,7 +21,7 @@ The compact tools should become the default guidance for LLMs. Existing granular
 
 ### `pam_run`
 
-Required top-level `details` fields: `contractVersion`, `tool: "pam_run"`, `action: "run"`, `status`, `runId`, `invocationId`, `target`, `mode`, `artifactRefs`, `policyRef`, `manifestRef`, and `next`. Optional fields include `taskId`, `backgroundId`, `sessionRef`, `processJobRef`, `finalOutputRef`, `finalOutputPreview`, and `errorRef`.
+Required top-level `details` fields: `contractVersion`, `tool: "pam_run"`, `action: "run"`, `status`, `runId`, `invocationId`, `target`, `mode`, `artifactRefs`, `policyRef`, `manifestRef`, and `next`. Optional fields include `taskId`, `backgroundId`, `sessionRef`, `processJobRef`, `logRefs`, `finalOutputRef`, `finalOutputPreview`, and `errorRef`.
 
 Raw backend fields such as `output`, `structuredOutput`, `session`, `evidenceRefs`, and object-shaped backend `manifestRef` are not compact contract fields. They are normalized into bounded previews or typed refs.
 
@@ -31,19 +31,19 @@ The MVP action vocabulary is exactly `list | show | await | logs | cancel | reco
 
 - `show` maps to current status lookup.
 - `await` waits for terminal lifecycle status and reports `timedOut` separately from tool `status`.
-- `logs` returns stable refs from existing `statusPath`, `eventsPath`, or `resultRef` when present. If no refs exist, it returns `status: "not_available"` with an explicit issue; Phase 0 does not implement process-axi log plumbing.
-- `cancel` maps to best-effort interruption/cancellation. PAM can mark durable records and may signal a runner, but it does not roll back completed tool/file side effects.
+- `logs` tails the bounded process-axi managed log when a detached background has `processJobRef`, and also returns durable `statusPath`, `eventsPath`, or `resultRef` refs when present. If no process log or durable refs exist, it returns `status: "not_available"` with an explicit issue.
+- `cancel` maps to best-effort interruption/cancellation. Hard cancellation marks durable records cancelled and asks process-axi to stop the managed job when available, falling back to the legacy PID signal path for non-process records. It does not roll back completed tool/file side effects.
 - `reconcile` reuses status lookup and exposes `reconciled`/`reconcileReason`.
 
 `pam_jobs` distinguishes command outcome from job lifecycle: `status` is the compact command outcome; `lifecycleStatus`, `terminal`, and `timedOut` describe the job. Stable refs include `backgroundId`, `runId`, `taskId`, `invocationId`, `manifestRef`, `sessionRef`, optional `processJobRef`, `logRefs`, `finalOutputRef`, `errorRef`, and `next` where available.
 
 ### `pam_artifacts`
 
-All artifact actions return one bounded envelope: `status`, `action`, typed ref arrays (`artifactRefs`, `manifestRefs`, `sessionRefs`, `processLogRefs`, `jjEvidenceRefs`, `workflowArtifactRefs`, `policyRefs`, `finalOutputRefs`), `issues`, `payload`, and `preview`. Later-phase producers such as process logs, jj evidence, workflow artifacts, policy evidence, and final-output files are represented as empty arrays when absent rather than implied.
+All artifact actions return one bounded envelope: `status`, `action`, typed ref arrays (`artifactRefs`, `manifestRefs`, `sessionRefs`, `processLogRefs`, `jjEvidenceRefs`, `workflowArtifactRefs`, `policyRefs`, `finalOutputRefs`), `issues`, `payload`, and `preview`. Process log refs are surfaced primarily through `pam_run`/`pam_jobs`; artifact actions use empty arrays when no refs are present rather than implying hidden evidence.
 
 ### `pam_doctor`
 
-`pam_doctor` keeps `scope`, `severity`, `counts`, and `items`, and adds compact readiness `checks` for `registry`, `approvedAgents`, `sdkDispatch`, `dummySmoke`, `executorMode`, `policyEnforcement`, `childTools`, `processAxi`, `sessionIndexing`, `jjEvidence`, and `lastOrchestrationFailure`. Unknown/deferred/not-ready checks are explicit.
+`pam_doctor` keeps `scope`, `severity`, `counts`, and `items`, and adds compact readiness `checks` for `registry`, `approvedAgents`, `sdkDispatch`, `dummySmoke`, `executorMode`, `policyEnforcement`, `childTools`, `processAxi`, `sessionIndexing`, `jjEvidence`, and `lastOrchestrationFailure`. `processAxi` reports diagnostic plumbing readiness only: process-axi refs/logs improve inspectability, but PAM durable records remain the canonical lifecycle source. Unknown/deferred/not-ready checks are explicit.
 
 ### `pam_registry_compact`
 

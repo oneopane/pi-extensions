@@ -44,9 +44,16 @@ describe("compact PAM API e2e", () => {
 
     const bg = await pamRunFacadeService(ctx, { target: "compact-agent", input: "background", execution: "background" });
     expect((bg.details as any).backgroundId).toBeTruthy();
+    expect((bg.details as any).processJobRef.kind).toBe("process-axi");
+    expect((bg.details as any).logRefs.some((ref: any) => ref.kind === "processLog")).toBe(true);
+    for (const action of ["show", "await", "logs", "cancel"]) expect((bg.details as any).next.map((step: any) => step.action)).toContain(action);
     const status = await pamJobsFacadeService(ctx, { action: "show", id: (bg.details as any).backgroundId, idKind: "backgroundId" });
     expect((status.details as any).contractVersion).toBe("pam.compact.v1");
+    expect((status.details as any).processJobRef.id).toBe((bg.details as any).processJobRef.id);
     expect(status.content[0].text).toContain("status=");
+    const logs = await pamJobsFacadeService(ctx, { action: "logs", id: (bg.details as any).backgroundId, idKind: "backgroundId" });
+    expect((logs.details as any).status).toBe("ok");
+    expect((logs.details as any).logRefs.some((ref: any) => ref.kind === "processLog")).toBe(true);
 
     const source = `export default async function run(ctx){ return await ctx.flow.call("compact-agent", { task: ctx.input.task }); }`;
     const preview = await pamFlowFacadeService(ctx, { mode: "typescript", action: "preview", spec: source });
@@ -59,7 +66,7 @@ describe("compact PAM API e2e", () => {
     for (const scope of ["all", "storage", "workflow"] as const) {
       const doctor = await pamDoctorFacadeService(ctx, { scope, format: "json" });
       expect((doctor.details as any).items.length).toBeGreaterThan(0);
-      expect((doctor.details as any).checks.processAxi.status).toBe("not_ready");
+      expect((doctor.details as any).checks.processAxi.status).toBe("ready");
     }
 
     const read = await pamArtifactsFacadeService(ctx, { action: "read-ref", ref: { path: "evidence.txt", startLine: 2, endLine: 2 }, cwd: root });

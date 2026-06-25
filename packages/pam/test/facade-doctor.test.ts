@@ -27,7 +27,8 @@ describe("pam_doctor facade", () => {
       expect(details.checks).toHaveProperty(key);
       expect(details.checks[key].status).toBeTruthy();
     }
-    expect(details.checks.processAxi.status).toBe("not_ready");
+    expect(details.checks.processAxi.status).toBe("ready");
+    expect(details.checks.processAxi.summary).toContain("diagnostic");
     expect(details.checks.dummySmoke.status).toBe("deferred");
     expect(result.content[0].text).toContain('"contractVersion": "pam.compact.v1"');
   });

@@ -85,7 +85,7 @@ export function registerFacadeTools(pi: ExtensionAPI): void {
     promptGuidelines: [
       "Use action=list for active/recent work and queue state.",
       "Use action=show or action=await with id plus idKind when you know the handle type.",
-      "Use action=logs for bounded existing status/event/result refs; process-axi log plumbing is not an MVP Phase 0 promise.",
+      "Use action=logs for bounded process-axi managed logs plus durable status/event/result refs when available.",
       "Use action=cancel for best-effort cancellation; PAM does not roll back completed tool/file side effects.",
       "Use action=reconcile when you need status lookup plus background reconciliation metadata."
     ]

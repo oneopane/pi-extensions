@@ -108,6 +108,41 @@ export function compactSessionRef(session: unknown): CompactRef | undefined {
   };
 }
 
+export function compactProcessJobRef(ref: unknown): CompactRef | undefined {
+  if (!isRecord(ref)) return undefined;
+  const jobId = stringValue(ref.jobId) ?? stringValue(ref.id);
+  const stateDir = stringValue(ref.stateDir);
+  if (!jobId || !stateDir) return undefined;
+  return {
+    kind: "process-axi",
+    id: jobId,
+    jobId,
+    stateDir,
+    logPath: stringValue(ref.logPath),
+    displayLogPath: stringValue(ref.displayLogPath),
+    pid: typeof ref.pid === "number" ? ref.pid : undefined,
+    status: stringValue(ref.state),
+    alive: typeof ref.alive === "boolean" ? ref.alive : undefined,
+    source: "processJobRef"
+  };
+}
+
+function compactProcessLogRef(ref: unknown): CompactRef | undefined {
+  const processRef = compactProcessJobRef(ref);
+  if (!processRef) return undefined;
+  return {
+    kind: "processLog",
+    id: processRef.id,
+    path: stringValue((ref as any).logPath),
+    displayPath: stringValue((ref as any).displayLogPath),
+    jobId: processRef.jobId,
+    stateDir: processRef.stateDir,
+    status: processRef.status,
+    alive: processRef.alive,
+    source: "processJobRef"
+  };
+}
+
 function finalOutputValue(result: any): unknown {
   if (result?.output !== undefined) return result.output;
   if (result?.structuredOutput?.output !== undefined) return result.structuredOutput.output;
@@ -138,7 +173,7 @@ function runNext(details: any): CompactNextStep[] {
     return [
       { tool: "pam_jobs", action: "show", id: details.backgroundId, idKind: "backgroundId", description: "Inspect the background job lifecycle status." },
       { tool: "pam_jobs", action: "await", id: details.backgroundId, idKind: "backgroundId", description: "Wait for the background job to reach a terminal lifecycle status." },
-      { tool: "pam_jobs", action: "logs", id: details.backgroundId, idKind: "backgroundId", description: "Read bounded existing status/event/result refs if available." },
+      { tool: "pam_jobs", action: "logs", id: details.backgroundId, idKind: "backgroundId", description: "Read bounded process-axi logs and durable status/event/result refs if available." },
       { tool: "pam_jobs", action: "cancel", id: details.backgroundId, idKind: "backgroundId", description: "Best-effort cancellation; already-completed side effects are not rolled back." }
     ];
   }
@@ -168,12 +203,18 @@ export function normalizeRunContract(params: any, result: any, definition?: any)
     policyRef: compactPolicyRef(params.policy, definition),
     manifestRef: compactManifestRef(result?.manifestRef),
     definitionRef: compactDefinitionRef(definition),
+    logRefs: [] as CompactRef[],
     next: [] as CompactNextStep[]
   };
   if (result?.taskId ?? result?.handle?.taskId) details.taskId = result?.taskId ?? result?.handle?.taskId;
   if (result?.backgroundId ?? result?.handle?.backgroundId) details.backgroundId = result?.backgroundId ?? result?.handle?.backgroundId;
   const sessionRef = compactSessionRef(result?.session);
   if (sessionRef) details.sessionRef = sessionRef;
+  const processJobRef = compactProcessJobRef(result?.processJobRef);
+  if (processJobRef) {
+    details.processJobRef = processJobRef;
+    details.logRefs = [compactProcessLogRef(result?.processJobRef)].filter(Boolean);
+  }
   const finalOutputRef = compactFinalOutputRef(result);
   if (finalOutputRef) details.finalOutputRef = finalOutputRef;
   const preview = compactPreview(finalOutputValue(result));
@@ -197,9 +238,10 @@ function jobTerminal(status: unknown): boolean {
 
 function compactLogRefs(result: any): CompactRef[] {
   return [
-    result?.statusPath ? { kind: "processLog", id: idFromPath(result.statusPath), path: result.statusPath, source: "statusPath" } : undefined,
-    result?.eventsPath ? { kind: "processLog", id: idFromPath(result.eventsPath), path: result.eventsPath, source: "eventsPath" } : undefined,
-    result?.resultRef ? { kind: "processLog", id: idFromPath(result.resultRef), path: result.resultRef, source: "resultRef" } : undefined
+    compactProcessLogRef(result?.processJobRef),
+    result?.statusPath ? { kind: "statusRef", id: idFromPath(result.statusPath), path: result.statusPath, source: "statusPath" } : undefined,
+    result?.eventsPath ? { kind: "eventRef", id: idFromPath(result.eventsPath), path: result.eventsPath, source: "eventsPath" } : undefined,
+    result?.resultRef ? { kind: "finalOutput", id: idFromPath(result.resultRef), path: result.resultRef, source: "resultRef" } : undefined
   ].filter(Boolean) as CompactRef[];
 }
 
@@ -212,7 +254,7 @@ function jobNext(details: any): CompactNextStep[] {
     steps.push({ tool: "pam_jobs", action: "await", id, idKind, description: "Wait for terminal lifecycle status." });
     steps.push({ tool: "pam_jobs", action: "cancel", id, idKind, description: "Request best-effort cancellation; no rollback of completed side effects." });
   }
-  steps.push({ tool: "pam_jobs", action: "logs", id, idKind, description: "Read bounded status/event/result refs if available." });
+  steps.push({ tool: "pam_jobs", action: "logs", id, idKind, description: "Read bounded process-axi logs and durable status/event/result refs if available." });
   return steps;
 }
 
@@ -259,6 +301,7 @@ export function normalizeJobContract(action: string, result: any, overrides: { s
     invocationId: result?.invocationId,
     manifestRef: compactManifestRef(result?.manifestRef),
     sessionRef: compactSessionRef(result?.session),
+    processJobRef: compactProcessJobRef(result?.processJobRef),
     logRefs,
     issues: overrides.issues ?? [] as CompactIssue[],
     next: [] as CompactNextStep[]
@@ -269,6 +312,9 @@ export function normalizeJobContract(action: string, result: any, overrides: { s
   if (preview) details.finalOutputPreview = preview;
   const errorRef = compactErrorRef(result?.error, "job-error");
   if (errorRef) details.errorRef = errorRef;
+  const logPreview = compactPreview(result?.logPreview, 4_000);
+  if (logPreview) details.logPreview = logPreview;
+  if (result?.logTail) details.logTail = result.logTail;
   if (result?.reconciled !== undefined) details.reconciled = Boolean(result.reconciled);
   if (result?.reconcileReason !== undefined) details.reconcileReason = result.reconcileReason;
   if (action === "cancel" && result?.status) details.cancelStatus = result.status;
@@ -284,7 +330,7 @@ export function compactJobText(details: any): string {
   const extra = [details.lifecycleStatus && `lifecycle=${details.lifecycleStatus}`, details.terminal !== undefined && `terminal=${details.terminal}`, details.timedOut && "timedOut=true"].filter(Boolean).join(" · ");
   const issueText = details.issues?.length ? `\nissues=${details.issues.map((issue: CompactIssue) => issue.code).join(",")}` : "";
   if (details.action === "list") return `PAM jobs: queued=${details.counts?.queued ?? 0} running=${details.counts?.running ?? 0}\n${details.jobs?.length ? details.jobs.map((job: any) => `queued task=${job.taskId} agent=${job.agentId} status=${job.lifecycleStatus}`).join("\n") : "queue: empty"}`;
-  const preview = details.finalOutputPreview ? `${details.finalOutputPreview}\n` : "";
+  const preview = details.action === "logs" && details.logPreview ? `${details.logPreview}\n` : details.finalOutputPreview ? `${details.finalOutputPreview}\n` : "";
   return `${preview}status=${details.status}${extra ? ` · ${extra}` : ""}${refs ? ` · ${refs}` : ""}${issueText}`;
 }
 
@@ -368,7 +414,7 @@ export function buildDoctorChecks(items: any[]): Record<(typeof readinessSlots)[
     executorMode: slotFromItems(items, ["daemon.", "runtime.backend"], "Executor mode"),
     policyEnforcement: slotFromItems(items, ["policy."], "Policy registry") ,
     childTools: { status: "unknown", severity: "info", summary: "Child tool exposure is policy/runtime dependent and is not asserted by compact doctor Phase 0." },
-    processAxi: { status: "not_ready", severity: "info", summary: "process-axi job/log plumbing is not wired into PAM compact contracts in Phase 0." },
+    processAxi: { status: "ready", severity: "info", summary: "process-axi is wired as PAM diagnostic plumbing for detached processJobRef and bounded process log refs; PAM durable records remain semantic truth." },
     sessionIndexing: slotFromItems(items, ["sessions."], "Session indexing/bindings"),
     jjEvidence: { status: "not_ready", severity: "info", summary: "jj evidence producers are later-phase work and are not available in Phase 0." },
     lastOrchestrationFailure: slotFromItems(items, ["runtime.snapshot"], "Last orchestration failure")

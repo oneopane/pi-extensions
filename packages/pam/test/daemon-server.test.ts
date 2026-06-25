@@ -28,15 +28,18 @@ describe("PAM daemon server executor routing", () => {
       const spawned = await client.submit({ agent: "daemon-agent", task: "daemon fake worker" });
       expect(spawned.backgroundId).toBeTruthy();
       expect(spawned.status).toBe("running");
+      expect(spawned.processJobRef?.kind).toBe("process-axi");
 
       const status = await client.status({ backgroundId: spawned.backgroundId, includeResult: false });
       expect(status.backgroundId).toBe(spawned.backgroundId);
+      expect(status.processJobRef?.jobId).toBe(spawned.processJobRef?.jobId);
 
       const activeDuringRun = await readActiveSessionRegistry(store);
       expect(activeDuringRun.byBackgroundId[spawned.backgroundId]?.workerId).toBe("daemon-test");
 
       const interrupted = await client.interrupt({ backgroundId: spawned.backgroundId, mode: "soft", reason: "test live soft interrupt" });
       expect(interrupted.effective).toBe(true);
+      expect(interrupted.processJobRef?.jobId).toBe(spawned.processJobRef?.jobId);
       expect(interrupted.summary).toContain("daemon session worker");
 
       const resumed = await client.resume({ backgroundId: spawned.backgroundId, message: "live follow-up", timeoutMs: 5000 });
@@ -47,12 +50,15 @@ describe("PAM daemon server executor routing", () => {
       expect(awaited.timedOut).toBe(false);
       expect(awaited.status).toBe("succeeded");
       expect(awaited.result).toBeDefined();
+      expect(awaited.processJobRef?.jobId).toBe(spawned.processJobRef?.jobId);
+      expect(awaited.result?.processJobRef?.jobId).toBe(spawned.processJobRef?.jobId);
       expect(awaited.structuredOutput?.output).toEqual({ summary: "ok" });
 
       const terminalFirst = await client.await({ backgroundId: spawned.backgroundId, timeoutMs: 5000, pollIntervalMs: 50, includeResult: true });
       expect(terminalFirst.timedOut).toBe(false);
       expect(terminalFirst.status).toBe("succeeded");
       expect(terminalFirst.result).toBeDefined();
+      expect(terminalFirst.processJobRef?.jobId).toBe(spawned.processJobRef?.jobId);
       expect(terminalFirst.structuredOutput?.output).toEqual({ summary: "ok" });
       const activeAfterAwait = await readActiveSessionRegistry(store);
       expect(activeAfterAwait.byBackgroundId[spawned.backgroundId]).toBeUndefined();

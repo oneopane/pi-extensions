@@ -59,10 +59,11 @@ async function liveInterrupt(ctx: ServiceContext, request: PamInterruptAgentRequ
   const claim = await new ActiveSessionRegistry(ctx.store).getByBackgroundId(background.backgroundId);
   if (!claim) return undefined;
   const mode = request.mode ?? "soft";
+  if (mode === "hard") return undefined;
   const reason = request.reason ?? `Interrupted by pam_interrupt_agent (${mode})`;
   await repo.updateBackgroundInvocation(background.backgroundId, { interruptRequestedAt: now(), interruptMode: mode, interruptReason: reason });
-  await ctx.store.record("pam.daemon.session_worker.interrupt_requested", [{ backgroundId: background.backgroundId, invocationId: background.invocationId, runId: background.runId, taskId: background.taskId, workerId: claim.workerId, mode, effective: true, reason }], { runId: background.runId, inputs: [{ backgroundId: background.backgroundId, mode, workerId }], causality: { runId: background.runId, taskId: background.taskId } });
-  return { status: mode === "hard" ? "cancelled" : "interrupt_requested", effective: true, mode, backgroundId: background.backgroundId, invocationId: background.invocationId, runId: background.runId, taskId: background.taskId, summary: `Routed ${mode} interrupt for ${background.backgroundId} to daemon session worker ${claim.workerId}` };
+  await ctx.store.record("pam.daemon.session_worker.interrupt_requested", [{ backgroundId: background.backgroundId, invocationId: background.invocationId, runId: background.runId, taskId: background.taskId, workerId: claim.workerId, mode, effective: true, reason, processJobRef: background.processJobRef }], { runId: background.runId, inputs: [{ backgroundId: background.backgroundId, mode, workerId }], causality: { runId: background.runId, taskId: background.taskId } });
+  return { status: "interrupt_requested", effective: true, mode, backgroundId: background.backgroundId, invocationId: background.invocationId, runId: background.runId, taskId: background.taskId, processJobRef: background.processJobRef, summary: `Routed ${mode} interrupt for ${background.backgroundId} to daemon session worker ${claim.workerId}` };
 }
 
 async function liveResume(ctx: ServiceContext, request: PamResumeAgentRequest): Promise<PamResumeAgentResult | undefined> {

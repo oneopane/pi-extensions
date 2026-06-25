@@ -7,6 +7,7 @@ import { MeshStore } from "../src/store";
 import { RuntimeRepo } from "../src/core/storage/runtimeRepo";
 import { InvocationRunner } from "../src/core/runtime/invocationRunner";
 import { DetachedQueueOwner, readQueueOwnerLease } from "../src/core/executor/queueOwner";
+import { startPamBackgroundProcessJob } from "../src/core/executor/processAxiLifecycle";
 import { runBackgroundInvocation } from "../src/core/runtime/backgroundInvocationRunner";
 import { agentStatusService, awaitAgentService, callAgentService, interruptAgentService, pamExecutor, resumeAgentService, serviceContext, spawnAgentService } from "../src/services";
 import { ensureTypedAgentFixture } from "./helpers";
@@ -156,7 +157,10 @@ describe("InvocationRunner prepared invocation seam", () => {
     const spawned = await owner.submit({ agent: "lease-agent", task: "lease submit" });
 
     expect((await readQueueOwnerLease(store))?.ownerId).toBe("owner-test");
-    expect((await new RuntimeRepo(store).getBackgroundInvocation(spawned.backgroundId))?.workerId).toBe("owner-test");
+    const background = await new RuntimeRepo(store).getBackgroundInvocation(spawned.backgroundId);
+    expect(background?.workerId).toBe("owner-test");
+    expect(background?.processJobRef?.kind).toBe("process-axi");
+    expect(spawned.processJobRef?.logPath).toContain("background-invocations/process-axi");
   });
 
   test("DetachedQueueOwner rejects a fresh lease held by another live pid", async () => {
@@ -206,7 +210,11 @@ describe("InvocationRunner prepared invocation seam", () => {
 
     expect(spawned.backgroundId).toBeTruthy();
     expect(spawned.configPath).toContain("background-invocations/configs");
-    expect((await new RuntimeRepo(store).getBackgroundInvocation(spawned.backgroundId))?.runnerKind).toBe("detached");
+    expect(spawned.processJobRef?.kind).toBe("process-axi");
+    expect(spawned.processJobRef?.logPath).toContain("background-invocations/process-axi");
+    const background = await new RuntimeRepo(store).getBackgroundInvocation(spawned.backgroundId);
+    expect(background?.runnerKind).toBe("detached");
+    expect(background?.processJobRef?.jobId).toBe(spawned.processJobRef?.jobId);
   });
 
   test("pamExecutor exposes transitional detached submit/status/await methods", async () => {
@@ -219,8 +227,11 @@ describe("InvocationRunner prepared invocation seam", () => {
     const awaited = await executor.await({ backgroundId: spawned.backgroundId, timeoutMs: 5000, pollIntervalMs: 50 });
 
     expect(status.backgroundId).toBe(spawned.backgroundId);
+    expect(status.processJobRef?.jobId).toBe(spawned.processJobRef?.jobId);
     expect(awaited.timedOut).toBe(false);
+    expect(awaited.processJobRef?.jobId).toBe(spawned.processJobRef?.jobId);
     expect(awaited.result?.invocationId).toBe(spawned.invocationId);
+    expect(awaited.result?.processJobRef?.jobId).toBe(spawned.processJobRef?.jobId);
   });
 
   test("background runner can write handoff-only for owner polling", async () => {
@@ -248,6 +259,9 @@ describe("InvocationRunner prepared invocation seam", () => {
     expect(spawned.handle.backgroundId).toBe(spawned.backgroundId);
     expect(spawned.finalResponse).toBeUndefined();
     expect(spawned.pid).toBeTruthy();
+    expect(spawned.processJobRef?.kind).toBe("process-axi");
+    expect(spawned.processJobRef?.pid).toBe(spawned.pid);
+    expect(spawned.processJobRef?.logPath).toContain("background-invocations/process-axi");
 
     let status = await agentStatusService(serviceContext(store), { backgroundId: spawned.backgroundId });
     for (let i = 0; i < 40 && !["succeeded", "failed", "blocked", "cancelled"].includes(status.status); i++) {
@@ -257,9 +271,12 @@ describe("InvocationRunner prepared invocation seam", () => {
 
     expect(status.status).toBe("succeeded");
     expect(status.resultRef).toBeTruthy();
+    expect(status.processJobRef?.jobId).toBe(spawned.processJobRef?.jobId);
+    expect(status.processJobRef?.logPath).toBe(spawned.processJobRef?.logPath);
     expect(status.finalResponse).toContain("pam.fake_sdk_dispatch");
     const result = JSON.parse(await readFile(status.resultRef!, "utf8"));
     expect(result.invocationId).toBe(spawned.invocationId);
+    expect(result.processJobRef?.jobId).toBe(spawned.processJobRef?.jobId);
     expect(result.finalResponse).toContain("pam.fake_sdk_dispatch");
     const state = await store.load();
     expect(state.invocations?.[spawned.invocationId]?.status).toBe("succeeded");
@@ -371,7 +388,9 @@ describe("InvocationRunner prepared invocation seam", () => {
 
     expect(awaited.timedOut).toBe(false);
     expect(awaited.status).toBe("succeeded");
+    expect(awaited.processJobRef?.jobId).toBe(spawned.processJobRef?.jobId);
     expect(awaited.result?.invocationId).toBe(spawned.invocationId);
+    expect(awaited.result?.processJobRef?.jobId).toBe(spawned.processJobRef?.jobId);
     expect(awaited.result?.finalResponse).toContain("pam.fake_sdk_dispatch");
     expect(awaited.finalResponse).toContain("pam.fake_sdk_dispatch");
   });
@@ -425,6 +444,30 @@ describe("InvocationRunner prepared invocation seam", () => {
     expect((await repo.getBackgroundInvocation(background.backgroundId))?.status).toBe("cancelled");
     expect((await repo.getTask(prepared.task.taskId))?.status).toBe("cancelled");
     expect((await repo.getInvocation(prepared.invocationId))?.status).toBe("cancelled");
+  });
+
+  test("hard interrupt stops a process-axi managed runner before durable cancellation", async () => {
+    const store = await tempStore();
+    const repo = new RuntimeRepo(store);
+    await ensureTypedAgentFixture(store, { agentId: "process-hard-interrupt-agent", role: "test" });
+    const prepared = await new InvocationRunner(store).prepareInvocation({ agent: "process-hard-interrupt-agent", task: "hard process" });
+    const background = await repo.createBackgroundInvocation({ invocationId: prepared.invocationId, runId: prepared.task.runId, taskId: prepared.task.taskId, agentId: prepared.agent.agentId, status: "running", runnerKind: "detached", runnerStartedAt: new Date().toISOString(), lastHeartbeatAt: new Date().toISOString(), session: prepared.agent.session, manifestRef: prepared.manifest.manifestRef });
+    const processJobRef = await startPamBackgroundProcessJob(store, background.backgroundId, [process.execPath, "-e", "setInterval(() => {}, 1000)"]);
+    await repo.updateBackgroundInvocation(background.backgroundId, { processJobRef, pid: processJobRef.pid, runnerPid: processJobRef.pid });
+    try {
+      const result = await interruptAgentService(serviceContext(store), { backgroundId: background.backgroundId, mode: "hard", reason: "stop managed" });
+
+      expect(result.status).toBe("cancelled");
+      expect(result.signalSent).toBe("SIGTERM");
+      expect(result.processJobRef?.jobId).toBe(processJobRef.jobId);
+      expect(result.summary).toContain("process-axi job");
+      expect((await repo.getBackgroundInvocation(background.backgroundId))?.status).toBe("cancelled");
+    } finally {
+      if (processJobRef.pid) {
+        try { process.kill(-processJobRef.pid, "SIGTERM"); } catch {}
+        try { process.kill(processJobRef.pid, "SIGTERM"); } catch {}
+      }
+    }
   });
 
   test("interrupt terminal background returns not_running without mutation", async () => {

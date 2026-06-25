@@ -1,4 +1,5 @@
 import { agentStatusService, awaitAgentService, interruptAgentService, queueListService, statusSnapshotService, type ServiceContext } from "../services";
+import { readPamProcessLogTail } from "../core/executor/processAxiLifecycle";
 import { compactJobText, normalizeJobContract, normalizeJobsListContract } from "./contracts";
 import type { PamFacadeToolResult, PamJobsParams } from "./types";
 
@@ -46,10 +47,20 @@ export async function pamJobsFacadeService(ctx: ServiceContext, params: PamJobsP
 
   if (action === "logs") {
     const result: any = await agentStatusService(ctx, { ...idFields(params), includeResult: false, maxResultBytes: params.maxResultBytes } as any);
-    const logRefs = [result.statusPath, result.eventsPath, result.resultRef].filter(Boolean);
-    return resultEnvelope(action, result, logRefs.length ? {} : {
+    const issues = [] as any[];
+    if (result.processJobRef) {
+      try {
+        const tail = readPamProcessLogTail(result.processJobRef, { maxChars: params.maxResultBytes });
+        result.logPreview = tail.text;
+        result.logTail = { jobId: tail.jobId, path: tail.path, displayPath: tail.displayPath, lines: tail.lines, bytesRead: tail.bytesRead, size: tail.size, truncated: tail.truncated };
+      } catch (error) {
+        issues.push({ severity: "warning", code: "process-log-read-failed", message: error instanceof Error ? error.message : String(error) });
+      }
+    }
+    const refs = [result.processJobRef?.logPath, result.statusPath, result.eventsPath, result.resultRef].filter(Boolean);
+    return resultEnvelope(action, result, refs.length ? { issues } : {
       status: "not_available",
-      issues: [{ severity: "info", code: "logs-not-available", message: "No statusPath, eventsPath, or resultRef is available yet. process-axi log plumbing is not part of Phase 0." }]
+      issues: [...issues, { severity: "info", code: "logs-not-available", message: "No process-axi log, statusPath, eventsPath, or resultRef is available yet." }]
     });
   }
 

@@ -55,6 +55,9 @@ describe("pam_run facade", () => {
     const bg = await pamRunFacadeService(ctx, { target: "facade-agent", input: "background", execution: "background" });
     expect((bg.details as any).backgroundId).toBeTruthy();
     expect((bg.details as any).mode).toBe("background");
+    expect((bg.details as any).processJobRef.kind).toBe("process-axi");
+    expect((bg.details as any).logRefs.some((ref: any) => ref.kind === "processLog")).toBe(true);
+    expect((bg.details as any).next.map((step: any) => step.action)).toContain("logs");
     expect((bg.details as any).next.map((step: any) => step.action)).toContain("cancel");
   });
 
