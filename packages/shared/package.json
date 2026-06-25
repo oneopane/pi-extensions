@@ -20,6 +20,7 @@
     "./axi": "./src/axi/index.ts",
     "./metrics": "./src/metrics/index.ts",
     "./fs-axi": "./src/fs-axi/index.ts",
+    "./lsp-axi": "./src/lsp-axi/index.ts",
     "./process-axi": "./src/process-axi/index.ts",
     "./web-axi": "./src/web-axi/index.ts",
     "./workspace-axi": "./src/workspace-axi/index.ts",
