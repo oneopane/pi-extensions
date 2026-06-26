@@ -29,8 +29,7 @@
       "./packages/web-axi/index.ts",
       "./packages/workspace-axi/index.ts",
       "./packages/session-axi/index.ts",
-      "./packages/session-transcript/index.ts",
-      "./packages/workflows/extensions/workflow.ts"
+      "./packages/session-transcript/index.ts"
     ],
     "skills": [
       "./packages/hunkdiff/skills",
@@ -43,7 +42,7 @@
   },
   "scripts": {
     "typecheck": "bun run typecheck:src && bun run typecheck:test",
-    "typecheck:src": "bun run typecheck:improvement-kit && bun run typecheck:pam && bun run typecheck:prompt-workbench && bun run typecheck:shared && bun run typecheck:hunkdiff && bun run typecheck:handoff && bun run typecheck:dummy-model && bun run typecheck:logseq && bun run typecheck:obsidian-axi && bun run typecheck:jujutsu-axi && bun run typecheck:fs-axi && bun run typecheck:lsp-axi && bun run typecheck:zigdoc-axi && bun run typecheck:process-axi && bun run typecheck:web-axi && bun run typecheck:workspace-axi && bun run typecheck:session-axi && bun run typecheck:session-transcript && bun run typecheck:workflows",
+    "typecheck:src": "bun run typecheck:improvement-kit && bun run typecheck:pam && bun run typecheck:prompt-workbench && bun run typecheck:shared && bun run typecheck:hunkdiff && bun run typecheck:handoff && bun run typecheck:dummy-model && bun run typecheck:logseq && bun run typecheck:obsidian-axi && bun run typecheck:jujutsu-axi && bun run typecheck:fs-axi && bun run typecheck:lsp-axi && bun run typecheck:zigdoc-axi && bun run typecheck:process-axi && bun run typecheck:web-axi && bun run typecheck:workspace-axi && bun run typecheck:session-axi && bun run typecheck:session-transcript",
     "typecheck:shared": "tsc -p packages/shared/tsconfig.json",
     "typecheck:improvement-kit": "tsc -p packages/improvement-kit/tsconfig.json",
     "typecheck:pam": "tsc -p packages/pam/tsconfig.json",
@@ -54,7 +53,7 @@
     "typecheck:test:pam": "tsc -p packages/pam/tsconfig.test.json",
     "typecheck:test:prompt-workbench": "tsc -p packages/prompt-workbench/tsconfig.test.json",
     "typecheck:test:dummy-model": "tsc -p packages/dummy-model/tsconfig.test.json",
-    "test": "bun run test:shared && bun run test:prompt-workbench && bun run test:improvement-kit && bun run test:pam && bun run test:hunkdiff && bun run test:handoff && bun run test:dummy-model && bun run test:logseq && bun run test:jujutsu-axi && bun run test:fs-axi && bun run test:lsp-axi && bun run test:zigdoc-axi && bun run test:process-axi && bun run test:web-axi && bun run test:workspace-axi && bun run test:session-axi && bun run test:workflows",
+    "test": "bun run test:shared && bun run test:prompt-workbench && bun run test:improvement-kit && bun run test:pam && bun run test:hunkdiff && bun run test:handoff && bun run test:dummy-model && bun run test:logseq && bun run test:jujutsu-axi && bun run test:fs-axi && bun run test:lsp-axi && bun run test:zigdoc-axi && bun run test:process-axi && bun run test:web-axi && bun run test:workspace-axi && bun run test:session-axi",
     "test:shared": "cd packages/shared && bun test test",
     "test:improvement-kit": "cd packages/improvement-kit && bun test test",
     "test:improvement-kit:rpc": "cd packages/improvement-kit && PI_IMPROVEMENT_KIT_RPC_SMOKE=1 bun test test/rpc-commands.test.ts",
@@ -81,7 +80,6 @@
     "typecheck:logseq": "tsc -p packages/logseq/tsconfig.json",
     "typecheck:test:logseq": "tsc -p packages/logseq/tsconfig.test.json",
     "test:logseq": "cd packages/logseq && bun test test",
-    "typecheck:workflows": "tsc -p packages/workflows/tsconfig.json",
     "typecheck:obsidian-axi": "tsc -p packages/obsidian-axi/tsconfig.json",
     "typecheck:jujutsu-axi": "tsc -p packages/jujutsu-axi/tsconfig.json",
     "typecheck:test:jujutsu-axi": "tsc -p packages/jujutsu-axi/tsconfig.test.json",
@@ -107,7 +105,6 @@
     "typecheck:session-axi": "tsc -p packages/session-axi/tsconfig.json",
     "typecheck:test:session-axi": "tsc -p packages/session-axi/tsconfig.test.json",
     "test:session-axi": "cd packages/session-axi && bun test test",
-    "test:workflows": "cd packages/workflows && bun test tests",
     "typecheck:session-transcript": "tsc -p packages/session-transcript/tsconfig.json"
   }
 }
