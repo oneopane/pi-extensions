@@ -46,6 +46,7 @@ function emptyRunResult(preview: Awaited<ReturnType<typeof buildPamScratchpadPre
     observationRefs: [],
     evidenceRefs: [],
     childInvocationRefs: [],
+    inlineAgentRefs: [],
     phases: [],
     logs: [],
     error
@@ -79,7 +80,7 @@ export async function runPamScratchpad(ctx: ServiceContext, source: string, opti
 
   await executionLog.append("pam.program_run.started", { programRunId, programId: "pam.scratchpad", input: programInput } as Json, { eventId: `${programRunId}:program_run.started`, causality: { programRunId } });
 
-  const { scratchpadContext, state } = createPamScratchpadContext(options.input ?? {}, flow, { sourceHash: preview.sourceHash, policy: options.policy });
+  const { scratchpadContext, state } = createPamScratchpadContext(options.input ?? {}, flow, { sourceHash: preview.sourceHash, policy: options.policy, store: ctx.store });
   try {
     const factory = new Function(compileRunnable(source)) as () => (ctx: PamScratchpadContext) => Promise<unknown>;
     const run = factory();
@@ -96,6 +97,7 @@ export async function runPamScratchpad(ctx: ServiceContext, source: string, opti
       observationRefs: [...state.observationRefs],
       evidenceRefs: [...state.evidenceRefs],
       childInvocationRefs: [...state.childInvocationRefs],
+      inlineAgentRefs: [...state.inlineAgentRefs],
       phases: [...state.phases],
       logs: [...state.logs],
       error: status === "succeeded" ? undefined : String((output as any)?.error?.message ?? (output as any)?.error ?? status)
@@ -113,6 +115,7 @@ export async function runPamScratchpad(ctx: ServiceContext, source: string, opti
       observationRefs: [...state.observationRefs],
       evidenceRefs: [...state.evidenceRefs],
       childInvocationRefs: [...state.childInvocationRefs],
+      inlineAgentRefs: [...state.inlineAgentRefs],
       phases: [...state.phases],
       logs: [...state.logs],
       error: message

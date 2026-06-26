@@ -1,4 +1,4 @@
-import type { AgentRecord, EffectivePolicy, InvocationExecutionResult, MeshTask } from "../../types";
+import type { AgentRecord, EffectivePolicy, InvocationExecutionResult, MeshTask, StructuredOutputConfig } from "../../types";
 import type { MeshStore } from "../../store";
 import { runModelExecutor, toInvocationExecutionResult } from "./modelExecutor";
 import type { SdkDispatchProgressEvent } from "../../sdkDispatch";
@@ -12,6 +12,7 @@ export interface SdkSessionWorkerRequest {
   timeout?: number;
   timeoutMs?: number;
   resolvedPolicy: EffectivePolicy;
+  structuredOutput?: StructuredOutputConfig;
   onDispatchEvent?: (event: SdkDispatchProgressEvent) => void;
 }
 
@@ -25,7 +26,7 @@ export class SdkSessionWorkerBackend {
 
   async execute(request: SdkSessionWorkerRequest): Promise<SdkSessionWorkerResult> {
     const typedAgent = (await this.store.load()).typedRegistry?.agents?.[request.agentLookupId];
-    const structuredOutput = typedAgent ? { outputSchema: typedAgent.outputSchema, required: true, maxRepairAttempts: 1 } : undefined;
+    const structuredOutput = request.structuredOutput ?? (typedAgent ? { outputSchema: typedAgent.outputSchema, required: true, maxRepairAttempts: 1 } : undefined);
     const dispatch = await runModelExecutor(this.store, request.task, { ...request.agent, executionPolicy: request.resolvedPolicy.executionPolicy }, {
       dryRun: request.mode === "dry-run",
       timeoutMs: request.timeoutMs ?? request.timeout ?? request.resolvedPolicy.limits.timeoutMs ?? request.resolvedPolicy.executionPolicy.timeoutMs,

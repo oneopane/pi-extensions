@@ -2,7 +2,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { EffectivePolicy } from "../../types";
 import { PAM_FINAL_OUTPUT_TOOL } from "../../structuredOutput";
-import type { AgentRecord, ExecutionPolicy, InvocationManifest, InvocationManifestRef, MeshTask, PamRunAgentRequest, ReplayInputSnapshot, TypedDefinitionSummary } from "../../types";
+import type { AgentRecord, ExecutionPolicy, InvocationManifest, InvocationManifestRef, MeshTask, PamRunAgentRequest, ReplayInputSnapshot, StructuredOutputConfig, TypedDefinitionSummary } from "../../types";
 import { MeshStore, now, sha256Text } from "../../store";
 
 function stableStringify(value: unknown): string {
@@ -19,7 +19,11 @@ function modelParts(model?: string): { modelProvider?: string; modelId?: string 
 function renderedPolicy(policy: ExecutionPolicy): ExecutionPolicy { return { dispatchBackend: "sdk", extensions: "normal", tools: "normal", ...(policy ?? {}) }; }
 function definitionFor(agent: AgentRecord | undefined, typed?: TypedDefinitionSummary): { revisionId: string; agentDefinitionHash: string } {
   if (typed) return { revisionId: typed.currentRevisionId, agentDefinitionHash: typed.sourceHash };
-  throw new Error(`No typed agent definition is registered for ${agent?.agentId ?? "unknown"}`);
+  if (!agent || agent.agentId.startsWith("pam-unknown-agent-")) throw new Error(`No typed agent definition is registered for ${agent?.agentId ?? "unknown"}`);
+  return {
+    revisionId: `runtime-agent:${agent.agentId}`,
+    agentDefinitionHash: hashJson({ agentId: agent.agentId, role: agent.role, systemPrompt: agent.systemPrompt, executionPolicy: agent.executionPolicy, model: agent.model })
+  };
 }
 async function writeReplayInputSnapshot(store: MeshStore, args: CreateInvocationManifestArgs, prompt: string, manifestIdentity: { revisionId: string; policyId: string; modelProvider?: string; modelId?: string }): Promise<InvocationManifestRef> {
   const request = args.request as PamRunAgentRequest & { input?: unknown; typedInput?: unknown; compositeInput?: unknown; compositeDefinition?: unknown };
@@ -85,8 +89,10 @@ export async function createInvocationManifest(store: MeshStore, args: CreateInv
   const typed = state.typedRegistry?.agents?.[args.request.agent] ?? state.typedRegistry?.agents?.[args.agent?.agentId ?? ""];
   const policyRenderedConfig = args.resolvedPolicy?.manifestSnapshot ?? renderedPolicy({ ...(args.agent?.executionPolicy ?? {}), ...(args.executionPolicy ?? {}) });
   const baseTools = args.resolvedPolicy?.availableTools ?? [];
-  const includeFinalOutputTool = args.includeFinalOutputTool ?? typed?.kind === "agent";
-  const tools = typed && includeFinalOutputTool ? [...baseTools, PAM_FINAL_OUTPUT_TOOL].sort() : baseTools;
+  const requestStructuredOutput = (args.request as PamRunAgentRequest & { structuredOutput?: StructuredOutputConfig }).structuredOutput;
+  const includeTypedFinalOutputTool = (args.includeFinalOutputTool ?? true) && typed?.kind === "agent";
+  const includeFinalOutputTool = Boolean(requestStructuredOutput) || Boolean(includeTypedFinalOutputTool);
+  const tools = includeFinalOutputTool ? [...baseTools, PAM_FINAL_OUTPUT_TOOL].sort() : baseTools;
   const renderedSystemPrompt = await store.writePromptSnapshot("agent-system", args.invocationId, args.agent?.systemPrompt ?? "");
   const renderedTaskPrompt = await store.writePromptSnapshot("task", args.invocationId, args.task.prompt);
   const modelConfig = { requestedModel: args.request.model, agentModel: args.agent?.model, effectiveModel: args.request.model ?? args.agent?.model, thinkingLevel: typed?.defaults?.thinkingLevel };

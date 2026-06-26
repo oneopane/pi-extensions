@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { AgentInvocation, AgentRecord, EffectivePolicy, InvocationExecutionResult, Json, MeshTask, PamCallAgentRequest, PamCallAgentResult, PamInvocationProgressEvent } from "../../types";
+import type { AgentInvocation, AgentRecord, EffectivePolicy, InvocationExecutionResult, Json, MeshTask, PamCallAgentRequest, PamCallAgentResult, PamInvocationProgressEvent, StructuredOutputConfig } from "../../types";
 import type { AgentDefinition } from "../../sdk/types";
 import { MeshStore, id } from "../../store";
 import { enforcePromptLimit, resolveInvocationPolicy } from "../../executionPolicy";
@@ -17,6 +17,7 @@ export interface InvocationRunnerRequest extends PamCallAgentRequest {
   compositeInput?: unknown;
   createCompositeFlow?: (invocationId: string) => unknown;
   flowId?: string;
+  structuredOutput?: StructuredOutputConfig;
   onProgress?: (event: PamInvocationProgressEvent) => void;
 }
 
@@ -109,7 +110,7 @@ export class InvocationRunner {
     const invocation = await repo.createInvocation({ invocationId, runId: task.runId, callerAgentId: normalized.callerAgentId, targetAgentId: agent.agentId, parentInvocationId: normalized.parentInvocationId, taskId: task.taskId, session: agent.session, cwd: agent.cwd, model: agent.model });
     await mkdir(this.store.invocationsDir, { recursive: true });
     await writeFile(join(this.store.invocationsDir, `${invocationId}.json`), `${JSON.stringify(invocation, null, 2)}\n`);
-    const manifest = await createInvocationManifest(this.store, { invocationId, request: normalized, task, agent, executionPolicy: resolvedPolicy.executionPolicy, resolvedPolicy, includeFinalOutputTool: !normalized.compositeDefinition });
+    const manifest = await createInvocationManifest(this.store, { invocationId, request: normalized, task, agent, executionPolicy: resolvedPolicy.executionPolicy, resolvedPolicy, includeFinalOutputTool: !normalized.compositeDefinition || Boolean(normalized.structuredOutput) });
     return { request: normalized, task, agent, unknown, invocationId, invocation, manifest, resolvedPolicy, limitError };
   }
 
@@ -147,6 +148,7 @@ export class InvocationRunner {
         timeout: request.timeout,
         timeoutMs: request.timeoutMs,
         resolvedPolicy,
+        structuredOutput: request.structuredOutput,
         onDispatchEvent: event => emitInvocationProgress(request, {
           phase: "sdk-event",
           status: "running",

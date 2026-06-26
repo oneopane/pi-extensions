@@ -15,7 +15,7 @@ It provides:
 - enforceable invocation policies that affect actual Pi SDK tool configuration
 - terminating `pam_final_output` structured-output capture for typed model-backed agents
 - flow algebra: `call`, `chain`, `parallel`, `loop`, `thread`, and `fork`
-- explicit scratchpads for one-off PAM-native multi-step orchestration that lower to ProgramRun/NodeRun/invocation/session/observation events
+- explicit scratchpads for one-off PAM-native multi-step orchestration, including scratchpad-local inline agents, that lower to ProgramRun/NodeRun/agent/invocation/session/observation events
 - standard durable behaviors for generic `pamLoop` reducers, durable `pamWorklist` frontiers, Ralph-like profiles, recursive loops, and RLM workspaces
 - public execution objects limited to `.start()`, `exec.events`, `exec.result`, and `exec.cancel()`
 

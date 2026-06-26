@@ -44,7 +44,7 @@ The MVP action vocabulary is exactly `list | show | await | logs | cancel | reco
 
 `preview` returns `ok`, `sourceHash`, extracted `operations`, literal `agents`, `missingAgents`, `policies`, `labels`, `flowShape`, `warnings`, and static `validation`. It never executes source.
 
-`run` revalidates, blocks missing literal agents, optionally enforces `previewHash`, then runs `export default async function run(ctx)` with `ctx.input`. A run creates one `ProgramRun` and exactly one terminal ProgramRun event at the scratchpad runner boundary. `ctx.agent` targets existing PAM typed/composite/freeform agents via `FlowRuntime.call`; `ctx.phase`, `ctx.log`, and `ctx.evidence` lower to durable observations. Raw model/tool output belongs in artifact/context/rawOutput refs, not embedded observation payloads.
+`run` revalidates, blocks missing literal non-inline agents, optionally enforces `previewHash`, then runs `export default async function run(ctx)` with `ctx.input`. A run creates one `ProgramRun` and exactly one terminal ProgramRun event at the scratchpad runner boundary. `ctx.defineAgent` and object-form `ctx.agent({ id, instructions, ... })` create scratchpad-local PAM-backed inline agents with durable agent records, optional `outputSchema` structured capture, and `inlineAgentRefs`. String-form `ctx.agent` targets existing PAM typed/composite/freeform agents or previously defined inline agents via `FlowRuntime.call`; `ctx.phase`, `ctx.log`, and `ctx.evidence` lower to durable observations. Raw model/tool output belongs in artifact/context/rawOutput refs, not embedded observation payloads.
 
 Use scratchpads for one-off multi-step orchestration. Use `pam_flow` when natural-language compilation, reusable workflow drafts, or composite promotion is desired.
 
@@ -65,7 +65,7 @@ Registry actions return the same compact v1 envelope with action-specific `count
 - **Typed runtime execution**: `pam_run` fronts typed agent, composite, normal-session durable call, and spawn/await paths.
 - **Background/control**: `pam_jobs` compresses list/show/await/logs/cancel/reconcile and queue visibility. Resume/follow-up remains a granular advanced capability outside the compact MVP lifecycle.
 - **Registry/discovery/evolution**: `pam_registry_compact` is the compact registry surface for reload/route/list/show/validate. The older `pam_registry` plus create/edit/approve tools remain available in full/advanced mode.
-- **Scratch orchestration**: `pam_scratchpad` is the default one-off multi-step authoring surface for explicit constrained TypeScript over existing PAM targets.
+- **Scratch orchestration**: `pam_scratchpad` is the default one-off multi-step authoring surface for explicit constrained TypeScript over existing PAM targets and scratchpad-local inline agents.
 - **Flow/composition**: `pam_flow` wraps TypeScript flow preview/run/draft behavior rather than adding a second chain runtime or scratchpad compatibility path.
 - **Artifacts/audit/session/schema**: `pam_artifacts` groups safe reference reads, structured artifact queries (`query-artifact`), audit reports, schema validation, and bounded session search/excerpts. Artifact link/excerpt granular tools remain advanced/full-mode helpers.
 - **Operations/health**: `pam_doctor` groups read-only diagnostics for setup, registry, agents, storage, sessions, and workflows.

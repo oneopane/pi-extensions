@@ -55,10 +55,10 @@ Use this skill when a user asks to run, debug, inspect, design, or govern PAM ag
 ### Run ad hoc scratch orchestration
 
 1. Use `pam_scratchpad action=preview` for explicit TypeScript `export default async function run(ctx)` when the work needs multiple PAM calls but is not yet reusable.
-2. Use `ctx.agent` only for existing registry/freeform PAM targets; default policy is `read-only` unless the tool or call sets a different policy.
+2. Prefer existing registry/freeform PAM targets when they already fit. When the scratchpad needs a one-off capability, use `ctx.defineAgent(id, { instructions, policy?, model?, outputSchema? })` or the one-shot `ctx.agent({ id, instructions, ... }, input)` form; these create scratchpad-local PAM-backed inline agents and keep default policy `read-only` unless the tool, inline definition, or call sets a different policy.
 3. Use `ctx.phase`, `ctx.log`, and `ctx.evidence` for durable observations with summaries and refs. Do not embed raw large outputs; store artifact/context/rawOutput refs.
 4. Run with `previewHash` when you want to enforce that the reviewed source is the executed source.
-5. Promote repeated scratchpad logic to a typed composite agent, trusted program, or future Flow IR rather than keeping compatibility shims.
+5. Promote repeated scratchpad logic or inline agents to a typed composite agent, trusted program, starter pack, or future Flow IR rather than keeping ad hoc definitions forever.
 
 ### Design, run, or inspect a durable program
 

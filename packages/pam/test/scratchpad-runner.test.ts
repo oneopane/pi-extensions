@@ -64,6 +64,24 @@ describe("scratchpad runner", () => {
     expect(terminals[0].eventType).toBe("pam.program_run.completed");
   });
 
+  test("defines inline scratchpad agents and calls them through PAM runtime", async () => {
+    const c = await ctx([]);
+    const source = `export default async function run(ctx) {
+      await ctx.defineAgent("scout", { instructions: "You are a careful read-only scout.", policy: "read-only" });
+      const first = await ctx.agent("scout", { task: "inspect" }, { label: "defined" });
+      const second = await ctx.agent({ id: "reviewer", instructions: "Review the scout result.", policy: "read-only", outputSchema: { type: "object", properties: { summary: { type: "string" } }, required: ["summary"] } }, { task: "review" }, { label: "inline" });
+      return { status: second.status, first: first.output, second: second.output };
+    }`;
+    const result = await runPamScratchpad(c, source);
+    expect(result.status).toBe("succeeded");
+    expect(result.inlineAgentRefs.map(ref => ref.localId)).toEqual(["scout", "reviewer"]);
+    expect(result.inlineAgentRefs.every(ref => ref.agentId.startsWith("pam-scratchpad-inline-"))).toBe(true);
+    expect(result.childInvocationRefs.map(ref => ref.agentId)).toEqual(["scout", "reviewer"]);
+    expect((result.output as any).second.summary).toEqual("ok");
+    expect(result.evidenceRefs.some(ref => ref.startsWith("agent:pam-scratchpad-inline-"))).toBe(true);
+    expect(await terminalEvents(c.store, result.programRunId!)).toHaveLength(1);
+  });
+
   test("runs builder records through ctx.parallel", async () => {
     const c = await ctx();
     const source = `export default async function run(ctx) {

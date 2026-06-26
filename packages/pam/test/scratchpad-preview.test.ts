@@ -26,19 +26,22 @@ describe("scratchpad preview", () => {
     const c = await ctxWithAgent("agent-a");
     const source = `export default async function run(ctx) {
       await ctx.phase("Gather", { step: 1 });
+      await ctx.defineAgent("inline-scout", { instructions: "Scout safely.", policy: "read-only" });
+      const inline = await ctx.agent({ id: "inline-reviewer", instructions: "Review safely.", policy: "read-only" }, { task: "r" }, { label: "inline" });
       const a = await ctx.agent("agent-a", { task: ctx.input.task }, { policy: "read-only", label: "known" });
       const p = await ctx.parallel({ missing: () => ctx.agent("missing-agent", { task: "x" }, { label: "missing" }) });
       const pipe = await ctx.pipeline([{ task: "p" }], item => ctx.agent("agent-a", { task: item.task }));
       await ctx.log("done");
       await ctx.evidence({ summary: "e", refs: ["artifact:e"] });
-      return { a, p, pipe };
+      return { inline, a, p, pipe };
     }`;
     const preview = await buildPamScratchpadPreview(c, source, { policy: "repo-edit" });
     expect(preview.contractVersion).toBe("pam.scratchpad.v1");
-    expect(preview.agents).toEqual(["agent-a", "missing-agent"]);
+    expect(preview.agents).toEqual(["inline-reviewer", "agent-a", "missing-agent"]);
+    expect(preview.inlineAgents).toEqual(["inline-scout", "inline-reviewer"]);
     expect(preview.missingAgents).toEqual(["missing-agent"]);
     expect(preview.policies).toEqual(["repo-edit", "read-only"]);
-    expect(preview.labels).toEqual(["known", "missing"]);
+    expect(preview.labels).toEqual(["inline", "known", "missing"]);
     expect(preview.flowShape).toContain("agent");
     expect(preview.flowShape).toContain("parallel");
     expect(preview.flowShape).toContain("pipeline");

@@ -11,7 +11,7 @@ import { currentServiceContextOptions, serviceContext } from "./services/context
 import { awaitAgentService, spawnAgentService } from "./services/dispatch";
 import { sendMessageService } from "./services/messages";
 import type { AgentDefinition, PromptDefinition } from "./sdk/types";
-import type { AgentMessage, AgentSessionRef, Id, Json, MeshTask, PamAwaitAgentResult, PamCallAgentRequest, PamCallAgentResult, PamSpawnAgentResult, TypedDefinitionSummary } from "./types";
+import type { AgentMessage, AgentSessionRef, Id, Json, MeshTask, PamAwaitAgentResult, PamCallAgentRequest, PamCallAgentResult, PamSpawnAgentResult, StructuredOutputConfig, TypedDefinitionSummary } from "./types";
 
 export type FlowCallStatus = "succeeded" | "failed" | "blocked" | "timeout" | "cancelled" | "output_invalid";
 export type FlowAggregateStatus = "succeeded" | "failed" | "blocked" | "timeout" | "cancelled" | "output_invalid" | "exhausted";
@@ -23,7 +23,7 @@ export interface ChainResult<TState extends Record<string, unknown> = Record<str
 export interface ParallelResult<T extends Record<string, FlowCallBuilder<any>>> { status: FlowAggregateStatus; mode: ParallelMode; results: { [K in keyof T]?: AwaitedFlow<T[K]> }; failures: Record<string, unknown>; flowGraphRef?: string }
 export interface LoopResult<T = unknown> { status: FlowLoopStatus; iterations: number; history: T[]; last?: T; flowGraphRef?: string }
 export interface FlowEvent { type: string; flowId: Id; invocationId?: Id; runId?: Id; taskId?: Id; agentId?: Id; attempt?: number; timestamp: string; detail?: Json }
-export interface FlowCallOptions { policy?: string; artifacts?: string[]; timeoutMs?: number; timeout?: number; model?: string; mode?: PamCallAgentRequest["mode"]; cwd?: string; context?: string }
+export interface FlowCallOptions { policy?: string; artifacts?: string[]; timeoutMs?: number; timeout?: number; model?: string; mode?: PamCallAgentRequest["mode"]; cwd?: string; context?: string; structuredOutput?: StructuredOutputConfig }
 export interface FlowRetryOptions { attempts: number; on?: Array<FlowCallStatus | string> }
 export interface FlowExecution<TOutput = unknown> { events: AsyncIterable<FlowEvent>; result: Promise<FlowCallResult<TOutput>>; cancel(): Promise<void> }
 export interface FlowCallBuilder<TOutput = unknown> extends PromiseLike<FlowCallResult<TOutput>> { withPolicy(policy: string): FlowCallBuilder<TOutput>; withArtifacts(artifacts: string[]): FlowCallBuilder<TOutput>; timeout(ms: number): FlowCallBuilder<TOutput>; retry(options: FlowRetryOptions): FlowCallBuilder<TOutput>; fallback(output: TOutput): FlowCallBuilder<TOutput>; run(): Promise<FlowCallResult<TOutput>>; start(): FlowExecution<TOutput> }
@@ -495,7 +495,7 @@ class FlowRuntimeImpl implements FlowRuntime {
       policy ??= typed.definition.defaults?.policy;
       model ??= typed.definition.defaults?.model;
     }
-    return { agent: agentId, task, context: options.context, artifacts: options.artifacts, timeout: options.timeout, timeoutMs: options.timeoutMs, model, mode: options.mode, policy, callerAgentId: this.options.callerAgentId, parentInvocationId: this.options.parentInvocationId, target: "new" as const, systemPrompt } as any;
+    return { agent: agentId, task, context: options.context, artifacts: options.artifacts, timeout: options.timeout, timeoutMs: options.timeoutMs, model, mode: options.mode, policy, callerAgentId: this.options.callerAgentId, parentInvocationId: this.options.parentInvocationId, target: "new" as const, systemPrompt, structuredOutput: options.structuredOutput } as any;
   }
   async invoke<TOutput>(agentId: string, input: unknown, options: FlowCallOptions, control: { allowAfterLocalCancel?: boolean } = {}): Promise<FlowCallResult<TOutput>> {
     if (this.isCancelled() && !control.allowAfterLocalCancel) throw new Error("flow execution cancelled before invocation");
@@ -513,7 +513,7 @@ class FlowRuntimeImpl implements FlowRuntime {
       policy ??= typed.definition.defaults?.policy;
       model ??= typed.definition.defaults?.model;
     }
-    const raw = await new InvocationRunner(this.store).run({ agent: agentId, task, context: options.context, artifacts: options.artifacts, timeout: options.timeout, timeoutMs: options.timeoutMs, model, mode: options.mode, policy, callerAgentId: this.options.callerAgentId, parentInvocationId: this.options.parentInvocationId, systemPrompt });
+    const raw = await new InvocationRunner(this.store).run({ agent: agentId, task, context: options.context, artifacts: options.artifacts, timeout: options.timeout, timeoutMs: options.timeoutMs, model, mode: options.mode, policy, callerAgentId: this.options.callerAgentId, parentInvocationId: this.options.parentInvocationId, systemPrompt, structuredOutput: options.structuredOutput });
     const result = this.toFlowResult<TOutput>(raw, agentId);
     await this.recordChildInvocation(result, agentId);
     return result;

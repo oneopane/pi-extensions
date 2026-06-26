@@ -3,6 +3,8 @@ import { validatePamScratchpadTypeScript } from "../src/scratchpad";
 
 const valid = `export default async function run(ctx) {
   await ctx.phase("Plan", { safe: true });
+  await ctx.defineAgent("inline-scout", { instructions: "You are a read-only scratchpad scout.", policy: "read-only" });
+  const inline = await ctx.agent({ id: "inline-reviewer", instructions: "Review safely.", policy: "read-only" }, { task: "inline" });
   const a = await ctx.agent("agent-a", { task: ctx.input.task }, { label: "A", policy: "read-only" });
   const fanout = await ctx.parallel({
     b: () => ctx.agent("agent-b", { task: "b" }),
@@ -11,7 +13,7 @@ const valid = `export default async function run(ctx) {
   const pipe = await ctx.pipeline([{ task: "x" }], item => ctx.agent("agent-a", { task: item.task }));
   await ctx.log("done", { count: 1 });
   await ctx.evidence({ summary: "safe evidence", refs: ["artifact:summary"] });
-  return { status: a.status, fanout, pipe, refs: ctx.evidenceRefs() };
+  return { status: a.status, inline, fanout, pipe, refs: ctx.evidenceRefs() };
 }`;
 
 describe("scratchpad TypeScript validator", () => {

@@ -1,12 +1,12 @@
 import type { FlowCallBuilder, FlowCallResult, ParallelMode } from "../flow";
 import type { ObservationEnvelopeInput } from "../kernel";
-import type { Json } from "../types";
+import type { Json, JsonSchema } from "../types";
 
 export const PAM_SCRATCHPAD_CONTRACT_VERSION = "pam.scratchpad.v1" as const;
 
 export type PamScratchpadAction = "preview" | "run";
 export type PamScratchpadStatus = "succeeded" | "failed" | "blocked" | "timeout" | "cancelled" | "output_invalid";
-export type PamScratchpadOperationKind = "agent" | "parallel" | "pipeline" | "phase" | "log" | "evidence" | "evidenceRefs";
+export type PamScratchpadOperationKind = "defineAgent" | "agent" | "parallel" | "pipeline" | "phase" | "log" | "evidence" | "evidenceRefs";
 export type PamScratchpadSeverity = "error" | "warning" | "info";
 
 export interface PamScratchpadDiagnostic {
@@ -29,8 +29,27 @@ export interface PamScratchpadOperationMetadata {
   policy?: string;
   label?: string;
   dynamic?: boolean;
+  inline?: boolean;
   line?: number;
   column?: number;
+}
+
+export interface PamScratchpadInlineAgentSpec {
+  id: string;
+  instructions: string;
+  description?: string;
+  policy?: string;
+  model?: string;
+  maxDepth?: number;
+  outputSchema?: JsonSchema;
+}
+
+export interface PamScratchpadInlineAgentRef {
+  localId: string;
+  agentId: string;
+  policy: string;
+  model?: string;
+  observationRef?: string;
 }
 
 export interface PamScratchpadPreview {
@@ -39,6 +58,7 @@ export interface PamScratchpadPreview {
   sourceHash: string;
   operations: PamScratchpadOperationMetadata[];
   agents: string[];
+  inlineAgents: string[];
   missingAgents: string[];
   policies: string[];
   labels: string[];
@@ -54,6 +74,7 @@ export interface PamScratchpadAgentOptions {
   timeoutMs?: number;
   artifacts?: string[];
   context?: string;
+  outputSchema?: JsonSchema;
 }
 
 export interface PamScratchpadParallelOptions {
@@ -99,6 +120,7 @@ export interface PamScratchpadRunResult<TOutput = unknown> {
   observationRefs: string[];
   evidenceRefs: string[];
   childInvocationRefs: PamScratchpadChildInvocationRef[];
+  inlineAgentRefs: PamScratchpadInlineAgentRef[];
   phases: PamScratchpadPhaseRecord[];
   logs: PamScratchpadLogRecord[];
   error?: string;
@@ -118,7 +140,9 @@ export interface PamScratchpadPreviewOptions {
 
 export interface PamScratchpadContext<TInput = unknown> {
   input: TInput;
-  agent<TOutput = unknown>(agentId: string, input?: unknown, options?: PamScratchpadAgentOptions): FlowCallBuilder<TOutput>;
+  defineAgent(agentId: string, spec: Omit<PamScratchpadInlineAgentSpec, "id">): Promise<PamScratchpadInlineAgentRef>;
+  defineAgent(spec: PamScratchpadInlineAgentSpec): Promise<PamScratchpadInlineAgentRef>;
+  agent<TOutput = unknown>(agent: string | PamScratchpadInlineAgentSpec, input?: unknown, options?: PamScratchpadAgentOptions): FlowCallBuilder<TOutput>;
   parallel(input: Record<string, FlowCallBuilder<any> | (() => unknown)> | Array<FlowCallBuilder<any> | (() => unknown)>, options?: PamScratchpadParallelOptions): Promise<unknown>;
   pipeline<TItem = unknown>(items: TItem[], ...stages: Array<(value: unknown, item: TItem, index: number) => unknown>): Promise<unknown[]>;
   phase(title: string, metadata?: Json): Promise<PamScratchpadPhaseRecord>;
@@ -134,6 +158,8 @@ export interface PamScratchpadContextState {
   observationRefs: string[];
   evidenceRefs: Set<string>;
   childInvocationRefs: PamScratchpadChildInvocationRef[];
+  inlineAgentRefs: PamScratchpadInlineAgentRef[];
+  inlineAgents: Map<string, PamScratchpadInlineAgentRef>;
   phases: PamScratchpadPhaseRecord[];
   logs: PamScratchpadLogRecord[];
   trackedInvocations: Set<string>;

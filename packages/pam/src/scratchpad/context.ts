@@ -1,12 +1,27 @@
+import { RuntimeRepo } from "../core/storage/runtimeRepo";
 import type { FlowCallBuilder, FlowCallOptions, FlowCallResult, FlowExecution, FlowRuntime, ParallelOptions } from "../flow";
 import type { ObservationEnvelopeProjection } from "../kernel";
-import type { Json } from "../types";
-import type { PamScratchpadAgentOptions, PamScratchpadChildInvocationRef, PamScratchpadContext, PamScratchpadContextState, PamScratchpadEvidenceEnvelope, PamScratchpadLogRecord, PamScratchpadParallelOptions, PamScratchpadPhaseRecord } from "./types";
+import type { MeshStore } from "../store";
+import type { Json, StructuredOutputConfig } from "../types";
+import type { PamScratchpadAgentOptions, PamScratchpadChildInvocationRef, PamScratchpadContext, PamScratchpadContextState, PamScratchpadEvidenceEnvelope, PamScratchpadInlineAgentRef, PamScratchpadInlineAgentSpec, PamScratchpadLogRecord, PamScratchpadParallelOptions, PamScratchpadPhaseRecord } from "./types";
 
 const TEXT_LIMIT = 2_000;
 const METADATA_LIMIT = 12_000;
 const RAW_FIELD_NAMES = new Set(["rawOutput", "raw", "stdout", "stderr", "content", "output"]);
 const DEFAULT_PIPELINE_CONCURRENCY = 4;
+const INLINE_AGENT_INSTRUCTIONS_LIMIT = 16_000;
+
+function slug(value: string): string {
+  return value.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 64) || "agent";
+}
+
+function inlineAgentDurableId(sourceHash: string, localId: string): string {
+  return `pam-scratchpad-inline-${sourceHash.slice(0, 12) || "source"}-${slug(localId)}`;
+}
+
+function structuredOutputConfig(schema: PamScratchpadAgentOptions["outputSchema"] | PamScratchpadInlineAgentSpec["outputSchema"]): StructuredOutputConfig | undefined {
+  return schema ? { outputSchema: schema, required: true, maxRepairAttempts: 1 } : undefined;
+}
 
 function capText(value: string, limit = TEXT_LIMIT): string {
   return value.length > limit ? `${value.slice(0, limit)}…` : value;
@@ -120,13 +135,15 @@ async function runBounded<T>(entries: Array<[string, () => Promise<T>]>, maxConc
   return results;
 }
 
-export function createPamScratchpadContext<TInput>(input: TInput, flow: FlowRuntime, options: { sourceHash?: string; policy?: string } = {}): { scratchpadContext: PamScratchpadContext<TInput>; state: PamScratchpadContextState } {
+export function createPamScratchpadContext<TInput>(input: TInput, flow: FlowRuntime, options: { sourceHash?: string; policy?: string; store?: MeshStore } = {}): { scratchpadContext: PamScratchpadContext<TInput>; state: PamScratchpadContextState } {
   const state: PamScratchpadContextState = {
     sourceHash: options.sourceHash ?? "",
     defaultPolicy: options.policy ?? "read-only",
     observationRefs: [],
     evidenceRefs: new Set(),
     childInvocationRefs: [],
+    inlineAgentRefs: [],
+    inlineAgents: new Map(),
     phases: [],
     logs: [],
     trackedInvocations: new Set()
@@ -164,13 +181,14 @@ export function createPamScratchpadContext<TInput>(input: TInput, flow: FlowRunt
     return projection;
   }
 
-  async function trackAgentResult(agentId: string, label: string | undefined, result: FlowCallResult<any>, policy?: string): Promise<FlowCallResult<any>> {
+  async function trackAgentResult(requestedAgentId: string, label: string | undefined, result: FlowCallResult<any>, policy?: string, durableAgentId?: string): Promise<FlowCallResult<any>> {
     if (!result?.invocationId || state.trackedInvocations.has(result.invocationId)) return result;
     state.trackedInvocations.add(result.invocationId);
-    const ref: PamScratchpadChildInvocationRef = { agentId, status: result.status, invocationId: result.invocationId, runId: result.runId, taskId: result.taskId, manifestRef: result.manifestRef, sessionRef: result.sessionRef };
+    const ref: PamScratchpadChildInvocationRef = { agentId: requestedAgentId, status: result.status, invocationId: result.invocationId, runId: result.runId, taskId: result.taskId, manifestRef: result.manifestRef, sessionRef: result.sessionRef };
     state.childInvocationRefs.push(ref);
     const refs = unique([
       `invocation:${result.invocationId}`,
+      durableAgentId ? `agent:${durableAgentId}` : undefined,
       result.runId ? `run:${result.runId}` : undefined,
       result.taskId ? `task:${result.taskId}` : undefined,
       refFromManifest(result.manifestRef),
@@ -179,35 +197,89 @@ export function createPamScratchpadContext<TInput>(input: TInput, flow: FlowRunt
     for (const value of refs) state.evidenceRefs.add(value);
     await observe("agent", {
       status: result.status === "succeeded" ? "ok" : result.status,
-      summary: `${label ? `${label}: ` : ""}${agentId} ${result.status}`,
+      summary: `${label ? `${label}: ` : ""}${requestedAgentId} ${result.status}`,
       refs,
       childInvocationIds: [result.invocationId],
-      agentId,
+      agentId: requestedAgentId,
       label,
-      metadata: { agentId, label, policy: policy ?? state.defaultPolicy, status: result.status }
+      metadata: { agentId: requestedAgentId, durableAgentId, label, policy: policy ?? state.defaultPolicy, status: result.status }
     });
     return result;
   }
 
-  function trackedBuilder<TOutput>(agentId: string, inputValue: unknown, options: PamScratchpadAgentOptions = {}): FlowCallBuilder<TOutput> {
+  function normalizeInlineSpec(agentIdOrSpec: string | PamScratchpadInlineAgentSpec, maybeSpec?: Omit<PamScratchpadInlineAgentSpec, "id">): PamScratchpadInlineAgentSpec {
+    const spec = typeof agentIdOrSpec === "string" ? { ...(maybeSpec ?? {}), id: agentIdOrSpec } : agentIdOrSpec;
+    if (!spec.id || typeof spec.id !== "string" || !spec.id.trim()) throw new Error("ctx.defineAgent requires an inline agent id.");
+    const localId = spec.id.trim();
+    if (!spec.instructions || typeof spec.instructions !== "string" || !spec.instructions.trim()) throw new Error(`ctx.defineAgent(${JSON.stringify(localId)}) requires non-empty instructions.`);
+    if (spec.instructions.length > INLINE_AGENT_INSTRUCTIONS_LIMIT) throw new Error(`ctx.defineAgent(${JSON.stringify(localId)}) instructions exceed ${INLINE_AGENT_INSTRUCTIONS_LIMIT} characters; store large context as refs.`);
+    return { ...spec, id: localId, instructions: spec.instructions.trim() };
+  }
+
+  async function defineInlineAgent(agentIdOrSpec: string | PamScratchpadInlineAgentSpec, maybeSpec?: Omit<PamScratchpadInlineAgentSpec, "id">): Promise<PamScratchpadInlineAgentRef> {
+    if (!options.store) throw new Error("Scratchpad inline agents require a MeshStore-backed context.");
+    const spec = normalizeInlineSpec(agentIdOrSpec, maybeSpec);
+    const existing = state.inlineAgents.get(spec.id);
+    if (existing) return existing;
+    const policy = spec.policy ?? state.defaultPolicy;
+    const durableAgentId = inlineAgentDurableId(state.sourceHash, spec.id);
+    await new RuntimeRepo(options.store).ensureOrUpdateAgentRecord({
+      agentId: durableAgentId,
+      role: `scratchpad:${spec.id}`,
+      cwd: options.store.cwd,
+      model: spec.model,
+      systemPrompt: spec.instructions,
+      maxDepth: spec.maxDepth ?? 1,
+      executionPolicy: { policyId: policy, dispatchBackend: "sdk" }
+    });
+    const projection = await observe("defineAgent", {
+      status: "ok",
+      summary: `Defined inline scratchpad agent ${spec.id}`,
+      refs: [`agent:${durableAgentId}`],
+      agentId: spec.id,
+      metadata: { localId: spec.id, durableAgentId, description: spec.description, policy, model: spec.model }
+    });
+    const ref: PamScratchpadInlineAgentRef = { localId: spec.id, agentId: durableAgentId, policy, model: spec.model, observationRef: `observation:${projection.observationId}` };
+    state.inlineAgents.set(spec.id, ref);
+    state.inlineAgentRefs.push(ref);
+    state.evidenceRefs.add(`agent:${durableAgentId}`);
+    return ref;
+  }
+
+  function trackedBuilder<TOutput>(agent: string | PamScratchpadInlineAgentSpec, inputValue: unknown, options: PamScratchpadAgentOptions = {}): FlowCallBuilder<TOutput> {
+    const inlineSpec = typeof agent === "string" ? undefined : normalizeInlineSpec(agent);
+    const requestedAgentId = inlineSpec?.id ?? agent as string;
     const callOptions: FlowCallOptions = {
-      policy: options.policy ?? state.defaultPolicy,
-      model: options.model,
+      policy: options.policy ?? inlineSpec?.policy ?? state.inlineAgents.get(requestedAgentId)?.policy ?? state.defaultPolicy,
+      model: options.model ?? inlineSpec?.model,
       timeoutMs: options.timeoutMs,
       artifacts: options.artifacts,
-      context: options.context
+      context: options.context,
+      structuredOutput: structuredOutputConfig(options.outputSchema ?? inlineSpec?.outputSchema)
     };
-    const base = flow.call<TOutput>(agentId, inputValue ?? {}, callOptions);
+    let retryOptions: any;
+    let fallbackSet = false;
+    let fallbackOutput: TOutput | undefined;
+    async function effectiveAgentId(): Promise<string> {
+      if (inlineSpec) return (await defineInlineAgent(inlineSpec)).agentId;
+      return state.inlineAgents.get(requestedAgentId)?.agentId ?? requestedAgentId;
+    }
+    async function baseRun(): Promise<FlowCallResult<TOutput>> {
+      const durableAgentId = await effectiveAgentId();
+      const base = flow.call<TOutput>(durableAgentId, inputValue ?? {}, callOptions);
+      if (retryOptions) base.retry(retryOptions);
+      if (fallbackSet) base.fallback(fallbackOutput as TOutput);
+      return await trackAgentResult(requestedAgentId, options.label, await base.run(), callOptions.policy, durableAgentId);
+    }
     const wrapper: FlowCallBuilder<TOutput> = {
-      withPolicy(policy: string) { callOptions.policy = policy; base.withPolicy(policy); return wrapper; },
-      withArtifacts(artifacts: string[]) { callOptions.artifacts = artifacts; base.withArtifacts(artifacts); return wrapper; },
-      timeout(ms: number) { callOptions.timeoutMs = ms; base.timeout(ms); return wrapper; },
-      retry(retryOptions: any) { base.retry(retryOptions); return wrapper; },
-      fallback(output: TOutput) { base.fallback(output); return wrapper; },
-      async run() { return await trackAgentResult(agentId, options.label, await base.run(), callOptions.policy); },
+      withPolicy(policy: string) { callOptions.policy = policy; return wrapper; },
+      withArtifacts(artifacts: string[]) { callOptions.artifacts = artifacts; return wrapper; },
+      timeout(ms: number) { callOptions.timeoutMs = ms; return wrapper; },
+      retry(nextRetryOptions: any) { retryOptions = nextRetryOptions; return wrapper; },
+      fallback(output: TOutput) { fallbackSet = true; fallbackOutput = output; return wrapper; },
+      async run() { return await baseRun(); },
       start(): FlowExecution<TOutput> {
-        const exec = base.start();
-        return { ...exec, result: exec.result.then(result => trackAgentResult(agentId, options.label, result, callOptions.policy)) };
+        return { events: (async function* () {})(), result: baseRun(), cancel: async () => undefined };
       },
       then(onfulfilled, onrejected) { return wrapper.run().then(onfulfilled, onrejected); }
     };
@@ -272,6 +344,7 @@ export function createPamScratchpadContext<TInput>(input: TInput, flow: FlowRunt
 
   const scratchpadContext: PamScratchpadContext<TInput> = Object.freeze({
     input,
+    defineAgent: defineInlineAgent as PamScratchpadContext<TInput>["defineAgent"],
     agent: trackedBuilder,
     parallel,
     pipeline,

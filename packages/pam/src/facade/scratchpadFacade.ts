@@ -4,10 +4,10 @@ import type { PamFacadeToolResult, PamScratchpadParams } from "./types";
 
 function text(result: any): string {
   if (result.preview) {
-    const refs = [result.programRunId && `programRun=${result.programRunId}`, result.childInvocationRefs?.length ? `children=${result.childInvocationRefs.length}` : undefined, result.observationRefs?.length ? `observations=${result.observationRefs.length}` : undefined].filter(Boolean).join(" · ");
+    const refs = [result.programRunId && `programRun=${result.programRunId}`, result.inlineAgentRefs?.length ? `inlineAgents=${result.inlineAgentRefs.length}` : undefined, result.childInvocationRefs?.length ? `children=${result.childInvocationRefs.length}` : undefined, result.observationRefs?.length ? `observations=${result.observationRefs.length}` : undefined].filter(Boolean).join(" · ");
     return `PAM scratchpad ${result.status}${result.error ? `: ${result.error}` : ""}${refs ? `\n${refs}` : ""}`;
   }
-  return `PAM scratchpad preview ${result.ok ? "ok" : "has issues"}\nagents=${result.agents.join(",") || "none"} shape=${result.flowShape.join("→") || "none"}${result.warnings.length ? `\nwarnings=${result.warnings.length}` : ""}${result.validation.diagnostics.length ? `\ndiagnostics=${result.validation.diagnostics.length}` : ""}`;
+  return `PAM scratchpad preview ${result.ok ? "ok" : "has issues"}\nagents=${result.agents.join(",") || "none"} inline=${result.inlineAgents?.join(",") || "none"} shape=${result.flowShape.join("→") || "none"}${result.warnings.length ? `\nwarnings=${result.warnings.length}` : ""}${result.validation.diagnostics.length ? `\ndiagnostics=${result.validation.diagnostics.length}` : ""}`;
 }
 
 export async function pamScratchpadFacadeService(ctx: ServiceContext, params: PamScratchpadParams): Promise<PamFacadeToolResult> {
