@@ -3,7 +3,7 @@ import type { FlowCallBuilder, FlowCallOptions, FlowCallResult, FlowExecution, F
 import type { ObservationEnvelopeProjection } from "../kernel";
 import type { MeshStore } from "../store";
 import type { Json, StructuredOutputConfig } from "../types";
-import type { PamScratchpadAgentOptions, PamScratchpadChildInvocationRef, PamScratchpadContext, PamScratchpadContextState, PamScratchpadEvidenceEnvelope, PamScratchpadInlineAgentRef, PamScratchpadInlineAgentSpec, PamScratchpadLogRecord, PamScratchpadParallelOptions, PamScratchpadPhaseRecord } from "./types";
+import type { PamScratchpadAgentOptions, PamScratchpadChildInvocationRef, PamScratchpadContext, PamScratchpadContextHooks, PamScratchpadContextState, PamScratchpadEvidenceEnvelope, PamScratchpadInlineAgentRef, PamScratchpadInlineAgentSpec, PamScratchpadLogRecord, PamScratchpadParallelOptions, PamScratchpadPhaseRecord } from "./types";
 
 const TEXT_LIMIT = 2_000;
 const METADATA_LIMIT = 12_000;
@@ -103,6 +103,42 @@ function aggregateStatuses(statuses: string[]): string {
   return "succeeded";
 }
 
+function isFlowCallResultLike(value: unknown): value is FlowCallResult<any> {
+  return isRecord(value)
+    && typeof value.status === "string"
+    && typeof value.invocationId === "string"
+    && typeof value.runId === "string"
+    && "raw" in value;
+}
+
+function findFlowCallResultPath(value: unknown, path = "input", depth = 0): string | undefined {
+  if (depth > 8 || value === null || value === undefined) return undefined;
+  if (isFlowCallResultLike(value)) return path;
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) {
+      const found = findFlowCallResultPath(value[i], `${path}[${i}]`, depth + 1);
+      if (found) return found;
+    }
+    return undefined;
+  }
+  if (!isRecord(value)) return undefined;
+  for (const [key, nested] of Object.entries(value)) {
+    const found = findFlowCallResultPath(nested, `${path}.${key}`, depth + 1);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+function outputOnlyValue<TOutput = unknown>(value: unknown, depth = 0): TOutput {
+  if (isFlowCallResultLike(value)) return value.output as TOutput;
+  if (depth > 8 || value === null || value === undefined) return value as TOutput;
+  if (Array.isArray(value)) return value.map(item => outputOnlyValue(item, depth + 1)) as TOutput;
+  if (!isRecord(value)) return value as TOutput;
+  const out: Record<string, unknown> = {};
+  for (const [key, nested] of Object.entries(value)) out[key] = outputOnlyValue(nested, depth + 1);
+  return out as TOutput;
+}
+
 function builderRecord(input: unknown): input is Record<string, FlowCallBuilder<any>> {
   return isRecord(input) && Object.values(input).length > 0 && Object.values(input).every(isFlowBuilder);
 }
@@ -135,7 +171,7 @@ async function runBounded<T>(entries: Array<[string, () => Promise<T>]>, maxConc
   return results;
 }
 
-export function createPamScratchpadContext<TInput>(input: TInput, flow: FlowRuntime, options: { sourceHash?: string; policy?: string; store?: MeshStore } = {}): { scratchpadContext: PamScratchpadContext<TInput>; state: PamScratchpadContextState } {
+export function createPamScratchpadContext<TInput>(input: TInput, flow: FlowRuntime, options: { sourceHash?: string; policy?: string; store?: MeshStore } & PamScratchpadContextHooks = {}): { scratchpadContext: PamScratchpadContext<TInput>; state: PamScratchpadContextState } {
   const state: PamScratchpadContextState = {
     sourceHash: options.sourceHash ?? "",
     defaultPolicy: options.policy ?? "read-only",
@@ -146,8 +182,13 @@ export function createPamScratchpadContext<TInput>(input: TInput, flow: FlowRunt
     inlineAgents: new Map(),
     phases: [],
     logs: [],
-    trackedInvocations: new Set()
+    trackedInvocations: new Set(),
+    handoffWarnings: new Set()
   };
+
+  async function notifyStateChange(): Promise<void> {
+    await options.onStateChange?.();
+  }
 
   async function observe(kind: string, input: PamScratchpadEvidenceEnvelope & { label?: string; agentId?: string } = {}): Promise<ObservationEnvelopeProjection> {
     const metadata = safeMetadata(input.metadata) as Record<string, unknown> | undefined;
@@ -204,6 +245,7 @@ export function createPamScratchpadContext<TInput>(input: TInput, flow: FlowRunt
       label,
       metadata: { agentId: requestedAgentId, durableAgentId, label, policy: policy ?? state.defaultPolicy, status: result.status }
     });
+    await notifyStateChange();
     return result;
   }
 
@@ -243,6 +285,7 @@ export function createPamScratchpadContext<TInput>(input: TInput, flow: FlowRunt
     state.inlineAgents.set(spec.id, ref);
     state.inlineAgentRefs.push(ref);
     state.evidenceRefs.add(`agent:${durableAgentId}`);
+    await notifyStateChange();
     return ref;
   }
 
@@ -264,7 +307,24 @@ export function createPamScratchpadContext<TInput>(input: TInput, flow: FlowRunt
       if (inlineSpec) return (await defineInlineAgent(inlineSpec)).agentId;
       return state.inlineAgents.get(requestedAgentId)?.agentId ?? requestedAgentId;
     }
+    async function warnIfFullResultInput(): Promise<void> {
+      const inputPath = findFlowCallResultPath(inputValue);
+      if (!inputPath) return;
+      const key = `${requestedAgentId}:${options.label ?? ""}:${inputPath}`;
+      if (state.handoffWarnings.has(key)) return;
+      state.handoffWarnings.add(key);
+      await observe("handoffWarning", {
+        status: "warning",
+        summary: `${options.label ? `${options.label}: ` : ""}${requestedAgentId} input includes a full child result at ${inputPath}; pass child.output or ctx.outputOnly(child) instead.`,
+        agentId: requestedAgentId,
+        label: options.label,
+        metadata: { agentId: requestedAgentId, label: options.label, inputPath, recommendation: "ctx.outputOnly(child)" }
+      });
+      await notifyStateChange();
+    }
+
     async function baseRun(): Promise<FlowCallResult<TOutput>> {
+      await warnIfFullResultInput();
       const durableAgentId = await effectiveAgentId();
       const base = flow.call<TOutput>(durableAgentId, inputValue ?? {}, callOptions);
       if (retryOptions) base.retry(retryOptions);
@@ -335,6 +395,7 @@ export function createPamScratchpadContext<TInput>(input: TInput, flow: FlowRunt
         const message = error instanceof Error ? error.message : String(error);
         const obs = await observe("pipeline", { status: "failed", summary: `Pipeline item ${index} failed: ${capText(message, 500)}`, metadata: { itemIndex: index, error: message } });
         state.evidenceRefs.add(`observation:${obs.observationId}`);
+        await notifyStateChange();
         return null;
       }
     }] as [string, () => Promise<unknown>]);
@@ -354,6 +415,7 @@ export function createPamScratchpadContext<TInput>(input: TInput, flow: FlowRunt
       const projection = await observe("phase", { summary: record.title, metadata: record.metadata });
       record.observationRef = `observation:${projection.observationId}`;
       state.phases.push(record);
+      await notifyStateChange();
       return record;
     },
     async log(message: string, metadata?: Json) {
@@ -361,6 +423,7 @@ export function createPamScratchpadContext<TInput>(input: TInput, flow: FlowRunt
       const projection = await observe("log", { summary: record.message, metadata: record.metadata });
       record.observationRef = `observation:${projection.observationId}`;
       state.logs.push(record);
+      await notifyStateChange();
       return record;
     },
     async evidence(envelope: PamScratchpadEvidenceEnvelope) {
@@ -369,9 +432,11 @@ export function createPamScratchpadContext<TInput>(input: TInput, flow: FlowRunt
       const ref = `observation:${projection.observationId}`;
       state.evidenceRefs.add(ref);
       for (const value of valuesForRefs(envelope)) state.evidenceRefs.add(value);
+      await notifyStateChange();
       return ref;
     },
-    evidenceRefs() { return [...state.evidenceRefs]; }
+    evidenceRefs() { return [...state.evidenceRefs]; },
+    outputOnly<TOutput = unknown>(value: unknown): TOutput { return outputOnlyValue<TOutput>(value); }
   });
 
   return { scratchpadContext, state };

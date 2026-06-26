@@ -23,6 +23,8 @@ describe("pam_doctor facade", () => {
     expect(details.action).toBe("diagnose");
     expect(details.scope).toBe("runtime");
     expect(details.counts).toHaveProperty("ok");
+    expect(details.issues).toBeArray();
+    expect(details.next.length).toBeLessThanOrEqual(3);
     for (const key of ["registry", "approvedAgents", "sdkDispatch", "dummySmoke", "executorMode", "policyEnforcement", "childTools", "processAxi", "sessionIndexing", "jjEvidence", "lastOrchestrationFailure"]) {
       expect(details.checks).toHaveProperty(key);
       expect(details.checks[key].status).toBeTruthy();

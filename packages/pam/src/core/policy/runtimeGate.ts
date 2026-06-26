@@ -66,6 +66,18 @@ function accessMode(toolName?: string): "read" | "write" | undefined {
   if (["write", "edit"].includes(toolName ?? "")) return "write";
   return undefined;
 }
+
+const PAM_JOBS_CHILD_SAFE_ACTIONS = new Set(["list", "show", "await", "logs", "reconcile"]);
+function isUnsafePamJobsAction(event: JsonObject): boolean {
+  if (event.toolName !== "pam_jobs") return false;
+  const action = safe(event.input).action;
+  return typeof action !== "string" || !PAM_JOBS_CHILD_SAFE_ACTIONS.has(action);
+}
+function isBlockedRecursiveOrchestrationTool(event: JsonObject): boolean {
+  const toolName = typeof event.toolName === "string" ? event.toolName : undefined;
+  if (!toolName || toolName === "pam_jobs") return false;
+  return isRecursiveOrchestrationTool(toolName);
+}
 function filesystemDecision(event: JsonObject, effectivePolicy?: EffectivePolicy): Omit<PamPolicyDecision, "decisionId"> | undefined {
   if (!effectivePolicy?.filesystem) return undefined;
   const toolName = typeof event.toolName === "string" ? event.toolName : undefined;
@@ -86,7 +98,8 @@ function filesystemDecision(event: JsonObject, effectivePolicy?: EffectivePolicy
 }
 
 export const runtimeGuardRules: RuntimeGuardRule[] = [
-  { ruleId: "PAM-TOOL-RECURSIVE-ORCHESTRATION", severity: "critical", reason: "PAM policy blocks recursive orchestration tools in child sessions.", applies(event) { const e = safe(event); return typeof e.toolName === "string" && isRecursiveOrchestrationTool(e.toolName); } },
+  { ruleId: "PAM-JOBS-UNSAFE-CHILD-ACTION", severity: "critical", reason: "PAM policy blocks mutating or unknown pam_jobs actions in child sessions.", applies(event) { return isUnsafePamJobsAction(safe(event)); } },
+  { ruleId: "PAM-TOOL-RECURSIVE-ORCHESTRATION", severity: "critical", reason: "PAM policy blocks recursive orchestration tools in child sessions.", applies(event) { return isBlockedRecursiveOrchestrationTool(safe(event)); } },
   { ruleId: "PAM-TOOL-BASH-RM-RF", severity: "critical", reason: "PAM policy blocks broad recursive remove commands.", applies(event) { const e = safe(event); return e.toolName === "bash" && /\brm\s+(-rf?|--recursive)\s+\/?(?:\s|$)/i.test(commandFrom(safe(e.input))); } },
   { ruleId: "PAM-TOOL-SECRET-FILE", severity: "error", reason: "PAM policy blocks direct writes to .env files.", applies(event) { const e = safe(event); const input = safe(e.input); return (e.toolName === "write" || e.toolName === "edit") && typeof input.path === "string" && /(^|\/)\.env(?:\.|$)/.test(input.path); } }
 ];

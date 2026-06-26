@@ -1,6 +1,6 @@
 import { createFlow } from "../flow";
 import { callAgentService, showTypedRegistryAgentService, spawnAgentService, type ServiceContext } from "../services";
-import { compactRunText, normalizeRunContract } from "./contracts";
+import { compactIssue, compactNextSteps, compactRunText, normalizeRunContract, PAM_COMPACT_CONTRACT_VERSION } from "./contracts";
 import type { PamFacadeToolResult, PamRunParams } from "./types";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -24,11 +24,34 @@ function resultEnvelope(params: PamRunParams, result: unknown, definition: unkno
   return { content: [{ type: "text", text: compactRunText(details) }], details };
 }
 
+function issueEnvelope(params: PamRunParams, code: string, message: string): PamFacadeToolResult {
+  const details = {
+    contractVersion: PAM_COMPACT_CONTRACT_VERSION,
+    tool: "pam_run",
+    action: "run",
+    status: "issues",
+    runId: null,
+    invocationId: null,
+    target: params.target,
+    mode: params.execution === "background" ? "background" : "sync",
+    artifactRefs: [],
+    policyRef: params.policy ? { kind: "policy", id: params.policy, source: "params.policy" } : null,
+    manifestRef: null,
+    logRefs: [],
+    issues: [compactIssue("error", code, message)],
+    next: compactNextSteps([
+      { tool: "pam_registry_compact", action: "route", description: "Route among loaded typed PAM targets." },
+      { tool: "pam_registry_compact", action: "reload", description: "Reload trusted-local PAM definitions if the target was just added." }
+    ])
+  };
+  return { content: [{ type: "text", text: compactRunText(details) }], details };
+}
+
 export async function pamRunFacadeService(ctx: ServiceContext, params: PamRunParams): Promise<PamFacadeToolResult> {
   const target = params.target;
   let typed: any | undefined;
   try { typed = await showTypedRegistryAgentService(ctx, target); } catch {}
-  if (!typed) throw new Error(`Unknown PAM target: ${target}. Run pam_registry action=reload or use pam_registry action=route to inspect available agents.`);
+  if (!typed) return issueEnvelope(params, "unknown-target", `Unknown PAM target: ${target}.`);
 
   if (params.execution === "background") {
     const result = await spawnAgentService(ctx, {

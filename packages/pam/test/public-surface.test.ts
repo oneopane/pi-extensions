@@ -21,7 +21,9 @@ describe("typed public extension surface", () => {
       registerCommand(name: string) { commands.push(name); },
       registerMessageRenderer() {}
     };
-    persistentAgentMesh(pi);
+    const previousSurface = process.env.PAM_TOOL_SURFACE;
+    process.env.PAM_TOOL_SURFACE = "both";
+    try { persistentAgentMesh(pi); } finally { previousSurface === undefined ? delete process.env.PAM_TOOL_SURFACE : process.env.PAM_TOOL_SURFACE = previousSurface; }
     expect(tools).toContain("pam_registry");
     expect(tools).toContain("pam_reload_registry");
     expect(tools).toContain("pam_list_agents");

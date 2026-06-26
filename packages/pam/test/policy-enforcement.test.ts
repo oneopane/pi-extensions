@@ -73,7 +73,11 @@ describe("typed invocation policy enforcement", () => {
     expect(effective.filesystem).toMatchObject({ readRoots: [agent.cwd], writeRoots: [], denyGlobs: ["**/.env", "**/secrets/**", ".env"] });
     expect((effective.manifestSnapshot as any).filesystem).toEqual(effective.filesystem);
     expect((effective.manifestSnapshot as any).enforcedTools.availableTools).toEqual(effective.availableTools);
-    expect(runtimeGuardRules.map(rule => rule.ruleId)).toEqual(expect.arrayContaining(["PAM-TOOL-BASH-RM-RF", "PAM-TOOL-SECRET-FILE"]));
+    expect(runtimeGuardRules.map(rule => rule.ruleId)).toEqual(expect.arrayContaining(["PAM-JOBS-UNSAFE-CHILD-ACTION", "PAM-TOOL-RECURSIVE-ORCHESTRATION", "PAM-TOOL-BASH-RM-RF", "PAM-TOOL-SECRET-FILE"]));
+    expect((effective.manifestSnapshot as any).runtimeGuards.map((guard: any) => guard.ruleId)).toEqual(expect.arrayContaining(["PAM-JOBS-UNSAFE-CHILD-ACTION", "PAM-TOOL-RECURSIVE-ORCHESTRATION"]));
+    expect(evaluateToolPolicy({ toolName: "pam_run", input: {} }, effective).ruleId).toBe("PAM-TOOL-RECURSIVE-ORCHESTRATION");
+    expect(evaluateToolPolicy({ toolName: "pam_jobs", input: { action: "list" } }, effective).allowed).toBe(true);
+    expect(evaluateToolPolicy({ toolName: "pam_jobs", input: { action: "cancel", id: "bg-1" } }, effective).ruleId).toBe("PAM-JOBS-UNSAFE-CHILD-ACTION");
     expect(evaluateToolPolicy({ toolName: "bash", input: { command: "rm -rf /" } }, effective).allowed).toBe(false);
     expect(evaluateToolPolicy({ toolName: "write", input: { path: ".env" } }, effective).ruleId).toBe("PAM-FS-DENY-GLOB");
     expect(evaluateToolPolicy({ toolName: "read", input: { path: resolve(agent.cwd, "../outside.txt") } }, effective).ruleId).toBe("PAM-FS-READ-ROOT");
@@ -98,6 +102,9 @@ describe("typed invocation policy enforcement", () => {
     const normal = await compileEffectivePolicy(store, { agent: "policy-agent", task: "Normal", policy: "full-local" }, agent);
     expect(normal.availableTools).not.toContain("pam_run");
     expect(normal.availableTools).not.toContain("workflow");
+    expect(evaluateToolPolicy({ toolName: "pam_jobs", input: { action: "list" } }).allowed).toBe(true);
+    expect(evaluateToolPolicy({ toolName: "pam_jobs", input: { action: "show", id: "bg-1" } }).allowed).toBe(true);
+    expect(evaluateToolPolicy({ toolName: "pam_jobs", input: { action: "cancel", id: "bg-1" } })).toMatchObject({ allowed: false, ruleId: "PAM-JOBS-UNSAFE-CHILD-ACTION" });
     const recursive = definePolicy({ id: "recursive-child", tools: { allow: ["read", "workflow"] } });
     const state = await store.load();
     state.typedRegistry!.policies[recursive.id] = { id: recursive.id, sourcePath: "test", sourceHash: "test", trustOrigin: "human-authored", policyHash: sha256Text(JSON.stringify(recursive)), updatedAt: new Date().toISOString(), definition: recursive } satisfies TypedPolicyRecord;

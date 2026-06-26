@@ -35,7 +35,9 @@ test("PAM session-search module delegates to Improvement Kit implementation", as
 test("registered PAM session tools remain compatibility wrappers", async () => {
   const tools: Record<string, any> = {};
   const pi = { on() {}, registerCommand() {}, registerTool(tool: any) { tools[tool.name] = tool; } };
-  persistentAgentMesh(pi as any);
+  const previousSurface = process.env.PAM_TOOL_SURFACE;
+  process.env.PAM_TOOL_SURFACE = "both";
+  try { persistentAgentMesh(pi as any); } finally { previousSurface === undefined ? delete process.env.PAM_TOOL_SURFACE : process.env.PAM_TOOL_SURFACE = previousSurface; }
   expect(Object.keys(tools).sort()).toEqual(expect.arrayContaining(["pam_session_excerpt", "pam_session_search"]));
   expect(tools.pam_find_sessions).toBeUndefined();
 

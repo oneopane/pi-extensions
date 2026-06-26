@@ -31,6 +31,7 @@ import { pamJobsFacadeService } from "./facade/jobsFacade";
 import { pamRegistryFacadeService } from "./facade/registryFacade";
 import { pamRunFacadeService } from "./facade/runFacade";
 import { pamDoctorFacadeService } from "./facade/doctorFacade";
+import { pamScratchpadFacadeService } from "./facade/scratchpadFacade";
 
 export function registerUi(pi: ExtensionAPI): void {
   if (typeof (pi as any).registerMessageRenderer === "function") {
@@ -275,6 +276,7 @@ export function registerUi(pi: ExtensionAPI): void {
     notify(ctx, result.content[0].text, "info");
   }
   async function handleCompactFlow(args: unknown, ctx: any): Promise<void> { const parts = commandParts(args); const action = (["preview", "run", "draft"].includes(parts[0]) ? parts.shift() : "preview") as any; const spec = parts.join(" "); if (!spec) { notify(ctx, "Usage: /pam flow [preview|run|draft] <workflow spec>", "error"); return; } const result = await pamFlowFacadeService(serviceContext(store()), { mode: "natural", action, spec }); notify(ctx, result.content[0].text, "info"); }
+  async function handleCompactScratchpad(args: unknown, ctx: any): Promise<void> { const parts = commandParts(args); const positional = nonFlags(parts); const sub = parts[0] === "show" ? "show" : "show"; const programRunId = (sub === "show" && parts[0] === "show" ? positional[1] : positional[0]) ?? value(parts, "program-run") ?? value(parts, "programRun") ?? value(parts, "run"); if (!programRunId) { notify(ctx, "Usage: /pam scratchpad show <programRunId> [--max-bytes n]", "error"); return; } const maxBytesText = value(parts, "max-bytes") ?? value(parts, "maxBytes"); const result = await pamScratchpadFacadeService(serviceContext(store()), { action: "show", programRunId: programRunId.replace(/^programRun:/, ""), maxBytes: maxBytesText ? Number(maxBytesText) : undefined }); notify(ctx, result.content[0].text, (result.details as any).status === "missing" ? "error" : "info"); }
   async function handleCompactJobs(args: unknown, ctx: any): Promise<void> { const parts = commandParts(args); const action = (parts[0] as any) || "list"; const trailingReason = parts.slice(2).join(" ") || undefined; const result = await pamJobsFacadeService(serviceContext(store()), { action, id: parts[1], reason: value(parts, "reason") ?? trailingReason, mode: value(parts, "mode") as any } as any); notify(ctx, result.content[0].text, "info"); }
   async function handleCompactDoctor(args: unknown, ctx: any): Promise<void> { const parts = commandParts(args); const scope = (value(parts, "scope") ?? nonFlags(parts)[0]) as any; const result = await pamDoctorFacadeService(serviceContext(store()), { scope: scope || "all", id: value(parts, "id"), fix: (value(parts, "fix") as any) ?? "none", format: (value(parts, "format") as any) ?? "summary" }); notify(ctx, result.content[0].text, (result.details as any).severity === "error" ? "error" : "info"); }
   async function handleDispatch(args: unknown, ctx: any): Promise<void> { const parts = commandParts(args); const dryRunValue = value(parts, "dry-run"); const result = await dispatchService(serviceContext(store()), { taskId: value(parts, "task"), dryRun: parts.includes("--dry-run") && dryRunValue !== "false", timeoutMs: Number(value(parts, "timeout-ms", "0")) || undefined }); const summary = result as any; notify(ctx, `Dispatch ${summary.status ?? summary.exitCode ?? "complete"}: ${summary.summary ?? summary.outputRef ?? "complete"}`, summary.status === "failed" || summary.exitCode === 1 ? "error" : "success"); await refreshCompletionCache(); }
@@ -540,6 +542,7 @@ export function registerUi(pi: ExtensionAPI): void {
     if (group === "queue") return handleQueue(rest, ctx);
     if (group === "run") { const p = commandParts(rest); if (p[0] === "show") return p[1] ? handleRun(`--run ${p[1]}`, ctx) : handleRun("--run", ctx); if (p[0] === "live") return handleAudit(`live --run ${p[1] ?? ""}`, ctx); return p.length > 0 ? handleCompactRun(rest, ctx) : handleRun(rest, ctx); }
     if (group === "flow") return handleCompactFlow(rest, ctx);
+    if (group === "scratchpad" || group === "sp") return handleCompactScratchpad(rest, ctx);
     if (group === "jobs") return handleCompactJobs(rest, ctx);
     if (group === "await") return handleCompactJobs(`await ${rest}`, ctx);
     if (group === "stop") return handleCompactJobs(`cancel ${rest}`, ctx);
@@ -582,6 +585,7 @@ export function registerUi(pi: ExtensionAPI): void {
   pi.registerCommand("pam:dashboard", { description: pamCommandDescription("pam:dashboard", "Open the PAM dashboard modal."), handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleDashboard(args, ctx)) });
   pi.registerCommand("pam:loop", { description: pamCommandDescription("pam:loop", "Find and watch active/recent PAM loops."), getArgumentCompletions: getPamArgumentCompletions, handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleLoop(args, ctx)) });
   pi.registerCommand("pam:manual", { description: pamCommandDescription("pam:manual", "Open the PAM user manual."), handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleManual(args, ctx)) });
+  pi.registerCommand("pam:scratchpad", { description: pamCommandDescription("pam:scratchpad", "Show a scratchpad ProgramRun result."), handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleCompactScratchpad(args, ctx)) });
   pi.registerCommand("pam:audit", { description: pamCommandDescription("pam:audit", "Generate session/run audit artifacts, gate checks, or operations reports."), handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleAudit(args, ctx)) });
   pi.registerCommand("pam:open", { description: pamCommandDescription("pam:open", "Open the inspector for any PAM object ref."), handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleInspect(args, ctx)) });
   pi.registerCommand("pam:help", { description: pamCommandDescription("pam:help", "Show PAM command help, examples, aliases, refs, and flags."), handler: (args, ctx) => withPamToolServiceContext(ctx, () => handleHelp(args, ctx)) });

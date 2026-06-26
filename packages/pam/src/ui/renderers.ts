@@ -1,6 +1,7 @@
 import * as toolBox from "@oneopane/shared/toolbox";
 import type { PamObjectAction, PamObjectProjection } from "../core/objects";
 import { formatPamObjectRef } from "../core/objects";
+import { createScratchpadSnapshot, renderScratchpadLines } from "../scratchpad/display";
 import { textBlock } from "./components";
 import { familyBadge, pamToolProfile, PAM_CALL_ARG_PRIORITY, PAM_FIELD_KEYS, type PamToolProfile, type PamToolRendererConfig } from "./pamToolBoxProfiles";
 
@@ -377,6 +378,21 @@ function compactFacadeProfileSummary(result: any, details: Record<string, any>, 
     const shape = findArray(details, ["flowShape"])?.join("→") || findArray(details.preview, ["flowShape"])?.join("→");
     return [status ? `status=${status}` : details.validation?.ok !== undefined ? `validation=${details.validation.ok ? "ok" : "issues"}` : undefined, agents ? `agents=${compactValue(agents, 100)}` : undefined, shape ? `shape=${compactValue(shape, 100)}` : undefined, details.sourceHash || details.preview?.sourceHash ? `source=${String(details.sourceHash ?? details.preview?.sourceHash).slice(0, 12)}` : undefined, warnings ? `warnings=${warnings}` : undefined].filter(Boolean).join(" · ") || compactToolSummary(result);
   }
+  if (profile.name === "pam_scratchpad") {
+    const snapshot = createScratchpadSnapshot(details);
+    const shape = snapshot.flowShape.length ? snapshot.flowShape.join("→") : undefined;
+    return [
+      `status=${snapshot.status}`,
+      snapshot.action ? `action=${snapshot.action}` : undefined,
+      snapshot.programRunId ? `programRun=${snapshot.programRunId}` : undefined,
+      snapshot.sourceHash ? `source=${snapshot.sourceHash.slice(0, 12)}` : undefined,
+      snapshot.children.length ? `children=${snapshot.children.length}` : undefined,
+      snapshot.inlineAgents.length ? `inline=${snapshot.inlineAgents.length}` : undefined,
+      snapshot.phases.length ? `phases=${snapshot.phases.length}` : undefined,
+      shape ? `shape=${compactValue(shape, 100)}` : undefined,
+      snapshot.warningCount || snapshot.issueCount ? `issues=${snapshot.warningCount + snapshot.issueCount}` : undefined
+    ].filter(Boolean).join(" · ") || compactToolSummary(result);
+  }
   if (profile.name === "pam_jobs") {
     const jobs = findArray(details, ["jobs", "items", "backgroundInvocations"]);
     return [status ? `status=${status}` : undefined, details.action ? `action=${details.action}` : undefined, details.id ?? nested.backgroundId ?? nested.invocationId ?? nested.runId ? `id=${details.id ?? nested.backgroundId ?? nested.invocationId ?? nested.runId}` : undefined, jobs ? `jobs=${jobs.length}` : undefined, latest ? `latest=${compactValue(latest, 120)}` : undefined].filter(Boolean).join(" · ") || compactToolSummary(result);
@@ -401,12 +417,22 @@ function compactFacadeProfileSummary(result: any, details: Record<string, any>, 
 }
 
 function appendCompactFacadeSections(lines: string[], result: any, details: Record<string, any>, profile: PamToolProfile): boolean {
-  if (!profile.name || !["pam_run", "pam_flow", "pam_jobs", "pam_doctor", "pam_artifacts", "pam_registry_compact"].includes(profile.name)) return false;
+  if (!profile.name || !["pam_run", "pam_scratchpad", "pam_flow", "pam_jobs", "pam_doctor", "pam_artifacts", "pam_registry_compact"].includes(profile.name)) return false;
   appendSection(lines, "Summary:", [compactFacadeProfileSummary(result, details, profile)]);
   appendSection(lines, "Status:", expandedOutcomeLines(details, undefined));
   appendSection(lines, "Refs:", expandedRefLines(details));
   if (profile.name === "pam_flow") {
     appendSection(lines, "Workflow:", [findArray(details, ["agents"])?.length ? `agents: ${findArray(details, ["agents"])!.join(", ")}` : undefined, findArray(details, ["flowShape"])?.length ? `shape: ${findArray(details, ["flowShape"])!.join(" → ")}` : undefined, details.sourceHash ? `sourceHash: ${details.sourceHash}` : details.preview?.sourceHash ? `sourceHash: ${details.preview.sourceHash}` : undefined].filter((line): line is string => Boolean(line)));
+  }
+  if (profile.name === "pam_scratchpad") {
+    const snapshot = createScratchpadSnapshot(details);
+    appendSection(lines, "Scratchpad:", renderScratchpadLines(snapshot, { showFinalOutput: false }).slice(1));
+    if (snapshot.finalOutputPreview) appendSection(lines, "Final output:", previewLines(snapshot.finalOutputPreview, RESULT_PREVIEW_LINES, RESULT_PREVIEW_CHARS));
+    const next = findArray(details, ["next"]);
+    appendSection(lines, "Next:", next ? next.slice(0, 5).map((item: any) => {
+      const record = asRecord(item);
+      return [record.tool, record.action, record.id, record.description].filter(Boolean).map(value => compactValue(value, 120)).join(" · ");
+    }) : []);
   }
   if (profile.name === "pam_doctor") {
     const counts = asRecord(details.counts);

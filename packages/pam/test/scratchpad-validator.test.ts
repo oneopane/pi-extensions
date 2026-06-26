@@ -11,9 +11,10 @@ const valid = `export default async function run(ctx) {
     c: ctx.agent("agent-c", { task: "c" })
   }, { maxConcurrency: 2, mode: "settled" });
   const pipe = await ctx.pipeline([{ task: "x" }], item => ctx.agent("agent-a", { task: item.task }));
+  const output = ctx.outputOnly(a);
   await ctx.log("done", { count: 1 });
   await ctx.evidence({ summary: "safe evidence", refs: ["artifact:summary"] });
-  return { status: a.status, inline, fanout, pipe, refs: ctx.evidenceRefs() };
+  return { status: a.status, inline, fanout, pipe, output, refs: ctx.evidenceRefs() };
 }`;
 
 describe("scratchpad TypeScript validator", () => {

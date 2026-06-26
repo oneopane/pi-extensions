@@ -37,7 +37,9 @@ describe("PAM agent-call progress", () => {
   test("registered pam_call_agent emits Pi onUpdate partial tool results", async () => {
     const root = await mkdtemp(join(tmpdir(), "pam-agent-progress-tool-test-"));
     const previousStoreDir = process.env.PAM_STORE_DIR;
+    const previousSurface = process.env.PAM_TOOL_SURFACE;
     process.env.PAM_STORE_DIR = join(root, "store");
+    process.env.PAM_TOOL_SURFACE = "both";
     try {
       const store = new MeshStore(process.env.PAM_STORE_DIR, process.cwd());
       await ensureTypedAgentFixture(store, { agentId: "progress-tool-agent", role: "test", model: "anthropic/test" });
@@ -55,6 +57,8 @@ describe("PAM agent-call progress", () => {
     } finally {
       if (previousStoreDir === undefined) delete process.env.PAM_STORE_DIR;
       else process.env.PAM_STORE_DIR = previousStoreDir;
+      if (previousSurface === undefined) delete process.env.PAM_TOOL_SURFACE;
+      else process.env.PAM_TOOL_SURFACE = previousSurface;
     }
   });
 });

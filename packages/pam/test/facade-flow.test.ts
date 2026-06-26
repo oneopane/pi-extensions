@@ -28,8 +28,11 @@ describe("pam_flow facade", () => {
     const c = await ctx();
     const preview = await pamFlowFacadeService(c, { mode: "typescript", action: "preview", spec: source });
     expect(preview.content[0].text).toContain("preview ok");
+    expect((preview.details as any).issues).toEqual([]);
+    expect((preview.details as any).next.length).toBeLessThanOrEqual(3);
     const run = await pamFlowFacadeService(c, { mode: "typescript", action: "run", spec: source, input: { task: "x" } });
     expect((run.details as any).status).toBe("succeeded");
+    expect((run.details as any).issues).toEqual([]);
   });
   test("previews natural workflows and requires preview or explicit approval before run", async () => {
     const c = await ctx();
@@ -37,6 +40,8 @@ describe("pam_flow facade", () => {
     expect((preview.details as any).agents).toEqual(["flow-agent"]);
     const blocked = await pamFlowFacadeService(c, { mode: "natural", action: "run", spec: "run flow-agent", mockSource: source } as any);
     expect((blocked.details as any).status).toBe("blocked");
+    expect((blocked.details as any).issues[0].code).toBe("workflow-error");
+    expect((blocked.details as any).next.map((step: any) => step.action)).toContain("preview");
     const approved = await pamFlowFacadeService(c, { mode: "natural", action: "run", spec: "run flow-agent", mockSource: source, approval: "allow-ephemeral", input: { task: "x" } } as any);
     expect((approved.details as any).status).toBe("succeeded");
     const invalid = await pamFlowFacadeService(c, { mode: "natural", action: "run", spec: "bad", mockSource: `import fs from "fs"; export default async function run(ctx){}`, approval: "allow-ephemeral" } as any);

@@ -74,6 +74,14 @@ export function compactPreview(value: unknown, maxChars = PREVIEW_CHARS): string
   return text.length > maxChars ? `${text.slice(0, maxChars)}…` : text;
 }
 
+export function compactNextSteps(steps: CompactNextStep[] = []): CompactNextStep[] {
+  return steps.slice(0, 3);
+}
+
+export function compactIssue(severity: CompactIssue["severity"], code: string, message: string, extras: Omit<CompactIssue, "severity" | "code" | "message"> = {}): CompactIssue {
+  return { severity, code, message, ...extras };
+}
+
 export function compactManifestRef(value: unknown): CompactRef | null {
   if (!value) return null;
   if (typeof value === "string") return refFromString("manifest", value, "manifestRef");
@@ -174,8 +182,7 @@ function runNext(details: any): CompactNextStep[] {
     return [
       { tool: "pam_jobs", action: "show", id: details.backgroundId, idKind: "backgroundId", description: "Inspect the background job lifecycle status." },
       { tool: "pam_jobs", action: "await", id: details.backgroundId, idKind: "backgroundId", description: "Wait for the background job to reach a terminal lifecycle status." },
-      { tool: "pam_jobs", action: "logs", id: details.backgroundId, idKind: "backgroundId", description: "Read bounded process-axi logs and durable status/event/result refs if available." },
-      { tool: "pam_jobs", action: "cancel", id: details.backgroundId, idKind: "backgroundId", description: "Best-effort cancellation; already-completed side effects are not rolled back." }
+      { tool: "pam_jobs", action: "logs", id: details.backgroundId, idKind: "backgroundId", description: "Read bounded process-axi logs and durable status/event/result refs if available." }
     ];
   }
   const next: CompactNextStep[] = [];
@@ -205,6 +212,7 @@ export function normalizeRunContract(params: any, result: any, definition?: any)
     manifestRef: compactManifestRef(result?.manifestRef),
     definitionRef: compactDefinitionRef(definition),
     logRefs: [] as CompactRef[],
+    issues: resultIssues(result),
     next: [] as CompactNextStep[]
   };
   if (result?.taskId ?? result?.handle?.taskId) details.taskId = result?.taskId ?? result?.handle?.taskId;
@@ -221,8 +229,11 @@ export function normalizeRunContract(params: any, result: any, definition?: any)
   const preview = compactPreview(finalOutputValue(result));
   if (preview) details.finalOutputPreview = preview;
   const errorRef = compactErrorRef(result?.error, "run-error");
-  if (errorRef) details.errorRef = errorRef;
-  details.next = runNext(details);
+  if (errorRef) {
+    details.errorRef = errorRef;
+    details.issues.push(compactIssue("error", "run-error", String(errorRef.note ?? "PAM run failed."), { ref: errorRef }));
+  }
+  details.next = compactNextSteps(runNext(details));
   return details;
 }
 
@@ -230,7 +241,8 @@ export function compactRunText(details: any): string {
   const refs = [details.runId && `run=${details.runId}`, details.invocationId && `invocation=${details.invocationId}`, details.taskId && `task=${details.taskId}`, details.backgroundId && `background=${details.backgroundId}`].filter(Boolean).join(" · ");
   const header = `PAM run ${details.status} target=${details.target} mode=${details.mode}`;
   const body = details.finalOutputPreview ? `${details.finalOutputPreview}\n` : "";
-  return `${body}status=${details.status}${refs ? ` · ${refs}` : ""}\n${header}`;
+  const issueText = details.issues?.length ? `\nissues=${details.issues.map((issue: CompactIssue) => issue.code).join(",")}` : "";
+  return `${body}status=${details.status}${refs ? ` · ${refs}` : ""}${issueText}\n${header}`;
 }
 
 function jobTerminal(status: unknown): boolean {
@@ -251,12 +263,9 @@ function jobNext(details: any): CompactNextStep[] {
   const id = details.backgroundId ?? details.invocationId ?? details.runId ?? details.taskId;
   const idKind = details.backgroundId ? "backgroundId" : details.invocationId ? "invocationId" : details.runId ? "runId" : "taskId";
   const steps: CompactNextStep[] = [{ tool: "pam_jobs", action: "show", id, idKind, description: "Refresh job status." }];
-  if (!details.terminal) {
-    steps.push({ tool: "pam_jobs", action: "await", id, idKind, description: "Wait for terminal lifecycle status." });
-    steps.push({ tool: "pam_jobs", action: "cancel", id, idKind, description: "Request best-effort cancellation; no rollback of completed side effects." });
-  }
+  if (!details.terminal) steps.push({ tool: "pam_jobs", action: "await", id, idKind, description: "Wait for terminal lifecycle status." });
   steps.push({ tool: "pam_jobs", action: "logs", id, idKind, description: "Read bounded process-axi logs and durable status/event/result refs if available." });
-  return steps;
+  return compactNextSteps(steps);
 }
 
 export function normalizeJobsListContract(snapshot: any, queue: any[]) {
@@ -278,6 +287,7 @@ export function normalizeJobsListContract(snapshot: any, queue: any[]) {
     manifestRef: null,
     sessionRef: undefined,
     logRefs: [] as CompactRef[],
+    issues: [] as CompactIssue[],
     next: queue.length ? [{ tool: "pam_jobs", action: "show", description: "Inspect a queued or running job by id." }] : []
   };
 }
@@ -322,7 +332,7 @@ export function normalizeJobContract(action: string, result: any, overrides: { s
   if (result?.effective !== undefined) details.effective = Boolean(result.effective);
   if (result?.mode) details.mode = result.mode;
   if (result?.signalSent) details.signalSent = result.signalSent;
-  details.next = jobNext(details);
+  details.next = compactNextSteps(jobNext(details));
   return details;
 }
 
@@ -335,7 +345,7 @@ export function compactJobText(details: any): string {
   return `${preview}status=${details.status}${extra ? ` · ${extra}` : ""}${refs ? ` · ${refs}` : ""}${issueText}`;
 }
 
-function issueFromUnknown(value: unknown, fallbackCode: string): CompactIssue {
+export function issueFromUnknown(value: unknown, fallbackCode: string): CompactIssue {
   if (isRecord(value)) {
     return {
       severity: value.severity === "warning" || value.severity === "info" || value.severity === "error" ? value.severity : "error",
@@ -365,33 +375,58 @@ export function normalizeArtifactsContract(action: string, result: any) {
   const issues = resultIssues(result);
   const ok = result?.ok;
   const status = ok === false || issues.some(issue => issue.severity === "error") ? "issues" : "ok";
+  const artifactRefs = artifactRefsFromResult(result);
+  const manifestRefs = refArray([result?.manifestRef, ...(result?.manifestRefs ?? [])], "manifest");
+  const sessionRefs = refArray([result?.sessionPath, result?.sessionRef, ...(result?.sessionRefs ?? [])], "session");
+  const processLogRefs = refArray(result?.processLogRefs ?? [], "processLog");
+  const jjEvidenceRefs = refArray(result?.jjEvidenceRefs ?? [], "jjEvidence");
+  const workflowArtifactRefs = refArray(result?.workflowArtifactRefs ?? [], "workflowArtifact");
+  const policyRefs = refArray(result?.policyRefs ?? [], "policy");
+  const finalOutputRefs = refArray([result?.resultRef, result?.finalOutputRef, ...(result?.finalOutputRefs ?? [])], "finalOutput");
   return {
     contractVersion: PAM_COMPACT_CONTRACT_VERSION,
     tool: "pam_artifacts",
     action,
     status,
-    artifactRefs: artifactRefsFromResult(result),
-    manifestRefs: refArray([result?.manifestRef, ...(result?.manifestRefs ?? [])], "manifest"),
-    sessionRefs: refArray([result?.sessionPath, result?.sessionRef, ...(result?.sessionRefs ?? [])], "session"),
-    processLogRefs: refArray(result?.processLogRefs ?? [], "processLog"),
-    jjEvidenceRefs: refArray(result?.jjEvidenceRefs ?? [], "jjEvidence"),
-    workflowArtifactRefs: refArray(result?.workflowArtifactRefs ?? [], "workflowArtifact"),
-    policyRefs: refArray(result?.policyRefs ?? [], "policy"),
-    finalOutputRefs: refArray([result?.resultRef, result?.finalOutputRef, ...(result?.finalOutputRefs ?? [])], "finalOutput"),
+    artifactRefs,
+    manifestRefs,
+    sessionRefs,
+    processLogRefs,
+    jjEvidenceRefs,
+    workflowArtifactRefs,
+    policyRefs,
+    finalOutputRefs,
     issues,
+    counts: {
+      artifactRefs: artifactRefs.length,
+      manifestRefs: manifestRefs.length,
+      sessionRefs: sessionRefs.length,
+      processLogRefs: processLogRefs.length,
+      finalOutputRefs: finalOutputRefs.length,
+      reads: Array.isArray(result?.reads) ? result.reads.length : undefined,
+      matches: Array.isArray(result?.results) ? result.results.length : Array.isArray(result?.found) ? result.found.length : undefined,
+      checked: Array.isArray(result?.checked) ? result.checked.length : undefined,
+    },
     payload: result,
-    preview: compactPreview(result)
+    preview: compactPreview(result),
+    next: [] as CompactNextStep[]
   };
 }
 
 export function compactArtifactsText(details: any): string {
-  const issueText = details.issues?.length ? ` issues=${details.issues.length}` : "";
-  const refs = details.artifactRefs?.length ? ` refs=${details.artifactRefs.length}` : "";
-  return `pam_artifacts ${details.action}: status=${details.status}${refs}${issueText}${details.preview ? `\n${details.preview}` : ""}`;
+  const issueText = details.issues?.length ? ` issues=${details.issues.map((issue: CompactIssue) => issue.code).join(",")}` : "";
+  const refTotal = (details.artifactRefs?.length ?? 0) + (details.manifestRefs?.length ?? 0) + (details.sessionRefs?.length ?? 0) + (details.processLogRefs?.length ?? 0) + (details.finalOutputRefs?.length ?? 0);
+  const refs = refTotal ? ` refs=${refTotal}` : "";
+  const empty = details.action === "read-ref" && !details.counts?.reads ? "\nNo references read." : details.action === "query-artifact" && !details.counts?.matches ? "\nNo artifact records matched the requested id." : details.action === "session-search" && !details.counts?.matches ? "\nNo matching session events found." : "";
+  return `pam_artifacts ${details.action}: status=${details.status}${refs}${issueText}${empty}${details.preview ? `\n${details.preview}` : ""}`;
 }
 
 export function normalizeDoctorContract(report: any, counts: Record<string, number>, params: any) {
   const status = report.severity === "error" ? "not_ready" : report.severity === "warning" ? "degraded" : "ready";
+  const issues = (report.items ?? [])
+    .filter((item: any) => item.severity === "error" || item.severity === "warning")
+    .slice(0, 20)
+    .map((item: any) => compactIssue(item.severity, item.id ?? "doctor-item", item.title ?? item.detail ?? "PAM doctor issue", { details: item }));
   return {
     contractVersion: PAM_COMPACT_CONTRACT_VERSION,
     tool: "pam_doctor",
@@ -403,7 +438,9 @@ export function normalizeDoctorContract(report: any, counts: Record<string, numb
     items: report.items,
     checks: buildDoctorChecks(report.items ?? []),
     id: params.id,
-    fix: params.fix ?? "none"
+    fix: params.fix ?? "none",
+    issues,
+    next: compactNextSteps(status === "ready" ? [] : [{ tool: "pam_doctor", action: "diagnose", description: "Run detailed diagnostics for the selected PAM scope." }])
   };
 }
 
@@ -456,9 +493,10 @@ export function normalizeRegistryContract(action: string, kind: string, result: 
     details[key] = registryItems(kind, rows);
     details.counts = { [key]: details[key].length };
   } else if (action === "show") {
-    details.item = registryItems(kind, result ? [result] : [])[0];
-    details.definition = result;
-    details.counts = { items: result ? 1 : 0 };
+    const hasDefinition = !!result?.id;
+    details.item = hasDefinition ? registryItems(kind, [result])[0] : undefined;
+    details.definition = hasDefinition ? result : undefined;
+    details.counts = { items: hasDefinition ? 1 : 0 };
   } else if (action === "validate") {
     details.validation = result;
     details.counts = { errors: result?.errors?.length ?? 0 };
@@ -482,18 +520,21 @@ export function normalizeRegistryContract(action: string, kind: string, result: 
     }
     details.next = [{ tool: "pam_registry_compact", action: "route", description: "Route among loaded typed agents after starter-pack install." }];
   }
+  details.next = compactNextSteps(details.next);
   return details;
 }
 
 export function compactRegistryText(details: any): string {
-  if (details.action === "reload") return `Registry reloaded: agents=${details.counts.agents} prompts=${details.counts.prompts} policies=${details.counts.policies} errors=${details.counts.errors}`;
+  const issueText = details.issues?.length ? ` issues=${details.issues.map((issue: CompactIssue) => issue.code).join(",")}` : "";
+  if (details.action === "reload") return `Registry reloaded: agents=${details.counts.agents} prompts=${details.counts.prompts} policies=${details.counts.policies} errors=${details.counts.errors}${issueText}`;
   if (details.action === "route") return details.agents?.length ? details.agents.map((a: any) => `${a.id} kind=${a.kind} category=${a.category ?? "other"} cost=${a.cost ?? "CHEAP"} — ${a.description ?? ""}`).join("\n") : "No typed PAM agent definitions.";
   if (details.action === "list") {
     const rows = details.agents ?? details.prompts ?? details.policies ?? [];
     return rows.length ? rows.map((item: any) => `${item.id}${item.kind ? ` kind=${item.kind}` : ""}${item.status ? ` status=${item.status}` : ""}`).join("\n") : `No typed PAM ${details.kind} definitions.`;
   }
-  if (details.action === "show" || details.action === "validate") return JSON.stringify(details.definition ?? details.validation ?? details, null, 2);
+  if (details.action === "show") return details.item ? `PAM registry show ${details.kind}: id=${details.item.id} status=${details.item.status ?? "unknown"}${details.item.description ? `\n${compactPreview(details.item.description, 600)}` : ""}` : `No typed PAM ${details.kind} definition matched.${issueText}`;
+  if (details.action === "validate") return `PAM registry validate: status=${details.status} errors=${details.counts.errors ?? 0}${issueText}${details.validation ? `\n${compactPreview(details.validation, 1200)}` : ""}`;
   if (details.action === "list-starter-packs") return details.starterPacks?.length ? details.starterPacks.map((pack: any) => `${pack.id} files=${pack.fileCount} — ${pack.description ?? pack.name}`).join("\n") : "No packaged PAM starter packs.";
-  if (details.action === "install-starter-pack") return `Installed starter pack ${details.pack?.id ?? "unknown"}: installed=${details.counts.installed} overwritten=${details.counts.overwritten} skipped=${details.counts.skipped} loadedAgents=${details.counts.loadedAgents}`;
-  return JSON.stringify(details, null, 2);
+  if (details.action === "install-starter-pack") return `Installed starter pack ${details.pack?.id ?? "unknown"}: installed=${details.counts.installed} overwritten=${details.counts.overwritten} skipped=${details.counts.skipped} loadedAgents=${details.counts.loadedAgents}${issueText}`;
+  return compactPreview(details, 2000) ?? "pam_registry_compact: no details";
 }

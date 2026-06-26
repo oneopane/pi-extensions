@@ -26,6 +26,8 @@ describe("compact /pam command aliases", () => {
     expect(pamCommandByName("flow")?.usage).toContain("/pam flow");
     expect(pamCommandByName("registry")?.aliases ?? []).toContain("/pam route");
     expect(pamCommandByName("jobs")?.usage).toContain("cancel");
+    expect(pamCommandByName("scratchpad")?.usage).toContain("scratchpad show");
+    expect(pamCommandByName("scratchpad show")?.aliases ?? []).toContain("/pam sp show <id>");
   });
   test("registers pam command handler", () => {
     expect(registerPamHandler()).toBeFunction();
@@ -46,6 +48,21 @@ describe("compact /pam command aliases", () => {
     expect(messages.at(-1)).toContain("No known PAM target 'summarize'");
     expect(messages.at(-1)).toContain("/pam route");
   });
+  test("/pam scratchpad show routes to compact scratchpad introspection", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pam-commands-scratchpad-"));
+    process.env.PAM_STORE_DIR = join(root, "store");
+    process.env.PAM_LOG_DIR = join(root, "logs");
+    process.chdir(root);
+    const handler = registerPamHandler();
+    const messages: string[] = [];
+    await handler("scratchpad show flow-missing", ctx(messages));
+    expect(messages.at(-1)).toContain("PAM scratchpad show missing");
+    expect(messages.at(-1)).toContain("programRun=flow-missing");
+
+    await handler("sp", ctx(messages));
+    expect(messages.at(-1)).toContain("Usage: /pam scratchpad show");
+  });
+
   test("/pam doctor and pam:doctor use compact doctor", async () => {
     const root = await mkdtemp(join(tmpdir(), "pam-commands-doctor-"));
     process.env.PAM_STORE_DIR = join(root, "store");

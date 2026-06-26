@@ -7,7 +7,10 @@ import { JsonMeshStoreBackend, MeshStore } from "../src/store";
 import { reloadRegistry } from "../src/registry";
 import { serviceContext } from "../src/services";
 import { registerFacadeTools } from "../src/facade/registerFacadeTools";
+import { pamArtifactsFacadeService } from "../src/facade/artifactsFacade";
 import { pamScratchpadFacadeService } from "../src/facade/scratchpadFacade";
+import { getPamStore } from "../src/registerSupport";
+import { ensureTypedAgentFixture } from "./helpers";
 
 const sdkUrl = pathToFileURL(join(import.meta.dir, "..", "src", "sdk.ts")).href;
 
@@ -38,12 +41,72 @@ describe("pam_scratchpad facade", () => {
     const c = await ctx();
     const preview = await pamScratchpadFacadeService(c, { action: "preview", source, policy: "read-only" });
     expect(preview.content[0].text).toContain("preview ok");
+    expect(preview.content[0].text).toContain(`sourceHash=${(preview.details as any).sourceHash}`);
+    expect(preview.content[0].text).toContain(`previewHash=${(preview.details as any).sourceHash}`);
     expect((preview.details as any).contractVersion).toBe("pam.scratchpad.v1");
+    expect((preview.details as any).issues).toEqual([]);
+    expect((preview.details as any).next.length).toBeLessThanOrEqual(3);
     expect((preview.details as any).agents).toEqual(["scratch-agent"]);
 
     const run = await pamScratchpadFacadeService(c, { action: "run", source, input: { task: "x" }, previewHash: (preview.details as any).sourceHash });
     expect((run.details as any).contractVersion).toBe("pam.scratchpad.v1");
     expect((run.details as any).status).toBe("succeeded");
+    expect((run.details as any).issues).toEqual([]);
     expect((run.details as any).programRunId).toBeString();
+    expect((run.details as any).finalOutputPreview).toContain('"summary": "ok"');
+    expect((run.details as any).next[0]).toMatchObject({ tool: "pam_scratchpad", action: "show", id: (run.details as any).programRunId });
+    expect((run.details as any).next[1]).toMatchObject({ tool: "pam_artifacts", action: "run-evidence", id: (run.details as any).programRunId, idKind: "programRunId" });
+    expect(run.content[0].text).toContain(`sourceHash=${(preview.details as any).sourceHash}`);
+    expect(run.content[0].text).toContain('"summary": "ok"');
+
+    const show = await pamScratchpadFacadeService(c, { action: "show", programRunId: (run.details as any).programRunId });
+    expect((show.details as any).status).toBe("succeeded");
+    expect((show.details as any).finalOutputPreview).toContain('"summary": "ok"');
+    expect((show.details as any).finalOutputRefs.length).toBeGreaterThan(0);
+    expect(show.content[0].text).toContain("PAM scratchpad show succeeded");
+
+    const evidence = await pamArtifactsFacadeService(c, { action: "run-evidence", programRunId: (run.details as any).programRunId } as any);
+    expect((evidence.details as any).status).toBe("ok");
+    expect((evidence.details as any).payload.counts.programEvents).toBeGreaterThan(0);
+    expect((evidence.details as any).finalOutputRefs.length).toBeGreaterThan(0);
+    expect((evidence.details as any).issues.some((issue: any) => issue.code === "target-not-found")).toBe(false);
+  });
+
+  test("streams scratchpad run progress as partial facade updates", async () => {
+    const c = await ctx();
+    const preview = await pamScratchpadFacadeService(c, { action: "preview", source, policy: "read-only" });
+    const partials: any[] = [];
+
+    const run = await pamScratchpadFacadeService(c, { action: "run", source, input: { task: "x" }, previewHash: (preview.details as any).sourceHash }, { onUpdate: update => partials.push(update) });
+
+    expect((run.details as any).status).toBe("succeeded");
+    expect(partials.length).toBeGreaterThanOrEqual(3);
+    expect(partials[0].details).toMatchObject({ action: "run", partial: true, status: "running", programRunId: (run.details as any).programRunId });
+    expect(partials.some(update => String(update.content?.[0]?.text ?? "").includes("PAM scratchpad running"))).toBe(true);
+    expect(partials.some(update => String(update.content?.[0]?.text ?? "").includes("▶ go"))).toBe(true);
+    expect(partials.at(-1).details).toMatchObject({ final: true, status: "succeeded", programRunId: (run.details as any).programRunId });
+  });
+
+  test("registered pam_scratchpad tool forwards Pi onUpdate partials", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pam-scratchpad-tool-progress-"));
+    const previousStoreDir = process.env.PAM_STORE_DIR;
+    process.env.PAM_STORE_DIR = join(root, "store");
+    try {
+      await ensureTypedAgentFixture(getPamStore(), { agentId: "scratch-agent", role: "test", model: "anthropic/test" });
+      const tools: Record<string, any> = {};
+      registerFacadeTools({ registerTool(tool: any) { tools[tool.name] = tool; } } as any);
+      const partials: any[] = [];
+
+      const result = await tools.pam_scratchpad.execute("tool-call-1", { action: "run", source, input: { task: "x" } }, undefined, (update: any) => partials.push(update), {});
+
+      expect(result.details.status).toBe("succeeded");
+      expect(partials.length).toBeGreaterThanOrEqual(2);
+      expect(partials[0].details.status).toBe("running");
+      expect(partials.some(update => String(update.content?.[0]?.text ?? "").includes("PAM scratchpad running"))).toBe(true);
+      expect(partials.at(-1).details).toMatchObject({ final: true, status: "succeeded", programRunId: result.details.programRunId });
+    } finally {
+      if (previousStoreDir === undefined) delete process.env.PAM_STORE_DIR;
+      else process.env.PAM_STORE_DIR = previousStoreDir;
+    }
   });
 });

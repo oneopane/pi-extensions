@@ -9,6 +9,7 @@ describe("compact facade renderers", () => {
     const samples: Array<[string, string, any, string[]]> = [
       ["pam_run", "agent", { status: "succeeded", target: "agent-a", runId: "run-1", invocationId: "inv-1" }, ["status=succeeded", "target=agent-a", "run=run-1"]],
       ["pam_flow", "agent", { status: "succeeded", sourceHash: "abcdef1234567890", agents: ["agent-a"], flowShape: ["call"] }, ["status=succeeded", "agents=agent-a", "source=abcdef123456"]],
+      ["pam_scratchpad", "agent", { action: "run", status: "succeeded", sourceHash: "abcdef1234567890", programRunId: "flow-1", phases: [{ title: "Research" }], childInvocationRefs: [{ agentId: "scout", status: "succeeded", runId: "run-1" }], inlineAgentRefs: [{ localId: "scout", agentId: "pam-scratchpad-inline-abc-scout", policy: "read-only" }], finalOutputPreview: "{ ok: true }" }, ["status=succeeded", "action=run", "programRun=flow-1", "children=1", "source=abcdef123456"]],
       ["pam_jobs", "bg", { status: "ok", action: "show", lifecycleStatus: "running", backgroundId: "bg-1", jobs: [{ id: "bg-1" }] }, ["status=ok", "action=show", "id=bg-1", "jobs=1"]],
       ["pam_doctor", "status", { scope: "all", severity: "warning", counts: { ok: 1, info: 2, warning: 1, error: 0 } }, ["severity=warning", "warnings=1"]],
       ["pam_artifacts", "artifact", { status: "ok", action: "query-artifact", payload: { id: "item-1", found: [{ id: "item-1" }] }, issues: [], artifactRefs: [] }, ["status=ok", "found=1", "id=item-1"]],

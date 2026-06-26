@@ -80,6 +80,8 @@ export async function compileEffectivePolicy(store: MeshStore, request: PamRunAg
   const toolMode = executionPolicy.tools ?? "normal";
   const availableTools = executionPolicy.availableTools;
   const runtimeGuards = [
+    { ruleId: "PAM-JOBS-UNSAFE-CHILD-ACTION", severity: "critical" as const, reason: "PAM policy blocks mutating or unknown pam_jobs actions in child sessions." },
+    { ruleId: "PAM-TOOL-RECURSIVE-ORCHESTRATION", severity: "critical" as const, reason: "PAM policy blocks recursive orchestration tools in child sessions." },
     { ruleId: "PAM-TOOL-BASH-RM-RF", severity: "critical" as const, reason: "PAM policy blocks broad recursive remove commands." },
     { ruleId: "PAM-TOOL-SECRET-FILE", severity: "error" as const, reason: "PAM policy blocks direct writes to .env files." },
     { ruleId: "PAM-FS-DENY-GLOB", severity: "error" as const, reason: "PAM policy blocks paths matching filesystem denyGlobs." },

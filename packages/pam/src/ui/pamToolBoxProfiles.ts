@@ -16,7 +16,7 @@ export function toolFamilyFor(name?: string, label?: string): PamToolFamily {
   if (/artifact|artifacts|ref_/.test(id)) return "artifact";
   if (/registry|list_agents|show_agent|list_prompts|show_prompt|list_policies|show_policy|reload_registry|create_agent|edit_agent|approve_agent/.test(id)) return "registry";
   if (/pam_jobs|spawn_agent|agent_status|await_agent|interrupt_agent|resume_agent|background/.test(id)) return "bg";
-  if (/pam_flow|pam_run|call_agent|run_agent|run_typed|run_composite|run_parallel|chain_agents|dispatch_task/.test(id)) return "agent";
+  if (/pam_scratchpad|pam_flow|pam_run|call_agent|run_agent|run_typed|run_composite|run_parallel|chain_agents|dispatch_task/.test(id)) return "agent";
   if (/status|queue|run_show|agents/.test(id)) return "status";
   return "tool";
 }

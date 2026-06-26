@@ -3,6 +3,7 @@ import { buildPamWorkflowPreview } from "../workflows/preview";
 import { createWorkflowCompositeDraft } from "../workflows/draftComposite";
 import { runPamWorkflowTypeScript } from "../workflows/tsRunner";
 import type { ServiceContext } from "../services";
+import { compactIssue, compactNextSteps, PAM_COMPACT_CONTRACT_VERSION } from "./contracts";
 import type { PamFacadeToolResult, PamFlowParams } from "./types";
 
 type PamFlowFacadeParams = PamFlowParams & { mockSource?: string; previewHash?: string; sourceHash?: string };
@@ -16,9 +17,24 @@ function text(previewOrRun: any): string {
   return `PAM flow preview ${p.ok ? "ok" : "has issues"}\nagents=${p.agents.join(",") || "none"} shape=${p.flowShape.join("→") || "unknown"}${p.warnings.length ? `\nwarnings=${p.warnings.length}` : ""}${p.validation.diagnostics.length ? `\ndiagnostics=${p.validation.diagnostics.length}` : ""}`;
 }
 
-function compileFailedResult(compiled: NaturalWorkflowCompileResult, action: string): PamFacadeToolResult {
+function decorateDetails(details: any): any {
+  const issues = [...(Array.isArray(details.issues) ? details.issues : [])];
+  for (const diagnostic of details.diagnostics ?? details.validation?.diagnostics ?? []) {
+    if (diagnostic.severity === "error" || diagnostic.severity === "warning") issues.push(compactIssue(diagnostic.severity, diagnostic.code ?? "workflow-diagnostic", diagnostic.message ?? "Workflow diagnostic", { details: diagnostic }));
+  }
+  if (details.error) issues.push(compactIssue("error", "workflow-error", String(details.error)));
+  const next = compactNextSteps(details.next ?? (details.requiredAction === "preview" ? [{ tool: "pam_flow", action: "preview", description: "Preview and validate the generated workflow before running." }] : []));
+  return { ...details, issues, next };
+}
+
+function envelope(textValue: string, details: any, action: PamFlowParams["action"]): PamFacadeToolResult {
+  const decorated = decorateDetails({ contractVersion: PAM_COMPACT_CONTRACT_VERSION, tool: "pam_flow", action, ...details });
+  return { content: [{ type: "text", text: textValue }], details: decorated };
+}
+
+function compileFailedResult(compiled: NaturalWorkflowCompileResult, action: PamFlowParams["action"]): PamFacadeToolResult {
   const message = compiled.diagnostics.map(diagnostic => diagnostic.message).join("; ") || "Natural workflow compilation failed.";
-  return { content: [{ type: "text", text: `PAM flow ${action} failed: ${message}` }], details: { status: "failed", compiler: compiled, diagnostics: compiled.diagnostics } };
+  return envelope(`PAM flow ${action} failed: ${message}`, { status: "failed", compiler: compiled, diagnostics: compiled.diagnostics }, action);
 }
 
 async function sourceFor(ctx: ServiceContext, params: PamFlowFacadeParams): Promise<{ source: string; compiler?: NaturalWorkflowCompileResult; failure?: PamFacadeToolResult }> {
@@ -34,7 +50,7 @@ function naturalRunNeedsPreview(params: PamFlowFacadeParams): boolean {
 
 function previewRequiredResult(): PamFacadeToolResult {
   const error = "Natural workflow run requires a validated preview first. Run pam_flow with action=preview, then retry with approval=allow-ephemeral or the returned sourceHash as previewHash.";
-  return { content: [{ type: "text", text: `PAM flow run blocked: ${error}` }], details: { status: "blocked", error, requiredAction: "preview" } };
+  return envelope(`PAM flow run blocked: ${error}`, { status: "blocked", error, requiredAction: "preview" }, "run");
 }
 
 export async function pamFlowFacadeService(ctx: ServiceContext, params: PamFlowFacadeParams): Promise<PamFacadeToolResult> {
@@ -45,11 +61,11 @@ export async function pamFlowFacadeService(ctx: ServiceContext, params: PamFlowF
 
   if (params.action === "draft") {
     const result = await createWorkflowCompositeDraft(ctx, { source, name: params.name, description: `Generated PAM workflow draft from ${params.mode} spec`, saveToRegistry: true });
-    return { content: [{ type: "text", text: result.ok ? `PAM flow draft created: ${result.revision.revisionId} agent=${result.revision.agentId} status=${result.revision.status} approval=required` : `PAM flow draft validation failed: ${result.validation.diagnostics.length} diagnostic(s)` }], details: { ...result, compiler: resolved.compiler } };
+    return envelope(result.ok ? `PAM flow draft created: ${result.revision.revisionId} agent=${result.revision.agentId} status=${result.revision.status} approval=required` : `PAM flow draft validation failed: ${result.validation.diagnostics.length} diagnostic(s)`, { ...result, compiler: resolved.compiler }, "draft");
   }
   if (params.action === "preview") {
     const preview = await buildPamWorkflowPreview(ctx, source);
-    return { content: [{ type: "text", text: text(preview) }], details: { ...preview, source, compiler: resolved.compiler } };
+    return envelope(text(preview), { ...preview, source, compiler: resolved.compiler }, "preview");
   }
   if (params.action === "run") {
     const marker = params.previewHash ?? params.sourceHash;
@@ -57,11 +73,11 @@ export async function pamFlowFacadeService(ctx: ServiceContext, params: PamFlowF
       const preview = await buildPamWorkflowPreview(ctx, source);
       if (preview.sourceHash !== marker) {
         const error = `Natural workflow previewHash mismatch: expected ${marker}, got ${preview.sourceHash}. Preview again before running.`;
-        return { content: [{ type: "text", text: `PAM flow run blocked: ${error}` }], details: { status: "blocked", error, preview, compiler: resolved.compiler } };
+        return envelope(`PAM flow run blocked: ${error}`, { status: "blocked", error, preview, compiler: resolved.compiler }, "run");
       }
     }
     const result = await runPamWorkflowTypeScript(ctx, source, { input: params.input, timeoutMs: params.timeoutMs, workflowId: params.name });
-    return { content: [{ type: "text", text: text(result) }], details: { ...result, compiler: resolved.compiler } };
+    return envelope(text(result), { ...result, compiler: resolved.compiler }, "run");
   }
   throw new Error(`Unsupported pam_flow action: ${params.action}`);
 }

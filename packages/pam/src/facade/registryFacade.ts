@@ -23,6 +23,10 @@ function envelope(action: string, kind: string, result: unknown): PamFacadeToolR
   return { content: [{ type: "text", text: compactRegistryText(details) }], details };
 }
 
+function issueResult(code: string, message: string): { errors: Array<{ severity: "error"; code: string; message: string }> } {
+  return { errors: [{ severity: "error", code, message }] };
+}
+
 export async function pamRegistryFacadeService(ctx: ServiceContext, params: PamRegistryFacadeParams): Promise<PamFacadeToolResult> {
   const kind = params.kind ?? "agent";
   if (params.action === "reload") {
@@ -38,12 +42,16 @@ export async function pamRegistryFacadeService(ctx: ServiceContext, params: PamR
     return envelope("list", kind, result);
   }
   if (params.action === "show") {
-    if (!params.id) throw new Error("pam_registry action 'show' requires id");
-    const result = kind === "prompt" ? await showTypedRegistryPromptService(ctx, params.id) : kind === "policy" ? await showTypedRegistryPolicyService(ctx, params.id) : await showTypedRegistryAgentService(ctx, params.id);
-    return envelope("show", kind, result);
+    if (!params.id) return envelope("show", kind, issueResult("missing-id", "pam_registry_compact action 'show' requires id."));
+    try {
+      const result = kind === "prompt" ? await showTypedRegistryPromptService(ctx, params.id) : kind === "policy" ? await showTypedRegistryPolicyService(ctx, params.id) : await showTypedRegistryAgentService(ctx, params.id);
+      return envelope("show", kind, result);
+    } catch (error) {
+      return envelope("show", kind, issueResult("unknown-definition", error instanceof Error ? error.message : String(error)));
+    }
   }
   if (params.action === "validate") {
-    if (!params.sourcePath) throw new Error("pam_registry action 'validate' requires sourcePath");
+    if (!params.sourcePath) return envelope("validate", kind, issueResult("missing-source-path", "pam_registry_compact action 'validate' requires sourcePath."));
     const result = await validateTypedRegistryDefinitionService(ctx, params.sourcePath);
     return envelope("validate", kind, result);
   }
@@ -53,7 +61,7 @@ export async function pamRegistryFacadeService(ctx: ServiceContext, params: PamR
   }
   if (params.action === "install-starter-pack") {
     const packId = params.packId ?? params.id;
-    if (!packId) throw new Error("pam_registry action 'install-starter-pack' requires packId");
+    if (!packId) return envelope("install-starter-pack", "starter-pack", issueResult("missing-pack-id", "pam_registry_compact action 'install-starter-pack' requires packId."));
     const result = await installStarterPackService(ctx, { packId, projectRoot: params.projectRoot ?? params.cwd, overwrite: params.overwrite });
     return envelope("install-starter-pack", "starter-pack", result);
   }

@@ -16,13 +16,17 @@ async function tempContext() {
   return serviceContext(store);
 }
 
+function hasAction(schema: any, action: string): boolean {
+  return (schema.anyOf ?? schema.oneOf ?? []).some((variant: any) => variant.properties?.action?.const === action);
+}
+
 describe("compact facade schemas", () => {
   test("exports compact tool schemas", () => {
-    expect(PamRunParams.properties.target).toBeTruthy();
-    expect(PamFlowParams.properties.action).toBeTruthy();
-    expect(PamJobsParams.properties.action).toBeTruthy();
+    expect((PamRunParams as any).anyOf?.some((variant: any) => variant.properties?.target)).toBe(true);
+    expect(hasAction(PamFlowParams, "preview")).toBe(true);
+    expect(hasAction(PamJobsParams, "show")).toBe(true);
     expect(PamDoctorParams.properties.scope).toBeTruthy();
-    expect(PamArtifactsParams.properties.action).toBeTruthy();
+    expect(hasAction(PamArtifactsParams, "run-evidence")).toBe(true);
   });
 });
 
@@ -34,14 +38,20 @@ describe("pam_jobs facade", () => {
     expect((result.details as any).contractVersion).toBe("pam.compact.v1");
     expect((result.details as any).tool).toBe("pam_jobs");
     expect((result.details as any).action).toBe("list");
+    expect((result.details as any).issues).toEqual([]);
+    expect((result.details as any).next.length).toBeLessThanOrEqual(3);
     expect((result.details as any).jobs).toBeArray();
+    expect(result.content[0].text).toContain("queue: empty");
   });
 
-  test("requires ids for job-specific actions", async () => {
+  test("returns compact issue envelopes for missing ids", async () => {
     const ctx = await tempContext();
-    await expect(pamJobsFacadeService(ctx, { action: "await" })).rejects.toThrow("requires id");
-    await expect(pamJobsFacadeService(ctx, { action: "logs" })).rejects.toThrow("requires id");
-    await expect(pamJobsFacadeService(ctx, { action: "cancel" })).rejects.toThrow("requires id");
+    for (const action of ["await", "logs", "cancel"] as const) {
+      const result = await pamJobsFacadeService(ctx, { action } as any);
+      expect((result.details as any).status).toBe("issues");
+      expect((result.details as any).issues[0].code).toBe("missing-id");
+      expect((result.details as any).next).toEqual([]);
+    }
   });
 
   test("status supports taskId lookup", async () => {

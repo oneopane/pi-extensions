@@ -64,6 +64,23 @@ describe("scratchpad runner", () => {
     expect(terminals[0].eventType).toBe("pam.program_run.completed");
   });
 
+  test("warns on full child result handoff and supports ctx.outputOnly", async () => {
+    const c = await ctx();
+    const source = `export default async function run(ctx) {
+      const first = await ctx.agent("agent-a", { task: "x" }, { label: "first" });
+      const unsafe = await ctx.agent("agent-b", { task: "review", first }, { label: "unsafe" });
+      const safeInput = ctx.outputOnly(first);
+      const safe = await ctx.agent("agent-b", { task: "safe", first: safeInput }, { label: "safe" });
+      return { status: safe.status, safeInput, unsafe: unsafe.output, safe: safe.output };
+    }`;
+    const result = await runPamScratchpad(c, source, { policy: "read-only" });
+    expect(result.status).toBe("succeeded");
+    expect((result.output as any).safeInput).toEqual({ summary: "ok" });
+    const events = await new MeshStoreExecutionLog(c.store).read({ programRunId: result.programRunId! });
+    const warningEvents = events.filter(event => event.eventType === "pam.observation.created" && String((event.payload as any).summary ?? "").includes("full child result"));
+    expect(warningEvents).toHaveLength(1);
+  });
+
   test("defines inline scratchpad agents and calls them through PAM runtime", async () => {
     const c = await ctx([]);
     const source = `export default async function run(ctx) {

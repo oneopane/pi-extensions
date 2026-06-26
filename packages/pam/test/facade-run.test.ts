@@ -36,6 +36,8 @@ describe("pam_run facade", () => {
     expect((result.details as any).tool).toBe("pam_run");
     expect((result.details as any).action).toBe("run");
     expect((result.details as any).status).toBe("succeeded");
+    expect((result.details as any).issues).toEqual([]);
+    expect((result.details as any).next.length).toBeLessThanOrEqual(3);
     expect((result.details as any).finalOutputPreview).toContain('"summary": "ok"');
     expect((result.details as any).policyRef.id).toBe("read-only");
   });
@@ -58,11 +60,14 @@ describe("pam_run facade", () => {
     expect((bg.details as any).processJobRef.kind).toBe("process-axi");
     expect((bg.details as any).logRefs.some((ref: any) => ref.kind === "processLog")).toBe(true);
     expect((bg.details as any).next.map((step: any) => step.action)).toContain("logs");
-    expect((bg.details as any).next.map((step: any) => step.action)).toContain("cancel");
+    expect((bg.details as any).next).toHaveLength(3);
   });
 
-  test("unknown target fails clearly", async () => {
+  test("unknown target returns compact issue envelope", async () => {
     const ctx = await setup();
-    await expect(pamRunFacadeService(ctx, { target: "missing", input: "x" })).rejects.toThrow("Unknown PAM target");
+    const result = await pamRunFacadeService(ctx, { target: "missing", input: "x" });
+    expect((result.details as any).status).toBe("issues");
+    expect((result.details as any).issues[0].code).toBe("unknown-target");
+    expect((result.details as any).next.map((step: any) => step.tool)).toEqual(["pam_registry_compact", "pam_registry_compact"]);
   });
 });

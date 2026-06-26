@@ -4,9 +4,9 @@ import type { Json, JsonSchema } from "../types";
 
 export const PAM_SCRATCHPAD_CONTRACT_VERSION = "pam.scratchpad.v1" as const;
 
-export type PamScratchpadAction = "preview" | "run";
+export type PamScratchpadAction = "preview" | "run" | "show";
 export type PamScratchpadStatus = "succeeded" | "failed" | "blocked" | "timeout" | "cancelled" | "output_invalid";
-export type PamScratchpadOperationKind = "defineAgent" | "agent" | "parallel" | "pipeline" | "phase" | "log" | "evidence" | "evidenceRefs";
+export type PamScratchpadOperationKind = "defineAgent" | "agent" | "parallel" | "pipeline" | "phase" | "log" | "evidence" | "evidenceRefs" | "outputOnly";
 export type PamScratchpadSeverity = "error" | "warning" | "info";
 
 export interface PamScratchpadDiagnostic {
@@ -116,6 +116,27 @@ export interface PamScratchpadRunResult<TOutput = unknown> {
   sourceHash: string;
   programRunId?: string;
   output?: TOutput;
+  resultRef?: string;
+  preview: PamScratchpadPreview;
+  observationRefs: string[];
+  evidenceRefs: string[];
+  childInvocationRefs: PamScratchpadChildInvocationRef[];
+  inlineAgentRefs: PamScratchpadInlineAgentRef[];
+  phases: PamScratchpadPhaseRecord[];
+  logs: PamScratchpadLogRecord[];
+  error?: string;
+}
+
+export interface PamScratchpadProgressEvent<TOutput = unknown> {
+  contractVersion: typeof PAM_SCRATCHPAD_CONTRACT_VERSION;
+  action: "run";
+  partial: true;
+  final?: boolean;
+  status: PamScratchpadStatus | "running";
+  sourceHash: string;
+  programRunId: string;
+  output?: TOutput;
+  resultRef?: string;
   preview: PamScratchpadPreview;
   observationRefs: string[];
   evidenceRefs: string[];
@@ -132,6 +153,7 @@ export interface PamScratchpadRunOptions {
   policy?: string;
   timeoutMs?: number;
   previewHash?: string;
+  onProgress?: (event: PamScratchpadProgressEvent) => void | Promise<void>;
 }
 
 export interface PamScratchpadPreviewOptions {
@@ -149,6 +171,7 @@ export interface PamScratchpadContext<TInput = unknown> {
   log(message: string, metadata?: Json): Promise<PamScratchpadLogRecord>;
   evidence(envelope: PamScratchpadEvidenceEnvelope): Promise<string>;
   evidenceRefs(): string[];
+  outputOnly<TOutput = unknown>(value: unknown): TOutput;
 }
 
 export interface PamScratchpadContextState {
@@ -163,6 +186,11 @@ export interface PamScratchpadContextState {
   phases: PamScratchpadPhaseRecord[];
   logs: PamScratchpadLogRecord[];
   trackedInvocations: Set<string>;
+  handoffWarnings: Set<string>;
+}
+
+export interface PamScratchpadContextHooks {
+  onStateChange?: () => void | Promise<void>;
 }
 
 export type AwaitableScratchpadValue<T = unknown> = T | Promise<T> | FlowCallBuilder<T> | FlowCallResult<T>;

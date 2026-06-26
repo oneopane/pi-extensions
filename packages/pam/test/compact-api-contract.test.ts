@@ -3,11 +3,21 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { registerFacadeTools } from "../src/facade/registerFacadeTools";
 import { PAM_COMPACT_CONTRACT_VERSION } from "../src/facade/contracts";
-import { PamArtifactsParams, PamDoctorParams, PamJobsParams, PamRegistryParams, PamScratchpadParams } from "../src/facade/schemas";
+import { PamArtifactsParams, PamDoctorParams, PamFlowParams, PamJobsParams, PamRegistryParams, PamScratchpadParams } from "../src/facade/schemas";
 
 function constValues(schema: any): string[] {
   const variants = schema?.anyOf ?? schema?.oneOf ?? [];
   return variants.map((item: any) => item.const).filter((value: unknown): value is string => typeof value === "string").sort();
+}
+
+function actionValues(schema: any): string[] {
+  const variants = schema?.anyOf ?? schema?.oneOf ?? [];
+  return variants.map((item: any) => item.properties?.action?.const).filter((value: unknown): value is string => typeof value === "string").sort();
+}
+
+function requiredForAction(schema: any, action: string): string[] {
+  const variants = schema?.anyOf ?? schema?.oneOf ?? [];
+  return variants.find((item: any) => item.properties?.action?.const === action)?.required ?? [];
 }
 
 describe("compact API contract", () => {
@@ -30,16 +40,28 @@ describe("compact API contract", () => {
 
   test("compact v1 constants and action schemas are frozen", () => {
     expect(PAM_COMPACT_CONTRACT_VERSION).toBe("pam.compact.v1");
-    expect(constValues((PamScratchpadParams as any).properties.action)).toEqual(["preview", "run"]);
-    expect(constValues((PamJobsParams as any).properties.action)).toEqual([
+    expect(actionValues(PamScratchpadParams)).toEqual(["preview", "run", "show"]);
+    expect(actionValues(PamFlowParams)).toEqual(["draft", "preview", "run"]);
+    expect(actionValues(PamJobsParams)).toEqual([
       "await", "cancel", "list", "logs", "reconcile", "show"
     ].sort());
-    expect(constValues((PamArtifactsParams as any).properties.action)).toEqual([
-      "audit", "query-artifact", "read-ref", "run-evidence", "schema-validate", "session-excerpt", "session-search", "validate-ref"
+    expect(actionValues(PamArtifactsParams)).toEqual([
+      "audit", "query-artifact", "read-ref", "read-ref", "run-evidence", "run-evidence", "run-evidence", "run-evidence", "run-evidence", "schema-validate", "session-excerpt", "session-search", "validate-ref", "validate-ref", "validate-ref"
     ].sort());
-    expect(constValues((PamRegistryParams as any).properties.action)).toEqual([
+    expect(actionValues(PamRegistryParams)).toEqual([
       "install-starter-pack", "list", "list-starter-packs", "reload", "route", "show", "validate"
     ].sort());
+  });
+
+  test("action-specific compact schemas require fields for side-effecting or target-specific actions", () => {
+    expect(requiredForAction(PamScratchpadParams, "show")).toEqual(expect.arrayContaining(["action", "programRunId"]));
+    expect(requiredForAction(PamJobsParams, "list")).toEqual(["action"]);
+    expect(requiredForAction(PamJobsParams, "show")).toContain("id");
+    expect(requiredForAction(PamJobsParams, "await")).toContain("id");
+    expect(requiredForAction(PamRegistryParams, "show")).toContain("id");
+    expect(requiredForAction(PamRegistryParams, "validate")).toContain("sourcePath");
+    expect(requiredForAction(PamArtifactsParams, "query-artifact")).toEqual(expect.arrayContaining(["action", "artifact", "id"]));
+    expect(requiredForAction(PamArtifactsParams, "session-excerpt")).toEqual(expect.arrayContaining(["action", "path", "aroundLine"]));
   });
 
   test("granular tool guidance points to compact replacements", async () => {

@@ -46,7 +46,7 @@ describe("compact PAM API e2e", () => {
     expect((bg.details as any).backgroundId).toBeTruthy();
     expect((bg.details as any).processJobRef.kind).toBe("process-axi");
     expect((bg.details as any).logRefs.some((ref: any) => ref.kind === "processLog")).toBe(true);
-    for (const action of ["show", "await", "logs", "cancel"]) expect((bg.details as any).next.map((step: any) => step.action)).toContain(action);
+    expect((bg.details as any).next.map((step: any) => step.action)).toEqual(["show", "await", "logs"]);
     const status = await pamJobsFacadeService(ctx, { action: "show", id: (bg.details as any).backgroundId, idKind: "backgroundId" });
     expect((status.details as any).contractVersion).toBe("pam.compact.v1");
     expect((status.details as any).processJobRef.id).toBe((bg.details as any).processJobRef.id);

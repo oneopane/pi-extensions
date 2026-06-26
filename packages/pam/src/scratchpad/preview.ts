@@ -3,7 +3,7 @@ import { listAgentsService, listTypedRegistryAgentsService, type ServiceContext 
 import { validatePamScratchpadTypeScript } from "./validator";
 import { PAM_SCRATCHPAD_CONTRACT_VERSION, type PamScratchpadDiagnostic, type PamScratchpadOperationKind, type PamScratchpadOperationMetadata, type PamScratchpadPreview, type PamScratchpadPreviewOptions } from "./types";
 
-const SCRATCHPAD_OPS = new Set<PamScratchpadOperationKind>(["defineAgent", "agent", "parallel", "pipeline", "phase", "log", "evidence", "evidenceRefs"]);
+const SCRATCHPAD_OPS = new Set<PamScratchpadOperationKind>(["defineAgent", "agent", "parallel", "pipeline", "phase", "log", "evidence", "evidenceRefs", "outputOnly"]);
 
 function loc(source: ts.SourceFile, node: ts.Node) {
   const p = source.getLineAndCharacterOfPosition(node.getStart(source));
@@ -65,13 +65,51 @@ function optionsArgFor(kind: PamScratchpadOperationKind, node: ts.CallExpression
   return undefined;
 }
 
+function unwrapAwaitOrParens(expr: ts.Expression | undefined): ts.Expression | undefined {
+  let current = expr;
+  while (current && (ts.isAwaitExpression(current) || ts.isParenthesizedExpression(current))) current = current.expression;
+  return current;
+}
+
+function isCtxMemberCall(expr: ts.Expression | undefined, member: PamScratchpadOperationKind): boolean {
+  const unwrapped = unwrapAwaitOrParens(expr);
+  return !!unwrapped && ts.isCallExpression(unwrapped) && ctxMember(unwrapped.expression) === member;
+}
+
+function isAgentResultInitializer(expr: ts.Expression | undefined): boolean {
+  const unwrapped = unwrapAwaitOrParens(expr);
+  if (!unwrapped || !ts.isCallExpression(unwrapped)) return false;
+  if (ctxMember(unwrapped.expression) === "agent") return true;
+  if (ts.isPropertyAccessExpression(unwrapped.expression) && unwrapped.expression.name.text === "run") return isCtxMemberCall(unwrapped.expression.expression, "agent");
+  return false;
+}
+
+function expressionUsesFullAgentResult(expr: ts.Expression | undefined, agentResultVariables: Set<string>): boolean {
+  const unwrapped = unwrapAwaitOrParens(expr);
+  if (!unwrapped) return false;
+  if (ts.isIdentifier(unwrapped)) return agentResultVariables.has(unwrapped.text);
+  if (ts.isPropertyAccessExpression(unwrapped)) return false;
+  if (isCtxMemberCall(unwrapped, "outputOnly")) return false;
+  if (ts.isObjectLiteralExpression(unwrapped)) {
+    return unwrapped.properties.some(prop => {
+      if (ts.isShorthandPropertyAssignment(prop)) return agentResultVariables.has(prop.name.text);
+      if (ts.isPropertyAssignment(prop)) return expressionUsesFullAgentResult(prop.initializer, agentResultVariables);
+      return false;
+    });
+  }
+  if (ts.isArrayLiteralExpression(unwrapped)) return unwrapped.elements.some(element => expressionUsesFullAgentResult(element, agentResultVariables));
+  return false;
+}
+
 export async function buildPamScratchpadPreview(ctx: ServiceContext, sourceText: string, options: PamScratchpadPreviewOptions = {}): Promise<PamScratchpadPreview> {
   const validation = validatePamScratchpadTypeScript(sourceText);
   const source = ts.createSourceFile("pam-scratchpad.ts", sourceText, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
   const operations: PamScratchpadOperationMetadata[] = [];
   const warnings: PamScratchpadDiagnostic[] = [];
+  const agentResultVariables = new Set<string>();
 
   function visit(node: ts.Node): void {
+    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && isAgentResultInitializer(node.initializer)) agentResultVariables.add(node.name.text);
     if (ts.isCallExpression(node)) {
       const kind = ctxMember(node.expression);
       if (kind) {
@@ -82,6 +120,7 @@ export async function buildPamScratchpadPreview(ctx: ServiceContext, sourceText:
           operation.inline = kind === "defineAgent" || Boolean(node.arguments[0] && ts.isObjectLiteralExpression(node.arguments[0]));
           operation.dynamic = !agentId;
           if (!agentId) warnings.push({ severity: "warning", code: "dynamic_agent", message: `ctx.${kind} uses a dynamic agent id; registry existence cannot be checked.`, ...loc(source, node) });
+          if (kind === "agent" && expressionUsesFullAgentResult(node.arguments[1], agentResultVariables)) warnings.push({ severity: "warning", code: "full_child_result_handoff", message: "ctx.agent input appears to include a full child result object; pass child.output or ctx.outputOnly(child) to avoid raw metadata and prompt/policy bloat.", ...loc(source, node) });
           operation.policy = inlineAgentPolicyFor(kind, node);
         }
         const opts = optionsArgFor(kind, node);

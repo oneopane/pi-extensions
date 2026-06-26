@@ -1,6 +1,6 @@
 import { agentStatusService, awaitAgentService, interruptAgentService, queueListService, statusSnapshotService, type ServiceContext } from "../services";
 import { readPamProcessLogTail } from "../core/executor/processAxiLifecycle";
-import { compactJobText, normalizeJobContract, normalizeJobsListContract } from "./contracts";
+import { compactIssue, compactJobText, normalizeJobContract, normalizeJobsListContract } from "./contracts";
 import type { PamFacadeToolResult, PamJobsParams } from "./types";
 
 function idFields(params: PamJobsParams): Record<string, unknown> {
@@ -21,8 +21,11 @@ function resultEnvelope(action: string, result: unknown, overrides: Parameters<t
   return { content: [{ type: "text", text: compactJobText(details) }], details };
 }
 
-function requireId(action: string, params: PamJobsParams): void {
-  if (!params.id) throw new Error(`pam_jobs action '${action}' requires id`);
+function missingIdEnvelope(action: string): PamFacadeToolResult {
+  return resultEnvelope(action, { status: "blocked" }, {
+    status: "issues",
+    issues: [compactIssue("error", "missing-id", `pam_jobs action '${action}' requires id.`)]
+  });
 }
 
 export async function pamJobsFacadeService(ctx: ServiceContext, params: PamJobsParams): Promise<PamFacadeToolResult> {
@@ -33,7 +36,7 @@ export async function pamJobsFacadeService(ctx: ServiceContext, params: PamJobsP
     return { content: [{ type: "text", text: compactJobText(details) }], details };
   }
 
-  requireId(action, params);
+  if (!params.id) return missingIdEnvelope(action);
 
   if (action === "show" || action === "reconcile") {
     const result = await agentStatusService(ctx, { ...idFields(params), includeResult: params.includeResult, maxResultBytes: params.maxResultBytes } as any);

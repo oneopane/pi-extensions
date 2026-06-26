@@ -31,9 +31,10 @@ describe("scratchpad preview", () => {
       const a = await ctx.agent("agent-a", { task: ctx.input.task }, { policy: "read-only", label: "known" });
       const p = await ctx.parallel({ missing: () => ctx.agent("missing-agent", { task: "x" }, { label: "missing" }) });
       const pipe = await ctx.pipeline([{ task: "p" }], item => ctx.agent("agent-a", { task: item.task }));
+      const only = ctx.outputOnly(a);
       await ctx.log("done");
       await ctx.evidence({ summary: "e", refs: ["artifact:e"] });
-      return { inline, a, p, pipe };
+      return { inline, a, p, pipe, only };
     }`;
     const preview = await buildPamScratchpadPreview(c, source, { policy: "repo-edit" });
     expect(preview.contractVersion).toBe("pam.scratchpad.v1");
@@ -48,6 +49,7 @@ describe("scratchpad preview", () => {
     expect(preview.flowShape).toContain("phase");
     expect(preview.flowShape).toContain("log");
     expect(preview.flowShape).toContain("evidence");
+    expect(preview.flowShape).toContain("outputOnly");
     expect(preview.warnings.some(w => w.code === "missing_agent")).toBe(true);
     expect(preview.ok).toBe(false);
   });
@@ -67,5 +69,17 @@ describe("scratchpad preview", () => {
     const preview = await buildPamScratchpadPreview(c, source);
     expect(preview.warnings.some(w => w.code === "dynamic_agent")).toBe(true);
     expect(preview.agents).toEqual([]);
+  });
+
+  test("warns when a full child result is handed to another agent", async () => {
+    const c = await ctxWithAgent("agent-a");
+    const source = `export default async function run(ctx) {
+      const first = await ctx.agent("agent-a", { task: "x" });
+      const review = await ctx.agent("agent-a", { task: "review", first });
+      const safe = await ctx.agent("agent-a", { task: "safe", first: ctx.outputOnly(first) });
+      return { review, safe };
+    }`;
+    const preview = await buildPamScratchpadPreview(c, source);
+    expect(preview.warnings.filter(w => w.code === "full_child_result_handoff")).toHaveLength(1);
   });
 });

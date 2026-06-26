@@ -4,7 +4,7 @@ import type { PamScratchpadDiagnostic, PamScratchpadValidationResult } from "./t
 
 const BANNED_IDENTIFIERS = new Set(["eval", "Function", "process", "require", "global", "globalThis", "window", "document", "fetch", "XMLHttpRequest", "Bun", "Deno", "Promise", "Date", "Math", "console"]);
 const BANNED_PROPERTY_NAMES = new Set(["constructor", "prototype", "__proto__", ...BANNED_IDENTIFIERS]);
-const ALLOWED_CTX_MEMBERS = new Set(["input", "defineAgent", "agent", "parallel", "pipeline", "phase", "log", "evidence", "evidenceRefs"]);
+const ALLOWED_CTX_MEMBERS = new Set(["input", "defineAgent", "agent", "parallel", "pipeline", "phase", "log", "evidence", "evidenceRefs", "outputOnly"]);
 const RESERVED_CTX_MEMBERS = new Set(["flow", "loop", "worklist"]);
 const ALLOWED_BUILDER_MEMBERS = new Set(["withPolicy", "withArtifacts", "timeout", "run"]);
 const CALLBACK_CTX_MEMBERS = new Set(["parallel", "pipeline"]);

@@ -22,6 +22,8 @@ async function setup() {
 describe("pam_registry compact facade", () => {
   test("reloads, routes, lists, shows, and validates definitions", async () => {
     const { ctx, root, sourcePath } = await setup();
+    const emptyRoute = await pamRegistryFacadeService(ctx, { action: "route" });
+    expect(emptyRoute.content[0].text).toContain("No typed PAM agent definitions.");
     const reload = await pamRegistryFacadeService(ctx, { action: "reload", cwd: root });
     expect(reload.content[0].text).toContain("agents=1");
     const route = await pamRegistryFacadeService(ctx, { action: "route" });
@@ -31,10 +33,15 @@ describe("pam_registry compact facade", () => {
     const show = await pamRegistryFacadeService(ctx, { action: "show", kind: "agent", id: "registry-agent" });
     expect((show.details as any).contractVersion).toBe("pam.compact.v1");
     expect((show.details as any).tool).toBe("pam_registry_compact");
+    expect((show.details as any).issues).toEqual([]);
+    expect((show.details as any).next.length).toBeLessThanOrEqual(3);
+    expect(show.content[0].text.length).toBeLessThan(2000);
     expect((show.details as any).item.id).toBe("registry-agent");
     const validate = await pamRegistryFacadeService(ctx, { action: "validate", sourcePath });
     expect(validate.details).toBeTruthy();
-    await expect(pamRegistryFacadeService(ctx, { action: "show", kind: "agent", id: "missing" })).rejects.toThrow("Unknown typed agent");
+    const missing = await pamRegistryFacadeService(ctx, { action: "show", kind: "agent", id: "missing" });
+    expect((missing.details as any).status).toBe("issues");
+    expect((missing.details as any).issues[0].code).toBe("unknown-definition");
   });
 
   test("lists and installs optional starter packs", async () => {

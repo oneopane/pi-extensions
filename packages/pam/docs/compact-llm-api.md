@@ -40,17 +40,21 @@ The MVP action vocabulary is exactly `list | show | await | logs | cancel | reco
 
 ### `pam_scratchpad`
 
-`pam_scratchpad` uses `contractVersion: "pam.scratchpad.v1"` because scratchpads are an authoring surface with their own preview/run contract, not a compact v1 normalization of an older granular tool.
+`pam_scratchpad` uses `contractVersion: "pam.scratchpad.v1"` because scratchpads are an authoring surface with their own preview/run/show contract, not a compact v1 normalization of an older granular tool.
 
-`preview` returns `ok`, `sourceHash`, extracted `operations`, literal `agents`, `missingAgents`, `policies`, `labels`, `flowShape`, `warnings`, and static `validation`. It never executes source.
+`preview` returns `ok`, `sourceHash`, extracted `operations`, literal `agents`, `missingAgents`, `policies`, `labels`, `flowShape`, `warnings`, and static `validation`. It never executes source. The compact text summary also prints `sourceHash` and a matching `previewHash` hint so LLM callers can pass the guard value without needing hidden details.
 
-`run` revalidates, blocks missing literal non-inline agents, optionally enforces `previewHash`, then runs `export default async function run(ctx)` with `ctx.input`. A run creates one `ProgramRun` and exactly one terminal ProgramRun event at the scratchpad runner boundary. `ctx.defineAgent` and object-form `ctx.agent({ id, instructions, ... })` create scratchpad-local PAM-backed inline agents with durable agent records, optional `outputSchema` structured capture, and `inlineAgentRefs`. String-form `ctx.agent` targets existing PAM typed/composite/freeform agents or previously defined inline agents via `FlowRuntime.call`; `ctx.phase`, `ctx.log`, and `ctx.evidence` lower to durable observations. Raw model/tool output belongs in artifact/context/rawOutput refs, not embedded observation payloads.
+`run` revalidates, blocks missing literal non-inline agents, optionally enforces `previewHash`, then runs `export default async function run(ctx)` with `ctx.input`. A run creates one `ProgramRun`, writes a durable scratchpad result JSON ref, and emits exactly one terminal ProgramRun event at the scratchpad runner boundary. The compact text and details include a bounded `finalOutputPreview` with bulky child `raw` metadata stripped for readability, plus `pam_scratchpad show` and `pam_artifacts run-evidence` next-step hints for the `programRunId`.
+
+`show` accepts `programRunId`, reads the durable scratchpad result ref when available, and returns the terminal status, bounded final-output preview, event refs, child invocation refs, final output refs, and evidence counts without requiring audit/session-log spelunking.
+
+`ctx.defineAgent` and object-form `ctx.agent({ id, instructions, ... })` create scratchpad-local PAM-backed inline agents with durable agent records, optional `outputSchema` structured capture, and `inlineAgentRefs`. String-form `ctx.agent` targets existing PAM typed/composite/freeform agents or previously defined inline agents via `FlowRuntime.call`; `ctx.phase`, `ctx.log`, and `ctx.evidence` lower to durable observations. Use `child.output` or `ctx.outputOnly(child)` when handing one child result to another; preview and runtime warnings flag likely full-result handoffs. Raw model/tool output belongs in artifact/context/rawOutput refs, not embedded observation payloads.
 
 Use scratchpads for one-off multi-step orchestration. Use `pam_flow` when natural-language compilation, reusable workflow drafts, or composite promotion is desired.
 
 ### `pam_artifacts`
 
-All artifact actions return one bounded envelope: `status`, `action`, typed ref arrays (`artifactRefs`, `manifestRefs`, `sessionRefs`, `processLogRefs`, `jjEvidenceRefs`, `workflowArtifactRefs`, `policyRefs`, `finalOutputRefs`), `issues`, `payload`, and `preview`. `run-evidence` resolves by `runId`, `invocationId`, `taskId`, or `backgroundId` and returns only refs already present in PAM store state: manifests, child/session refs, process log refs, policy decisions, durable final-output refs, artifact refs, issues, and counts. It is read-only and does not create jj snapshots, copy workflow artifacts, persist new final-output snapshots, or read arbitrary files.
+All artifact actions return one bounded envelope: `status`, `action`, typed ref arrays (`artifactRefs`, `manifestRefs`, `sessionRefs`, `processLogRefs`, `jjEvidenceRefs`, `workflowArtifactRefs`, `policyRefs`, `finalOutputRefs`), `issues`, `payload`, and `preview`. `run-evidence` resolves by `runId`, `programRunId`, `invocationId`, `taskId`, or `backgroundId` and returns only refs already present in PAM store state and execution events: manifests, child/session refs, process log refs, policy decisions, scratchpad/program terminal-event output refs, durable final-output refs, artifact refs, issues, and counts. It is read-only and does not create jj snapshots, copy workflow artifacts, persist new final-output snapshots, or read arbitrary files.
 
 ### `pam_doctor`
 
@@ -87,7 +91,7 @@ The compiler should favor concise, explainable plans; file-only references for l
 - **full**: expose current granular tools for migration/debugging.
 - **both**: expose compact tools and retain granular tools with guidance that compact tools are preferred.
 
-Rollout can start in `both` mode while tests and guidance settle, but compact v1 is the preferred contract and does not keep aliases for superseded compact action names.
+The default registered model-facing surface is `compact`; set `PAM_TOOL_SURFACE=full` or `PAM_TOOL_SURFACE=both` only for migration, compatibility tests, or advanced debugging. Compact v1 is the preferred contract and does not keep aliases for superseded compact action names.
 
 ## Rollout strategy
 

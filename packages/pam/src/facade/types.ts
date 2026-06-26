@@ -23,15 +23,26 @@ export type PamFlowParams = {
   previewHash?: string;
 };
 
-export type PamScratchpadParams = {
-  action: "preview" | "run";
-  source: string;
-  input?: string | Record<string, unknown> | unknown;
-  name?: string;
-  policy?: string;
-  timeoutMs?: number;
-  previewHash?: string;
-};
+export type PamScratchpadParams =
+  | {
+    action: "preview";
+    source: string;
+    policy?: string;
+  }
+  | {
+    action: "run";
+    source: string;
+    input?: string | Record<string, unknown> | unknown;
+    name?: string;
+    policy?: string;
+    timeoutMs?: number;
+    previewHash?: string;
+  }
+  | {
+    action: "show";
+    programRunId: string;
+    maxBytes?: number;
+  };
 
 export type PamJobsParams = {
   action: "list" | "show" | "await" | "logs" | "cancel" | "reconcile";
@@ -66,6 +77,7 @@ export type PamArtifactsParams = {
   verifySha256?: string;
   sessionPath?: string;
   runId?: string;
+  programRunId?: string;
   outDir?: string;
   schemaPath?: string;
   artifactPath?: string;
