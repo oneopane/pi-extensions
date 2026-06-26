@@ -1,0 +1,11 @@
+{
+  "id": "scratchpads",
+  "name": "PAM Scratchpad Templates",
+  "description": "Optional sourcePath-ready TypeScript scratchpad scaffolds for common multi-step orchestration patterns.",
+  "version": "1.0.0",
+  "files": [
+    { "source": "scratchpads/scout-synthesize.ts.template", "target": "scratchpads/scout-synthesize.ts", "kind": "scratchpad", "description": "Read-only scout then synthesizer handoff pattern." },
+    { "source": "scratchpads/research-implement-validate.ts.template", "target": "scratchpads/research-implement-validate.ts", "kind": "scratchpad", "description": "Research, implementation, and validation closeout scaffold." },
+    { "source": "scratchpads/session-history-analyst.ts.template", "target": "scratchpads/session-history-analyst.ts", "kind": "scratchpad", "description": "Session-history analysis and recommendations scaffold." }
+  ]
+}

@@ -42,9 +42,9 @@ The MVP action vocabulary is exactly `list | show | await | logs | cancel | reco
 
 `pam_scratchpad` uses `contractVersion: "pam.scratchpad.v1"` because scratchpads are an authoring surface with their own preview/run/show contract, not a compact v1 normalization of an older granular tool.
 
-`preview` returns `ok`, `sourceHash`, extracted `operations`, literal `agents`, `missingAgents`, `policies`, `labels`, `flowShape`, `warnings`, and static `validation`. It never executes source. The compact text summary also prints `sourceHash` and a matching `previewHash` hint so LLM callers can pass the guard value without needing hidden details.
+`preview` accepts inline `source` or local `sourcePath`, returns `ok`, `sourceHash`, extracted `operations`, literal `agents`, `missingAgents`, `policies`, `labels`, `flowShape`, `warnings`, and static `validation`. It never executes source. The compact text summary also prints `sourceHash` and a matching `previewHash` hint so LLM callers can pass the guard value without needing hidden details.
 
-`run` revalidates, blocks missing literal non-inline agents, optionally enforces `previewHash`, then runs `export default async function run(ctx)` with `ctx.input`. A run creates one `ProgramRun`, writes a durable scratchpad result JSON ref, and emits exactly one terminal ProgramRun event at the scratchpad runner boundary. The compact text and details include a bounded `finalOutputPreview` with bulky child `raw` metadata stripped for readability, plus `pam_scratchpad show` and `pam_artifacts run-evidence` next-step hints for the `programRunId`.
+`run` accepts inline `source` or local `sourcePath`, revalidates, blocks missing literal non-inline agents, optionally enforces `previewHash`, then runs `export default async function run(ctx)` with `ctx.input`. A run creates one `ProgramRun`, writes a durable scratchpad result JSON ref, and emits exactly one terminal ProgramRun event at the scratchpad runner boundary. The compact text and details include a bounded `finalOutputPreview` with bulky child `raw` metadata stripped for readability, plus `pam_scratchpad show` and `pam_artifacts run-evidence` next-step hints for the `programRunId`.
 
 `show` accepts `programRunId`, reads the durable scratchpad result ref when available, and returns the terminal status, bounded final-output preview, event refs, child invocation refs, final output refs, and evidence counts without requiring audit/session-log spelunking.
 
@@ -62,7 +62,7 @@ All artifact actions return one bounded envelope: `status`, `action`, typed ref 
 
 ### `pam_registry_compact`
 
-Registry actions return the same compact v1 envelope with action-specific `counts`, compact `agents`/`prompts`/`policies`, `item`/`definition` for `show`, `validation` for `validate`, starter-pack summaries for `list-starter-packs`, install/skip/overwrite file reports plus `loadedIds` for `install-starter-pack`, `issues`, and `next` guidance. Starter packs are optional userspace files copied into `.pi/pam`; their roles are not PAM built-ins and are not advertised through `resources_discover`.
+Registry actions return the same compact v1 envelope with action-specific `counts`, compact `agents`/`prompts`/`policies`, `item`/`definition` for `show`, `validation` for `validate`, starter-pack summaries for `list-starter-packs`, install/skip/overwrite file reports plus `loadedIds` for `install-starter-pack`, `issues`, and `next` guidance. Starter packs are optional userspace files copied into `.pi/pam`; their roles and scratchpad templates are not PAM built-ins and are not advertised through `resources_discover`.
 
 ## Mapping to current tool categories
 

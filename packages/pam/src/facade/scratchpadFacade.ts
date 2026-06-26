@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { isAbsolute, resolve } from "node:path";
 import { buildPamScratchpadPreview, createScratchpadSnapshot, PAM_SCRATCHPAD_CONTRACT_VERSION, renderScratchpadText, runPamScratchpad, type PamScratchpadProgressEvent } from "../scratchpad";
 import { executionLogForContext, runEvidenceService, type ServiceContext } from "../services";
 import { compactIssue, compactNextSteps, compactPreview } from "./contracts";
@@ -8,6 +9,46 @@ type ScratchpadAction = PamScratchpadParams["action"];
 type ScratchpadFacadeUpdate = (result: PamFacadeToolResult) => void;
 
 const TERMINAL_PROGRAM_EVENTS = new Set(["pam.program_run.completed", "pam.program_run.failed", "pam.program_run.cancelled"]);
+
+type ScratchpadSourceResolution = { source: string; sourcePath?: string } | { error: string; sourcePath?: string };
+
+function scratchpadSourcePath(ctx: ServiceContext, sourcePath: string): string {
+  return isAbsolute(sourcePath) ? sourcePath : resolve(ctx.store.cwd, sourcePath);
+}
+
+async function resolveScratchpadSource(ctx: ServiceContext, params: Extract<PamScratchpadParams, { action: "preview" | "run" }>): Promise<ScratchpadSourceResolution> {
+  if (typeof params.source === "string" && params.source.trim()) return { source: params.source, sourcePath: params.sourcePath ? scratchpadSourcePath(ctx, params.sourcePath) : undefined };
+  if (!params.sourcePath) return { error: "pam_scratchpad preview/run requires either source or sourcePath." };
+  const path = scratchpadSourcePath(ctx, params.sourcePath);
+  try {
+    return { source: await readFile(path, "utf8"), sourcePath: path };
+  } catch (error) {
+    return { error: `Could not read scratchpad sourcePath ${path}: ${error instanceof Error ? error.message : String(error)}`, sourcePath: path };
+  }
+}
+
+function sourceErrorPreview(message: string) {
+  return {
+    contractVersion: PAM_SCRATCHPAD_CONTRACT_VERSION,
+    ok: false,
+    sourceHash: "",
+    operations: [],
+    agents: [],
+    inlineAgents: [],
+    missingAgents: [],
+    policies: [],
+    labels: [],
+    flowShape: [],
+    warnings: [],
+    validation: { ok: false, sourceHash: "", diagnostics: [{ severity: "error", code: "scratchpad-source", message }] }
+  };
+}
+
+function sourceErrorResult(action: "preview" | "run", message: string, sourcePath?: string): Record<string, unknown> {
+  const preview = sourceErrorPreview(message);
+  if (action === "preview") return { ...preview, sourcePath };
+  return { contractVersion: PAM_SCRATCHPAD_CONTRACT_VERSION, status: "failed", sourceHash: "", sourcePath, preview, observationRefs: [], evidenceRefs: [], childInvocationRefs: [], inlineAgentRefs: [], phases: [], logs: [], error: message };
+}
 
 function previewValue(value: unknown, depth = 0): unknown {
   if (depth > 4) return "[MaxDepth]";
@@ -314,8 +355,16 @@ function envelope(result: any, action: ScratchpadAction): PamFacadeToolResult {
 }
 
 export async function pamScratchpadFacadeService(ctx: ServiceContext, params: PamScratchpadParams, options: { onUpdate?: ScratchpadFacadeUpdate } = {}): Promise<PamFacadeToolResult> {
-  if (params.action === "preview") return envelope(await buildPamScratchpadPreview(ctx, params.source, { policy: params.policy }), "preview");
-  if (params.action === "run") return envelope(await runPamScratchpad(ctx, params.source, { input: params.input, name: params.name, policy: params.policy, timeoutMs: params.timeoutMs, previewHash: params.previewHash, onProgress: (progress: PamScratchpadProgressEvent) => options.onUpdate?.(envelope(progress, "run")) }), "run");
+  if (params.action === "preview") {
+    const resolved = await resolveScratchpadSource(ctx, params);
+    if ("error" in resolved) return envelope(sourceErrorResult("preview", resolved.error, resolved.sourcePath), "preview");
+    return envelope({ ...(await buildPamScratchpadPreview(ctx, resolved.source, { policy: params.policy })), sourcePath: resolved.sourcePath }, "preview");
+  }
+  if (params.action === "run") {
+    const resolved = await resolveScratchpadSource(ctx, params);
+    if ("error" in resolved) return envelope(sourceErrorResult("run", resolved.error, resolved.sourcePath), "run");
+    return envelope({ ...(await runPamScratchpad(ctx, resolved.source, { input: params.input, name: params.name, policy: params.policy, timeoutMs: params.timeoutMs, previewHash: params.previewHash, onProgress: (progress: PamScratchpadProgressEvent) => options.onUpdate?.(envelope({ ...progress, sourcePath: resolved.sourcePath }, "run")) })), sourcePath: resolved.sourcePath }, "run");
+  }
   if (params.action === "show") return envelope(await showPamScratchpad(ctx, params.programRunId, params.maxBytes), "show");
   throw new Error(`Unsupported pam_scratchpad action: ${(params as any).action}`);
 }

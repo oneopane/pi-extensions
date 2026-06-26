@@ -39,6 +39,11 @@ describe("pam_scratchpad facade", () => {
 
   test("previews and runs explicit TypeScript scratchpads", async () => {
     const c = await ctx();
+    await writeFile(join(c.store.cwd, "scratch.ts"), source);
+    const pathPreview = await pamScratchpadFacadeService(c, { action: "preview", sourcePath: "scratch.ts", policy: "read-only" });
+    expect(pathPreview.content[0].text).toContain("preview ok");
+    expect((pathPreview.details as any).sourcePath).toBe(join(c.store.cwd, "scratch.ts"));
+
     const preview = await pamScratchpadFacadeService(c, { action: "preview", source, policy: "read-only" });
     expect(preview.content[0].text).toContain("preview ok");
     expect(preview.content[0].text).toContain(`sourceHash=${(preview.details as any).sourceHash}`);
@@ -48,7 +53,7 @@ describe("pam_scratchpad facade", () => {
     expect((preview.details as any).next.length).toBeLessThanOrEqual(3);
     expect((preview.details as any).agents).toEqual(["scratch-agent"]);
 
-    const run = await pamScratchpadFacadeService(c, { action: "run", source, input: { task: "x" }, previewHash: (preview.details as any).sourceHash });
+    const run = await pamScratchpadFacadeService(c, { action: "run", sourcePath: "scratch.ts", input: { task: "x" }, previewHash: (pathPreview.details as any).sourceHash });
     expect((run.details as any).contractVersion).toBe("pam.scratchpad.v1");
     expect((run.details as any).status).toBe("succeeded");
     expect((run.details as any).issues).toEqual([]);

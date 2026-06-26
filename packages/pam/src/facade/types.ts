@@ -26,12 +26,14 @@ export type PamFlowParams = {
 export type PamScratchpadParams =
   | {
     action: "preview";
-    source: string;
+    source?: string;
+    sourcePath?: string;
     policy?: string;
   }
   | {
     action: "run";
-    source: string;
+    source?: string;
+    sourcePath?: string;
     input?: string | Record<string, unknown> | unknown;
     name?: string;
     policy?: string;

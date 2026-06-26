@@ -38,9 +38,14 @@ export const PamFlowParams = Type.Union([
   Type.Object({ ...FlowCommon, action: Type.Literal("draft") }),
 ]);
 
+const ScratchpadSourceFields = {
+  source: Type.Optional(Type.String({ description: "Explicit constrained TypeScript source: export default async function run(ctx) { ... }." })),
+  sourcePath: Type.Optional(Type.String({ description: "Local TypeScript scratchpad path to read. Relative paths resolve from the PAM store cwd." })),
+};
+
 export const PamScratchpadParams = Type.Union([
-  Type.Object({ action: Type.Literal("preview"), source: Type.String({ description: "Explicit constrained TypeScript source: export default async function run(ctx) { ... }." }), policy: Type.Optional(Type.String()) }),
-  Type.Object({ action: Type.Literal("run"), source: Type.String({ description: "Explicit constrained TypeScript source: export default async function run(ctx) { ... }." }), input: Type.Optional(Type.Union([Type.String(), Type.Any()])), name: Type.Optional(Type.String()), policy: Type.Optional(Type.String()), timeoutMs: Type.Optional(Type.Number()), previewHash: Type.Optional(Type.String()) }),
+  Type.Object({ action: Type.Literal("preview"), ...ScratchpadSourceFields, policy: Type.Optional(Type.String()) }),
+  Type.Object({ action: Type.Literal("run"), ...ScratchpadSourceFields, input: Type.Optional(Type.Union([Type.String(), Type.Any()])), name: Type.Optional(Type.String()), policy: Type.Optional(Type.String()), timeoutMs: Type.Optional(Type.Number()), previewHash: Type.Optional(Type.String()) }),
   Type.Object({ action: Type.Literal("show"), programRunId: Type.String({ description: "Scratchpad ProgramRun id returned by pam_scratchpad run." }), maxBytes: Type.Optional(Type.Number()) }),
 ]);
 

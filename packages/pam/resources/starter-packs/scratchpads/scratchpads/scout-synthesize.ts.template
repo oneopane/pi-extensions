@@ -1,0 +1,36 @@
+export default async function run(ctx) {
+  await ctx.phase("Scout", { pattern: "scout-synthesize" });
+  await ctx.defineAgent("scout", {
+    instructions: "You are a careful read-only scout. Inspect the requested context, cite refs, and return concise findings with risks and unknowns.",
+    policy: "read-only",
+    outputSchema: {
+      type: "object",
+      properties: {
+        summary: { type: "string" },
+        findings: { type: "array", items: { type: "string" } },
+        risks: { type: "array", items: { type: "string" } }
+      },
+      required: ["summary"]
+    }
+  });
+  const scout = await ctx.agent("scout", { task: ctx.input.task }, { label: "scout" });
+
+  await ctx.phase("Synthesize", { pattern: "scout-synthesize" });
+  await ctx.defineAgent("synthesizer", {
+    instructions: "You synthesize scout findings into a concise answer or implementation plan. Preserve uncertainty and cite provided refs.",
+    policy: "read-only",
+    outputSchema: {
+      type: "object",
+      properties: {
+        summary: { type: "string" },
+        recommendations: { type: "array", items: { type: "string" } },
+        next: { type: "array", items: { type: "string" } }
+      },
+      required: ["summary"]
+    }
+  });
+  const synthesis = await ctx.agent("synthesizer", { task: ctx.input.task, scout: ctx.outputOnly(scout) }, { label: "synthesize" });
+
+  await ctx.evidence({ summary: "Scout/synthesis refs", refs: ctx.evidenceRefs() });
+  return { status: synthesis.status, scout: ctx.outputOnly(scout), synthesis: ctx.outputOnly(synthesis), refs: ctx.evidenceRefs() };
+}

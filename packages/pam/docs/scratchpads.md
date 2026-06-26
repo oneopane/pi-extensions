@@ -21,10 +21,10 @@ export default async function run(ctx) {
 
 ## Tool contract
 
-Use `pam_scratchpad({ action: "preview" | "run" | "show", source?, programRunId?, input?, name?, policy?, timeoutMs?, previewHash? })`.
+Use `pam_scratchpad({ action: "preview" | "run" | "show", source?, sourcePath?, programRunId?, input?, name?, policy?, timeoutMs?, previewHash? })`.
 
-- `preview` validates and extracts operations without executing source. Its text includes `sourceHash` and the matching `previewHash` hint.
-- `run` revalidates, checks literal agent IDs against the registry, optionally enforces `previewHash`, and then executes the default function under one external-terminal `ProgramRun`.
+- `preview` validates and extracts operations without executing source. Pass inline `source` or `sourcePath`; relative `sourcePath` values resolve from the PAM store cwd. Its text includes `sourceHash` and the matching `previewHash` hint.
+- `run` revalidates inline `source` or `sourcePath`, checks literal agent IDs against the registry, optionally enforces `previewHash`, and then executes the default function under one external-terminal `ProgramRun`.
 - `show` reads a scratchpad `programRunId` directly and renders the same workflow-like snapshot as live run updates. It hydrates from the durable result ref when available and falls back to `pam.observation.created` scratchpad metadata for older result refs.
 - The result contract is `pam.scratchpad.v1` and includes `sourceHash`, `preview`, `programRunId`, bounded `finalOutputPreview`, `resultRef`/`finalOutputRefs`, `observationRefs`, `evidenceRefs`, `childInvocationRefs`, `inlineAgentRefs`, `phases`, `logs`, `issues`, and next-step hints. The durable result ref persists the same phase/log/child/inline-agent state used by `run` and `show`.
 
@@ -34,6 +34,8 @@ Use `pam_scratchpad({ action: "preview" | "run" | "show", source?, programRunId?
 - `/pam scratchpad run --source-file scratch.ts [--input '{"task":"x"}'] [--preview-hash <hash>] [--timeout-ms 60000]`
 - `/pam scratchpad show <programRunId|programRun:<id>> [--max-bytes 4000]`
 - `/pam sp ...` is the compact alias for the same command group.
+
+Packaged scaffolds are available through `pam_registry_compact({ action: "install-starter-pack", packId: "scratchpads" })`. They install into `.pi/pam/scratchpads/` and can be run with `pam_scratchpad({ action: "preview", sourcePath: ".pi/pam/scratchpads/scout-synthesize.ts" })` or the matching slash command.
 
 ## Context API
 

@@ -6,7 +6,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 export interface StarterPackFileManifest {
   source: string;
   target: string;
-  kind?: "agent" | "prompt" | "policy";
+  kind?: "agent" | "prompt" | "policy" | "scratchpad";
   description?: string;
 }
 
@@ -58,7 +58,7 @@ export interface InstallStarterPackResult {
 const moduleDir = dirname(fileURLToPath(import.meta.url));
 export const PACKAGED_STARTER_PACKS_ROOT = resolve(moduleDir, "..", "..", "..", "resources", "starter-packs");
 export const PACKAGED_SDK_IMPORT_URL = pathToFileURL(resolve(moduleDir, "..", "..", "sdk.ts")).href;
-const ALLOWED_TARGET_PREFIXES = ["agents/", "prompts/", "policies/"];
+const ALLOWED_TARGET_PREFIXES = ["agents/", "prompts/", "policies/", "scratchpads/"];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
@@ -75,7 +75,7 @@ function normalizePack(manifest: unknown, manifestPath: string): StarterPackMani
     if (!isRecord(file)) throw new Error(`${manifestPath}: files[${index}] must be an object`);
     if (typeof file.source !== "string" || !file.source) throw new Error(`${manifestPath}: files[${index}].source must be a string`);
     if (typeof file.target !== "string" || !file.target) throw new Error(`${manifestPath}: files[${index}].target must be a string`);
-    const kind = file.kind === "agent" || file.kind === "prompt" || file.kind === "policy" ? file.kind : undefined;
+    const kind = file.kind === "agent" || file.kind === "prompt" || file.kind === "policy" || file.kind === "scratchpad" ? file.kind : undefined;
     return { source: file.source, target: file.target, kind, description: typeof file.description === "string" ? file.description : undefined };
   });
   return { id, name, description: typeof manifest.description === "string" ? manifest.description : undefined, version: typeof manifest.version === "string" ? manifest.version : undefined, files };
@@ -99,7 +99,7 @@ async function packDirs(resourcesRoot = PACKAGED_STARTER_PACKS_ROOT): Promise<st
 function assertSafeTarget(target: string, pamRoot: string): string {
   if (isAbsolute(target) || target.split(/[\\/]/).includes("..")) throw new Error(`Unsafe starter-pack target path: ${target}`);
   const normalized = target.replace(/\\/g, "/");
-  if (!ALLOWED_TARGET_PREFIXES.some(prefix => normalized.startsWith(prefix))) throw new Error(`Starter-pack target must be under agents/, prompts/, or policies/: ${target}`);
+  if (!ALLOWED_TARGET_PREFIXES.some(prefix => normalized.startsWith(prefix))) throw new Error(`Starter-pack target must be under agents/, prompts/, policies/, or scratchpads/: ${target}`);
   const resolved = resolve(pamRoot, normalized);
   const rel = relative(pamRoot, resolved);
   if (rel === "" || rel.startsWith("..") || isAbsolute(rel)) throw new Error(`Starter-pack target escapes PAM project root: ${target}`);

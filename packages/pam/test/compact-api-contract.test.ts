@@ -15,9 +15,13 @@ function actionValues(schema: any): string[] {
   return variants.map((item: any) => item.properties?.action?.const).filter((value: unknown): value is string => typeof value === "string").sort();
 }
 
-function requiredForAction(schema: any, action: string): string[] {
+function variantForAction(schema: any, action: string): any {
   const variants = schema?.anyOf ?? schema?.oneOf ?? [];
-  return variants.find((item: any) => item.properties?.action?.const === action)?.required ?? [];
+  return variants.find((item: any) => item.properties?.action?.const === action);
+}
+
+function requiredForAction(schema: any, action: string): string[] {
+  return variantForAction(schema, action)?.required ?? [];
 }
 
 describe("compact API contract", () => {
@@ -41,6 +45,8 @@ describe("compact API contract", () => {
   test("compact v1 constants and action schemas are frozen", () => {
     expect(PAM_COMPACT_CONTRACT_VERSION).toBe("pam.compact.v1");
     expect(actionValues(PamScratchpadParams)).toEqual(["preview", "run", "show"]);
+    expect(variantForAction(PamScratchpadParams, "preview")?.properties.sourcePath).toBeTruthy();
+    expect(variantForAction(PamScratchpadParams, "run")?.properties.sourcePath).toBeTruthy();
     expect(actionValues(PamFlowParams)).toEqual(["draft", "preview", "run"]);
     expect(actionValues(PamJobsParams)).toEqual([
       "await", "cancel", "list", "logs", "reconcile", "show"

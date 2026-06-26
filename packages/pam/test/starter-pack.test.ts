@@ -19,6 +19,18 @@ describe("PAM starter packs", () => {
     ].sort());
   });
 
+  test("lists packaged scratchpad template pack", async () => {
+    const result = await listStarterPacks();
+    const scratchpads = result.packs.find(pack => pack.id === "scratchpads");
+    expect(scratchpads).toBeTruthy();
+    expect(scratchpads?.files.map(file => file.target).sort()).toEqual([
+      "scratchpads/research-implement-validate.ts",
+      "scratchpads/scout-synthesize.ts",
+      "scratchpads/session-history-analyst.ts",
+    ].sort());
+    expect(scratchpads?.files.every(file => file.kind === "scratchpad")).toBe(true);
+  });
+
   test("installs templates with absolute SDK imports and skips collisions by default", async () => {
     const root = await mkdtemp(join(tmpdir(), "pam-starter-pack-test-"));
     const first = await installStarterPackFiles({ packId: "starter", projectRoot: root });
@@ -37,6 +49,21 @@ describe("PAM starter packs", () => {
     const overwrite = await installStarterPackFiles({ packId: "starter", projectRoot: root, overwrite: true });
     expect(overwrite.overwritten).toHaveLength(5);
     expect(await readFile(join(root, ".pi", "pam", "agents", "scout.ts"), "utf8")).toContain("defineAgent");
+  });
+
+  test("installs scratchpad templates under .pi/pam/scratchpads", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pam-scratchpad-pack-test-"));
+    const first = await installStarterPackFiles({ packId: "scratchpads", projectRoot: root });
+    expect(first.installed).toHaveLength(3);
+    expect(first.skipped).toHaveLength(0);
+    expect(first.installed.every(file => file.kind === "scratchpad")).toBe(true);
+    const scout = await readFile(join(root, ".pi", "pam", "scratchpads", "scout-synthesize.ts"), "utf8");
+    expect(scout).toContain("export default async function run(ctx)");
+    expect(scout).toContain("ctx.defineAgent");
+
+    const second = await installStarterPackFiles({ packId: "scratchpads", projectRoot: root });
+    expect(second.installed).toHaveLength(0);
+    expect(second.skipped).toHaveLength(3);
   });
 
   test("does not expose starter roles through resources_discover", async () => {

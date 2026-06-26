@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { DefaultResourceLoader, SettingsManager } from "@earendil-works/pi-coding-agent";
@@ -30,24 +30,11 @@ describe("Pi package extension loading", () => {
       const result = loader.getExtensions();
       const loaded = result.extensions.map(extension => repoRelative(extension.resolvedPath)).sort();
 
+      const manifest = JSON.parse(await readFile(join(repoRoot, "package.json"), "utf8"));
+      const expected = manifest.pi.extensions.map((entry: string) => repoRelative(resolve(repoRoot, entry))).sort();
+
       expect(result.errors).toEqual([]);
-      expect(loaded).toEqual([
-        "packages/fs-axi/index.ts",
-        "packages/handoff/index.ts",
-        "packages/hunkdiff/pi-extension/index.ts",
-        "packages/improvement-kit/index.ts",
-        "packages/jujutsu-axi/index.ts",
-        "packages/logseq/index.ts",
-        "packages/obsidian-axi/index.ts",
-        "packages/pam/index.ts",
-        "packages/process-axi/index.ts",
-        "packages/prompt-workbench/index.ts",
-        "packages/session-axi/index.ts",
-        "packages/session-transcript/index.ts",
-        "packages/web-axi/index.ts",
-        "packages/workflows/extensions/workflow.ts",
-        "packages/workspace-axi/index.ts",
-      ]);
+      expect(loaded).toEqual(expected);
     } finally {
       await rm(agentDir, { recursive: true, force: true });
     }

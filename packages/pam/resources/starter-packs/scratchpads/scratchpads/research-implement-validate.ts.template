@@ -1,0 +1,52 @@
+export default async function run(ctx) {
+  await ctx.phase("Research", { pattern: "research-implement-validate" });
+  await ctx.defineAgent("researcher", {
+    instructions: "You are a read-only implementation researcher. Inspect the repository, identify exact files to change, cite evidence refs, and propose a minimal plan.",
+    policy: "read-only",
+    outputSchema: {
+      type: "object",
+      properties: {
+        summary: { type: "string" },
+        files: { type: "array", items: { type: "string" } },
+        plan: { type: "array", items: { type: "string" } }
+      },
+      required: ["summary"]
+    }
+  });
+  const research = await ctx.agent("researcher", { task: ctx.input.task }, { label: "research" });
+
+  await ctx.phase("Implement", { pattern: "research-implement-validate" });
+  await ctx.defineAgent("implementer", {
+    instructions: "You implement the requested change narrowly. Preserve unrelated changes, prefer deterministic tests, and summarize modified files.",
+    policy: "repo-edit",
+    outputSchema: {
+      type: "object",
+      properties: {
+        summary: { type: "string" },
+        changedFiles: { type: "array", items: { type: "string" } },
+        validation: { type: "array", items: { type: "string" } }
+      },
+      required: ["summary"]
+    }
+  });
+  const implementation = await ctx.agent("implementer", { task: ctx.input.task, research: ctx.outputOnly(research) }, { label: "implement" });
+
+  await ctx.phase("Validate", { pattern: "research-implement-validate" });
+  await ctx.defineAgent("validator", {
+    instructions: "You are a read-only validator. Review the implementation summary, inspect relevant diffs/tests if needed, and report pass/fail with risks.",
+    policy: "read-only",
+    outputSchema: {
+      type: "object",
+      properties: {
+        status: { type: "string" },
+        summary: { type: "string" },
+        risks: { type: "array", items: { type: "string" } }
+      },
+      required: ["status", "summary"]
+    }
+  });
+  const validation = await ctx.agent("validator", { task: ctx.input.task, implementation: ctx.outputOnly(implementation), refs: ctx.evidenceRefs() }, { label: "validate" });
+
+  await ctx.evidence({ summary: "Research/implementation/validation refs", refs: ctx.evidenceRefs() });
+  return { status: validation.status, research: ctx.outputOnly(research), implementation: ctx.outputOnly(implementation), validation: ctx.outputOnly(validation), refs: ctx.evidenceRefs() };
+}

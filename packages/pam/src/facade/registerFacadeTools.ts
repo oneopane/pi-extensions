@@ -34,12 +34,12 @@ export function registerFacadeTools(pi: ExtensionAPI): void {
   registerPamTool({
     name: "pam_scratchpad",
     label: "PAM Scratchpad",
-    description: "Preview or run explicit constrained TypeScript scratchpads for ad hoc multi-step PAM orchestration.",
+    description: "Preview, run, or show explicit constrained TypeScript scratchpads for ad hoc multi-step PAM orchestration; source may be inline or read from sourcePath.",
     parameters: PamScratchpadParams,
     async execute(_toolCallId: string, params: any, _signal: unknown, onUpdate?: (result: any) => void) {
       return pamScratchpadFacadeService(serviceContext(store()), params, { onUpdate });
     },
-    promptSnippet: "Use pam_scratchpad for ad hoc multi-step scratch work. Preview before running when possible; source must be explicit TypeScript export default async function run(ctx).",
+    promptSnippet: "Use pam_scratchpad for ad hoc multi-step scratch work. Preview before running when possible; pass inline source or sourcePath for a local TypeScript file exporting default async function run(ctx).",
     promptGuidelines: ["ctx.agent calls existing PAM typed/composite/freeform targets through FlowRuntime.call; default policy is read-only unless policy is set.", "Use ctx.phase, ctx.log, and ctx.evidence for durable observations with refs, not raw embedded outputs.", "Promote reusable or generated workflows to pam_flow drafts/programs later; do not use pam_scratchpad as a compatibility layer for the workflows package."]
   });
 
