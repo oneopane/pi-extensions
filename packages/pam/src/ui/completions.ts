@@ -139,6 +139,7 @@ function completionPrefix(tokens: string[], endsWithSpace: boolean): string[] { 
 function currentToken(tokens: string[], endsWithSpace: boolean): string { return endsWithSpace ? "" : tokens[tokens.length - 1] ?? ""; }
 function previousToken(tokens: string[], endsWithSpace: boolean): string | undefined { return endsWithSpace ? tokens[tokens.length - 1] : tokens[tokens.length - 2]; }
 function runIdItems(): AutocompleteItem[] { return cache.refs.filter(entry => entry.ref.type === "run").map(entry => ({ value: entry.ref.id, label: entry.value, description: "run ID" })); }
+function programRunIdItems(): AutocompleteItem[] { return cache.refs.filter(entry => entry.ref.type === "programRun").map(entry => ({ value: entry.ref.id, label: entry.value, description: "ProgramRun ID" })); }
 function activeWorkRefs(): CompletionCacheEntry[] { return cache.refs.filter(entry => entry.ref.type === "run" || entry.ref.type === "invocation" || entry.ref.type === "programRun" || entry.ref.type === "agentSessionBinding"); }
 
 function refCompletions(prefixTokens: string[], current: string, flags: string[] = []): AutocompleteItem[] | null {
@@ -206,6 +207,24 @@ export function getPamArgumentCompletions(argumentPrefix: string): AutocompleteI
     return null;
   }
 
+  if (subcommand === "scratchpad" || subcommand === "sp") {
+    const action = tokens[1];
+    const actions = [["preview", "Preview TypeScript scratchpad source"], ["run", "Run TypeScript scratchpad source"], ["show", "Show a scratchpad ProgramRun snapshot"]] as Array<[string, string]>;
+    if (!action || (tokens.length === 2 && !endsWithSpace)) return withPrefix(prefixTokens, values(actions), current);
+    const showFlags = ["--max-bytes", "--program-run", "--programRun", "--run"];
+    const runFlags = ["--source-file", "--source", "--input", "--policy", "--timeout", "--timeout-ms", "--preview-hash", "--previewHash", "--name"];
+    const previewFlags = ["--source-file", "--source", "--policy"];
+    if (previous === "--policy") return withPrefix(prefixTokens, cache.policies, current);
+    if (previous === "--program-run" || previous === "--programRun" || previous === "--run") return withPrefix(prefixTokens, programRunIdItems(), current);
+    if (action === "show") {
+      if (current.startsWith("--")) return withPrefix(prefixTokens, flagItems(showFlags), current);
+      return withPrefix(prefixTokens, [...programRunIdItems(), ...flagItems(showFlags)], current);
+    }
+    const flags = action === "preview" ? previewFlags : runFlags;
+    if (current.startsWith("--") || current === "") return withPrefix(prefixTokens, flagItems(flags), current);
+    return null;
+  }
+
   if (subcommand === "help") {
     const topic = tokens[1];
     const helpGroups: Record<string, Array<string | [string, string]>> = {
@@ -219,11 +238,13 @@ export function getPamArgumentCompletions(argumentPrefix: string): AutocompleteI
       schema: [["validate", "Validate schema/artifact/definition"]],
       policy: [["explain", "Explain policy"], ["list", "List policies"]],
       inbox: [["read", "Read a message"], ["ack", "Acknowledge a message"]],
-      loop: [["watch", "Watch a pamLoop ProgramRun transcript"], ["list", "List active/recent pamLoop ProgramRuns"]]
+      loop: [["watch", "Watch a pamLoop ProgramRun transcript"], ["list", "List active/recent pamLoop ProgramRuns"]],
+      scratchpad: [["preview", "Preview TypeScript scratchpad source"], ["run", "Run TypeScript scratchpad source"], ["show", "Show a scratchpad ProgramRun snapshot"]],
+      sp: [["preview", "Preview TypeScript scratchpad source"], ["run", "Run TypeScript scratchpad source"], ["show", "Show a scratchpad ProgramRun snapshot"]]
     };
     if ((topic === "registry" || topic === "reg") && tokens[2] === "show") return withPrefix(prefixTokens, values([["agent", "Show a typed agent"], ["prompt", "Show a prompt"], ["policy", "Show a policy"]]), current);
     if (topic && helpGroups[topic] && (endsWithSpace || tokens.length > 2)) return withPrefix(prefixTokens, values(helpGroups[topic]), current);
-    return withPrefix(prefixTokens, values(["fb", "feedback", "registry", "run", "refs", "audit", "artifact", "schema", "policy", "inbox", "loop", "interrupt", "resume", ...PAM_TOP_LEVEL_COMMANDS.map(c => c.name)]), current);
+    return withPrefix(prefixTokens, values(["fb", "feedback", "registry", "run", "scratchpad", "sp", "refs", "audit", "artifact", "schema", "policy", "inbox", "loop", "interrupt", "resume", ...PAM_TOP_LEVEL_COMMANDS.map(c => c.name)]), current);
   }
 
   if (subcommand === "diff") return withPrefix(prefixTokens, cache.refs.filter(entry => entry.ref.type === "manifest" || entry.ref.type === "revision"), current);

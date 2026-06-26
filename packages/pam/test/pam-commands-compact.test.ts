@@ -26,7 +26,9 @@ describe("compact /pam command aliases", () => {
     expect(pamCommandByName("flow")?.usage).toContain("/pam flow");
     expect(pamCommandByName("registry")?.aliases ?? []).toContain("/pam route");
     expect(pamCommandByName("jobs")?.usage).toContain("cancel");
-    expect(pamCommandByName("scratchpad")?.usage).toContain("scratchpad show");
+    expect(pamCommandByName("scratchpad")?.usage).toContain("scratchpad preview|run");
+    expect(pamCommandByName("scratchpad preview")?.usage).toContain("--source-file");
+    expect(pamCommandByName("scratchpad run")?.flags ?? []).toContain("--preview-hash <hash>");
     expect(pamCommandByName("scratchpad show")?.aliases ?? []).toContain("/pam sp show <id>");
   });
   test("registers pam command handler", () => {
@@ -60,7 +62,18 @@ describe("compact /pam command aliases", () => {
     expect(messages.at(-1)).toContain("programRun=flow-missing");
 
     await handler("sp", ctx(messages));
-    expect(messages.at(-1)).toContain("Usage: /pam scratchpad show");
+    expect(messages.at(-1)).toContain("Usage: /pam scratchpad preview|run");
+
+    const sourcePath = join(root, "scratch.ts");
+    await writeFile(sourcePath, `export default async function run(ctx){ await ctx.phase("cli"); await ctx.log("from cli"); return { status: "succeeded", value: ctx.input.value }; }`);
+    await handler(`scratchpad preview --source-file ${sourcePath}`, ctx(messages));
+    expect(messages.at(-1)).toContain("preview ok");
+    expect(messages.at(-1)).toContain("previewHash=");
+
+    await handler(`scratchpad run --source-file ${sourcePath} --input '{"value":"ok"}'`, ctx(messages));
+    expect(messages.at(-1)).toContain("PAM scratchpad succeeded");
+    expect(messages.at(-1)).toContain("cli");
+    expect(messages.at(-1)).toContain('"value": "ok"');
   });
 
   test("/pam doctor and pam:doctor use compact doctor", async () => {

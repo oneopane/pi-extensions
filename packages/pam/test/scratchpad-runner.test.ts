@@ -54,6 +54,8 @@ describe("scratchpad runner", () => {
     expect(result.status).toBe("succeeded");
     expect(result.programRunId).toBeString();
     expect(result.childInvocationRefs).toHaveLength(2);
+    expect(result.childInvocationRefs[0]).toMatchObject({ agentId: "agent-a", label: "first", phase: "start", policy: "read-only" });
+    expect(result.childInvocationRefs[1]).toMatchObject({ agentId: "agent-b", phase: "start", policy: "read-only" });
     expect(result.phases.map(p => p.title)).toEqual(["start"]);
     expect(result.logs.map(l => l.message)).toEqual(["after agents"]);
     expect(result.observationRefs.length).toBeGreaterThanOrEqual(5);

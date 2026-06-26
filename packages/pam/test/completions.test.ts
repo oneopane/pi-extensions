@@ -89,6 +89,11 @@ describe("PAM UI completions", () => {
     expect(loopWatch?.[0]?.value).toBe("loop watch programRun:loop-run-1");
     expect(loopWatch?.[0]?.description).toContain("running · 1/4");
     expect(getPamArgumentCompletions("help loop ")?.some(item => item.value === "help loop watch")).toBe(true);
+    expect(getPamArgumentCompletions("scratchpad ")?.some(item => item.value === "scratchpad preview")).toBe(true);
+    expect(getPamArgumentCompletions("scratchpad run --")?.some(item => item.value === "scratchpad run --source-file")).toBe(true);
+    expect(getPamArgumentCompletions("scratchpad run --policy ")?.some(item => item.value === "scratchpad run --policy read-only")).toBe(true);
+    expect(getPamArgumentCompletions("scratchpad show ")?.some(item => item.value === "scratchpad show program-1")).toBe(true);
+    expect(getPamArgumentCompletions("help scratchpad ")?.some(item => item.value === "help scratchpad run")).toBe(true);
   });
 
   test("mutation tools refresh completion cache after artifact changes", async () => {

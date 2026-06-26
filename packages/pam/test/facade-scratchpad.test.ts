@@ -28,7 +28,7 @@ async function ctx() {
   return serviceContext(store);
 }
 
-const source = `export default async function run(ctx){ await ctx.phase("go"); return await ctx.agent("scratch-agent", { task: ctx.input.task }); }`;
+const source = `export default async function run(ctx){ await ctx.phase("go"); const result = await ctx.agent("scratch-agent", { task: ctx.input.task }, { label: "worker" }); await ctx.log("after agent"); return result; }`;
 
 describe("pam_scratchpad facade", () => {
   test("registers compact facade tool", () => {
@@ -54,6 +54,9 @@ describe("pam_scratchpad facade", () => {
     expect((run.details as any).issues).toEqual([]);
     expect((run.details as any).programRunId).toBeString();
     expect((run.details as any).finalOutputPreview).toContain('"summary": "ok"');
+    expect((run.details as any).phases.map((phase: any) => phase.title)).toEqual(["go"]);
+    expect((run.details as any).logs.map((log: any) => log.message)).toEqual(["after agent"]);
+    expect((run.details as any).childInvocationRefs[0]).toMatchObject({ agentId: "scratch-agent", label: "worker", phase: "go", policy: "read-only" });
     expect((run.details as any).next[0]).toMatchObject({ tool: "pam_scratchpad", action: "show", id: (run.details as any).programRunId });
     expect((run.details as any).next[1]).toMatchObject({ tool: "pam_artifacts", action: "run-evidence", id: (run.details as any).programRunId, idKind: "programRunId" });
     expect(run.content[0].text).toContain(`sourceHash=${(preview.details as any).sourceHash}`);
@@ -63,13 +66,36 @@ describe("pam_scratchpad facade", () => {
     expect((show.details as any).status).toBe("succeeded");
     expect((show.details as any).finalOutputPreview).toContain('"summary": "ok"');
     expect((show.details as any).finalOutputRefs.length).toBeGreaterThan(0);
+    expect((show.details as any).phases.map((phase: any) => phase.title)).toEqual(["go"]);
+    expect((show.details as any).logs.map((log: any) => log.message)).toEqual(["after agent"]);
+    expect((show.details as any).childInvocationRefs[0]).toMatchObject({ agentId: "scratch-agent", label: "worker", phase: "go" });
     expect(show.content[0].text).toContain("PAM scratchpad show succeeded");
+    expect(show.content[0].text).toContain("✓ go 1/1");
 
     const evidence = await pamArtifactsFacadeService(c, { action: "run-evidence", programRunId: (run.details as any).programRunId } as any);
     expect((evidence.details as any).status).toBe("ok");
     expect((evidence.details as any).payload.counts.programEvents).toBeGreaterThan(0);
     expect((evidence.details as any).finalOutputRefs.length).toBeGreaterThan(0);
     expect((evidence.details as any).issues.some((issue: any) => issue.code === "target-not-found")).toBe(false);
+  });
+
+  test("show reconstructs workflow-like state from observations for legacy result refs", async () => {
+    const c = await ctx();
+    const run = await pamScratchpadFacadeService(c, { action: "run", source, input: { task: "x" } });
+    const resultRef = (run.details as any).resultRef;
+    await writeFile(resultRef, `${JSON.stringify({
+      contractVersion: "pam.scratchpad.v1",
+      status: "succeeded",
+      sourceHash: (run.details as any).sourceHash,
+      programRunId: (run.details as any).programRunId,
+      output: (run.details as any).output
+    }, null, 2)}\n`);
+
+    const show = await pamScratchpadFacadeService(c, { action: "show", programRunId: (run.details as any).programRunId });
+    expect((show.details as any).phases.map((phase: any) => phase.title)).toEqual(["go"]);
+    expect((show.details as any).logs.map((log: any) => log.message)).toEqual(["after agent"]);
+    expect((show.details as any).childInvocationRefs[0]).toMatchObject({ agentId: "scratch-agent", label: "worker", phase: "go" });
+    expect(show.content[0].text).toContain("✓ go 1/1");
   });
 
   test("streams scratchpad run progress as partial facade updates", async () => {

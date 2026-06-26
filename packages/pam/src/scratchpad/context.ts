@@ -225,7 +225,7 @@ export function createPamScratchpadContext<TInput>(input: TInput, flow: FlowRunt
   async function trackAgentResult(requestedAgentId: string, label: string | undefined, result: FlowCallResult<any>, policy?: string, durableAgentId?: string): Promise<FlowCallResult<any>> {
     if (!result?.invocationId || state.trackedInvocations.has(result.invocationId)) return result;
     state.trackedInvocations.add(result.invocationId);
-    const ref: PamScratchpadChildInvocationRef = { agentId: requestedAgentId, status: result.status, invocationId: result.invocationId, runId: result.runId, taskId: result.taskId, manifestRef: result.manifestRef, sessionRef: result.sessionRef };
+    const ref: PamScratchpadChildInvocationRef = { agentId: requestedAgentId, status: result.status, invocationId: result.invocationId, runId: result.runId, taskId: result.taskId, manifestRef: result.manifestRef, sessionRef: result.sessionRef, label, phase: state.currentPhase?.title, policy: policy ?? state.defaultPolicy };
     state.childInvocationRefs.push(ref);
     const refs = unique([
       `invocation:${result.invocationId}`,

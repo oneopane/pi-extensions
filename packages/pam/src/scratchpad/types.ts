@@ -108,6 +108,9 @@ export interface PamScratchpadChildInvocationRef {
   taskId?: string;
   manifestRef?: unknown;
   sessionRef?: unknown;
+  label?: string;
+  phase?: string;
+  policy?: string;
 }
 
 export interface PamScratchpadRunResult<TOutput = unknown> {

@@ -71,6 +71,155 @@ async function readScratchpadResult(path: string | undefined): Promise<Record<st
   }
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function stringValue(value: unknown): string | undefined {
+  return ["string", "number", "boolean"].includes(typeof value) ? String(value) : undefined;
+}
+
+function stringArray(value: unknown): string[] {
+  return Array.isArray(value) ? value.flatMap(item => {
+    const text = stringValue(item);
+    return text ? [text] : [];
+  }) : [];
+}
+
+function recordArray(value: unknown): Record<string, unknown>[] {
+  return Array.isArray(value) ? value.filter(isRecord) : [];
+}
+
+function metadata(event: any): Record<string, unknown> {
+  const value = payload(event).metadata;
+  return isRecord(value) ? value : {};
+}
+
+function scratchpadMetadata(event: any): Record<string, unknown> | undefined {
+  const value = metadata(event).pamScratchpad;
+  return isRecord(value) ? value : undefined;
+}
+
+function observationRef(event: any): string | undefined {
+  const id = stringValue(payload(event).observationId);
+  return id ? `observation:${id}` : undefined;
+}
+
+function eventRefs(event: any): string[] {
+  return stringArray(payload(event).refs);
+}
+
+function refId(refs: string[], prefix: string): string | undefined {
+  const ref = refs.find(value => value.startsWith(prefix));
+  return ref ? ref.slice(prefix.length) : undefined;
+}
+
+function metadataWithoutScratchpad(source: Record<string, unknown>): Record<string, unknown> | undefined {
+  const { pamScratchpad: _pamScratchpad, ...rest } = source;
+  return Object.keys(rest).length ? rest : undefined;
+}
+
+function mergeDefined(base: Record<string, unknown>, next: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...base };
+  for (const [key, value] of Object.entries(next)) if (value !== undefined && value !== null && value !== "") out[key] = value;
+  return out;
+}
+
+function normalizedChildRef(ref: Record<string, unknown>, fallbackIndex: number): Record<string, unknown> | undefined {
+  const invocationId = stringValue(ref.invocationId) ?? stringValue(ref.id);
+  const agentId = stringValue(ref.agentId) ?? stringValue(ref.agent) ?? stringValue(ref.target) ?? (invocationId ? "unknown" : undefined);
+  if (!agentId && !invocationId) return undefined;
+  return {
+    ...ref,
+    agentId: agentId ?? `child-${fallbackIndex + 1}`,
+    invocationId,
+    status: stringValue(ref.status) ?? "unknown",
+    runId: stringValue(ref.runId),
+    taskId: stringValue(ref.taskId),
+    label: stringValue(ref.label),
+    phase: stringValue(ref.phase),
+    policy: stringValue(ref.policy)
+  };
+}
+
+function mergeChildRefs(...groups: Array<Record<string, unknown>[]>): Record<string, unknown>[] {
+  const merged = new Map<string, Record<string, unknown>>();
+  let fallback = 0;
+  for (const group of groups) {
+    for (const ref of group) {
+      const normalized = normalizedChildRef(ref, fallback++);
+      if (!normalized) continue;
+      const key = stringValue(normalized.invocationId) ?? `${stringValue(normalized.agentId) ?? "child"}:${fallback}`;
+      merged.set(key, mergeDefined(merged.get(key) ?? {}, normalized));
+    }
+  }
+  return [...merged.values()];
+}
+
+function reconstructScratchpadState(events: any[]): Record<string, unknown> {
+  const phases: Record<string, unknown>[] = [];
+  const logs: Record<string, unknown>[] = [];
+  const inlineAgentRefs: Record<string, unknown>[] = [];
+  const childInvocationRefs: Record<string, unknown>[] = [];
+  const observationRefs: string[] = [];
+  const evidenceRefs = new Set<string>();
+
+  for (const event of events) {
+    if (event?.eventType !== "pam.observation.created") continue;
+    const scratchpad = scratchpadMetadata(event);
+    if (!scratchpad) continue;
+    const data = payload(event);
+    const meta = metadata(event);
+    const refs = eventRefs(event);
+    const ref = observationRef(event);
+    if (ref) observationRefs.push(ref);
+    for (const value of refs) evidenceRefs.add(value);
+
+    const kind = stringValue(scratchpad.kind);
+    const phase = stringValue(scratchpad.phase);
+    const summary = stringValue(data.summary);
+    if (kind === "phase" && summary) {
+      phases.push({ title: summary, status: stringValue(data.status), observationRef: ref, metadata: metadataWithoutScratchpad(meta) });
+      continue;
+    }
+    if (kind === "log" && summary) {
+      logs.push({ message: summary, phase, observationRef: ref, metadata: metadataWithoutScratchpad(meta) });
+      continue;
+    }
+    if (kind === "defineAgent") {
+      const localId = stringValue(meta.localId) ?? stringValue(scratchpad.agentId);
+      if (localId) inlineAgentRefs.push({ localId, agentId: stringValue(meta.durableAgentId) ?? refId(refs, "agent:"), policy: stringValue(meta.policy), model: stringValue(meta.model), observationRef: ref });
+      if (ref) evidenceRefs.add(ref);
+      continue;
+    }
+    if (kind === "agent") {
+      const invocationId = stringArray(data.childInvocationIds)[0] ?? refId(refs, "invocation:");
+      if (invocationId) childInvocationRefs.push({
+        agentId: stringValue(scratchpad.agentId) ?? stringValue(meta.agentId) ?? "unknown",
+        label: stringValue(scratchpad.label) ?? stringValue(meta.label),
+        status: stringValue(meta.status) ?? (stringValue(data.status) === "ok" ? "succeeded" : stringValue(data.status)) ?? "unknown",
+        invocationId,
+        runId: refId(refs, "run:"),
+        taskId: refId(refs, "task:"),
+        phase,
+        policy: stringValue(meta.policy),
+        observationRef: ref
+      });
+      if (ref) evidenceRefs.add(ref);
+      continue;
+    }
+    if (kind === "evidence" || kind === "pipeline" || kind === "handoffWarning") {
+      if (ref) evidenceRefs.add(ref);
+    }
+  }
+
+  return { phases, logs, inlineAgentRefs, childInvocationRefs, observationRefs, evidenceRefs: [...evidenceRefs] };
+}
+
+function storedPreview(storedResult: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
+  return isRecord(storedResult?.preview) ? storedResult.preview as Record<string, unknown> : undefined;
+}
+
 async function showPamScratchpad(ctx: ServiceContext, programRunId: string, maxBytes = 4_000): Promise<Record<string, unknown>> {
   const events = await executionLogForContext(ctx).read({ eventTypePrefix: "pam.", programRunId, branch: ctx.branch ?? "active" });
   const started = events.find(event => event.eventType === "pam.program_run.started");
@@ -80,22 +229,35 @@ async function showPamScratchpad(ctx: ServiceContext, programRunId: string, maxB
   const storedResult = await readScratchpadResult(resultRef);
   const output = storedResult && "output" in storedResult ? storedResult.output : terminal ? eventOutput(terminal) : undefined;
   const evidence = await runEvidenceService(ctx, { programRunId, limit: 50 });
+  const reconstructed = reconstructScratchpadState(events);
+  const storedChildRefs = recordArray(storedResult?.childInvocationRefs);
+  const storedPhaseRefs = recordArray(storedResult?.phases);
+  const storedLogRefs = recordArray(storedResult?.logs);
+  const storedInlineRefs = recordArray(storedResult?.inlineAgentRefs);
+  const storedObservationRefs = stringArray(storedResult?.observationRefs);
+  const storedEvidenceRefs = stringArray(storedResult?.evidenceRefs);
   const issues = [...evidence.issues];
   if (!events.length && !issues.some(issue => issue.code === "target-not-found")) issues.push({ severity: "error" as const, code: "target-not-found", message: `No scratchpad ProgramRun events found for ${programRunId}.` });
   else if (!terminal) issues.push({ severity: "warning" as const, code: "program-run-not-terminal", message: `Scratchpad ProgramRun ${programRunId} has no terminal event yet.` });
   return {
     contractVersion: PAM_SCRATCHPAD_CONTRACT_VERSION,
     show: true,
-    status: terminal ? eventStatus(terminal) : events.length ? "running" : "missing",
+    status: terminal ? eventStatus(terminal) : stringValue(storedResult?.status) ?? (events.length ? "running" : "missing"),
     programRunId,
-    sourceHash: started ? eventSourceHash(started) : undefined,
+    sourceHash: stringValue(storedResult?.sourceHash) ?? (started ? eventSourceHash(started) : undefined),
+    preview: storedPreview(storedResult),
     output,
     resultRef,
     finalOutputPreview: output === undefined ? undefined : compactPreview(previewValue(output), maxBytes),
+    phases: storedPhaseRefs.length ? storedPhaseRefs : recordArray(reconstructed.phases),
+    logs: storedLogRefs.length ? storedLogRefs : recordArray(reconstructed.logs),
+    inlineAgentRefs: storedInlineRefs.length ? storedInlineRefs : recordArray(reconstructed.inlineAgentRefs),
+    observationRefs: storedObservationRefs.length ? storedObservationRefs : stringArray(reconstructed.observationRefs),
+    evidenceRefs: storedEvidenceRefs.length ? storedEvidenceRefs : stringArray(reconstructed.evidenceRefs),
     eventRefs: events.slice(-50).map(event => ({ kind: "event", id: event.eventId, eventId: event.eventId, eventType: event.eventType, timestamp: event.timestamp, source: "executionLog" })),
     terminalEventRef: terminal ? { kind: "event", id: terminal.eventId, eventId: terminal.eventId, eventType: terminal.eventType, timestamp: terminal.timestamp, source: "executionLog" } : undefined,
     invocationRefs: evidence.invocationRefs,
-    childInvocationRefs: evidence.childInvocationRefs,
+    childInvocationRefs: mergeChildRefs(recordArray(evidence.childInvocationRefs), recordArray(reconstructed.childInvocationRefs), storedChildRefs),
     manifestRefs: evidence.manifestRefs,
     sessionRefs: evidence.sessionRefs,
     processLogRefs: evidence.processLogRefs,
@@ -121,7 +283,8 @@ function text(result: any): string {
   const sourceHash = result.sourceHash ? `sourceHash=${result.sourceHash}` : undefined;
   if (result.show) {
     const refs = [result.programRunId && `programRun=${result.programRunId}`, sourceHash, result.childInvocationRefs?.length ? `children=${result.childInvocationRefs.length}` : undefined, result.finalOutputRefs?.length ? `finalOutputs=${result.finalOutputRefs.length}` : undefined, result.eventRefs?.length ? `events=${result.eventRefs.length}` : undefined].filter(Boolean).join(" · ");
-    const display = renderScratchpadText(createScratchpadSnapshot(result), true, { showFinalOutput: true });
+    const completed = result.status !== "running" && result.status !== "missing";
+    const display = renderScratchpadText(createScratchpadSnapshot(result), completed, { showFinalOutput: completed });
     return `${display}\nPAM scratchpad show ${result.status}${refs ? `\n${refs}` : ""}`;
   }
   if (result.preview) {

@@ -46,6 +46,7 @@ export function setStatus(ctx: unknown, key: string, value: string): void { cons
 export function setWidget(ctx: unknown, key: string, lines: string[]): void { const ui = safe(safe(ctx).ui); const fn = ui.setWidget; if (hasUi(ctx) && typeof fn === "function") fn.call(ui, key, lines); }
 export function sendCustom(pi: ExtensionAPI, ctx: unknown, customType: string, content: string, details: JsonObject): void { const fn = (pi as any).sendMessage; if (hasUi(ctx) && typeof fn === "function") fn.call(pi, { customType, content, display: true, details }); }
 export function commandParts(args: unknown): string[] {
+  if (Array.isArray(args)) return args.map(String).filter(Boolean);
   const text = String(args ?? "").trim();
   if (!text) return [];
   const out: string[] = [];

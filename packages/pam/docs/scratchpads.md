@@ -25,8 +25,15 @@ Use `pam_scratchpad({ action: "preview" | "run" | "show", source?, programRunId?
 
 - `preview` validates and extracts operations without executing source. Its text includes `sourceHash` and the matching `previewHash` hint.
 - `run` revalidates, checks literal agent IDs against the registry, optionally enforces `previewHash`, and then executes the default function under one external-terminal `ProgramRun`.
-- `show` reads a scratchpad `programRunId` directly, returns the terminal status, bounded `finalOutputPreview`, durable result ref, event refs, child invocation refs, and evidence refs.
-- The result contract is `pam.scratchpad.v1` and includes `sourceHash`, `preview`, `programRunId`, bounded `finalOutputPreview`, `resultRef`/`finalOutputRefs`, `observationRefs`, `evidenceRefs`, `childInvocationRefs`, `inlineAgentRefs`, `phases`, `logs`, `issues`, and next-step hints. The human text summary includes the bounded final-output preview when available.
+- `show` reads a scratchpad `programRunId` directly and renders the same workflow-like snapshot as live run updates. It hydrates from the durable result ref when available and falls back to `pam.observation.created` scratchpad metadata for older result refs.
+- The result contract is `pam.scratchpad.v1` and includes `sourceHash`, `preview`, `programRunId`, bounded `finalOutputPreview`, `resultRef`/`finalOutputRefs`, `observationRefs`, `evidenceRefs`, `childInvocationRefs`, `inlineAgentRefs`, `phases`, `logs`, `issues`, and next-step hints. The durable result ref persists the same phase/log/child/inline-agent state used by `run` and `show`.
+
+## Slash commands
+
+- `/pam scratchpad preview --source-file scratch.ts [--policy read-only]`
+- `/pam scratchpad run --source-file scratch.ts [--input '{"task":"x"}'] [--preview-hash <hash>] [--timeout-ms 60000]`
+- `/pam scratchpad show <programRunId|programRun:<id>> [--max-bytes 4000]`
+- `/pam sp ...` is the compact alias for the same command group.
 
 ## Context API
 

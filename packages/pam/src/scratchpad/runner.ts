@@ -67,6 +67,30 @@ function emptyRunResult(preview: Awaited<ReturnType<typeof buildPamScratchpadPre
   };
 }
 
+function stateSnapshotFields(preview: Awaited<ReturnType<typeof buildPamScratchpadPreview>>, state: PamScratchpadContextState) {
+  return {
+    preview,
+    observationRefs: [...state.observationRefs],
+    evidenceRefs: [...state.evidenceRefs],
+    childInvocationRefs: [...state.childInvocationRefs],
+    inlineAgentRefs: [...state.inlineAgentRefs],
+    phases: [...state.phases],
+    logs: [...state.logs]
+  };
+}
+
+function storedRunResult(preview: Awaited<ReturnType<typeof buildPamScratchpadPreview>>, state: PamScratchpadContextState, programRunId: string, status: PamScratchpadStatus, options: { output?: unknown; error?: string } = {}): Record<string, unknown> {
+  return {
+    contractVersion: PAM_SCRATCHPAD_CONTRACT_VERSION,
+    status,
+    sourceHash: preview.sourceHash,
+    programRunId,
+    ...stateSnapshotFields(preview, state),
+    output: options.output === undefined ? undefined : jsonSafe(options.output),
+    error: options.error
+  };
+}
+
 function progressEvent(preview: Awaited<ReturnType<typeof buildPamScratchpadPreview>>, state: PamScratchpadContextState, programRunId: string, status: PamScratchpadProgressEvent["status"], options: { output?: unknown; resultRef?: string; error?: string; final?: boolean } = {}): PamScratchpadProgressEvent {
   return {
     contractVersion: PAM_SCRATCHPAD_CONTRACT_VERSION,
@@ -136,7 +160,8 @@ export async function runPamScratchpad(ctx: ServiceContext, source: string, opti
     const output = await withTimeout(Promise.resolve(run(scratchpadContext)), options.timeoutMs);
     const status = statusFromOutput(output);
     const error = status === "succeeded" ? undefined : String((output as any)?.error?.message ?? (output as any)?.error ?? status);
-    const resultRef = await writeScratchpadResult(ctx, programRunId, { contractVersion: PAM_SCRATCHPAD_CONTRACT_VERSION, status, sourceHash: preview.sourceHash, programRunId, output: jsonSafe(output), error });
+    const snapshot = stateSnapshotFields(preview, state);
+    const resultRef = await writeScratchpadResult(ctx, programRunId, storedRunResult(preview, state, programRunId, status, { output, error }));
     await appendTerminal(status, output, error, resultRef);
     await emitProgress(status, { output, error, resultRef, final: true });
     return {
@@ -146,19 +171,14 @@ export async function runPamScratchpad(ctx: ServiceContext, source: string, opti
       programRunId,
       output,
       resultRef,
-      preview,
-      observationRefs: [...state.observationRefs],
-      evidenceRefs: [...state.evidenceRefs],
-      childInvocationRefs: [...state.childInvocationRefs],
-      inlineAgentRefs: [...state.inlineAgentRefs],
-      phases: [...state.phases],
-      logs: [...state.logs],
+      ...snapshot,
       error
     };
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     const status: PamScratchpadStatus = /timed out/i.test(message) ? "timeout" : /cancel/i.test(message) ? "cancelled" : "failed";
-    const resultRef = await writeScratchpadResult(ctx, programRunId, { contractVersion: PAM_SCRATCHPAD_CONTRACT_VERSION, status, sourceHash: preview.sourceHash, programRunId, error: message });
+    const snapshot = stateSnapshotFields(preview, state);
+    const resultRef = await writeScratchpadResult(ctx, programRunId, storedRunResult(preview, state, programRunId, status, { error: message }));
     await appendTerminal(status, undefined, message, resultRef);
     await emitProgress(status, { error: message, resultRef, final: true });
     return {
@@ -167,13 +187,7 @@ export async function runPamScratchpad(ctx: ServiceContext, source: string, opti
       sourceHash: preview.sourceHash,
       programRunId,
       resultRef,
-      preview,
-      observationRefs: [...state.observationRefs],
-      evidenceRefs: [...state.evidenceRefs],
-      childInvocationRefs: [...state.childInvocationRefs],
-      inlineAgentRefs: [...state.inlineAgentRefs],
-      phases: [...state.phases],
-      logs: [...state.logs],
+      ...snapshot,
       error: message
     };
   }
