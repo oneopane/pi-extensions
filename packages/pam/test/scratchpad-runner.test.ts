@@ -1,0 +1,129 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { MeshStoreExecutionLog } from "../src/kernel";
+import { JsonMeshStoreBackend, MeshStore } from "../src/store";
+import { reloadRegistry } from "../src/registry";
+import { serviceContext } from "../src/services";
+import { runPamScratchpad } from "../src/scratchpad";
+
+const sdkUrl = pathToFileURL(join(import.meta.dir, "..", "src", "sdk.ts")).href;
+const oldFake = process.env.PAM_FAKE_SDK_DISPATCH;
+const oldOutput = process.env.PAM_FAKE_STRUCTURED_OUTPUT_JSON;
+
+beforeEach(() => {
+  process.env.PAM_FAKE_SDK_DISPATCH = "1";
+  process.env.PAM_FAKE_STRUCTURED_OUTPUT_JSON = JSON.stringify({ summary: "ok" });
+});
+
+afterEach(() => {
+  oldFake === undefined ? delete process.env.PAM_FAKE_SDK_DISPATCH : process.env.PAM_FAKE_SDK_DISPATCH = oldFake;
+  oldOutput === undefined ? delete process.env.PAM_FAKE_STRUCTURED_OUTPUT_JSON : process.env.PAM_FAKE_STRUCTURED_OUTPUT_JSON = oldOutput;
+});
+
+async function ctx(agentIds = ["agent-a", "agent-b"]) {
+  const root = await mkdtemp(join(tmpdir(), "pam-scratchpad-runner-test-"));
+  const store = new MeshStore(join(root, "store"), root, new JsonMeshStoreBackend(join(root, "store"), root));
+  await store.init();
+  const dir = join(root, ".pi", "pam", "agents");
+  await mkdir(dir, { recursive: true });
+  for (const id of agentIds) await writeFile(join(dir, `${id}.ts`), `import { defineAgent, prompt, z } from ${JSON.stringify(sdkUrl)};\nexport default defineAgent({ id: ${JSON.stringify(id)}, description: "Runner", input: z.object({ task: z.string() }), output: z.object({ summary: z.string() }), defaults: { policy: "read-only" }, system: prompt.text("x"), task: ctx => ctx.input.task });`);
+  await reloadRegistry(store, { cwd: root });
+  return serviceContext(store);
+}
+
+async function terminalEvents(store: MeshStore, programRunId: string) {
+  const events = await new MeshStoreExecutionLog(store).read({ programRunId });
+  return events.filter(event => ["pam.program_run.completed", "pam.program_run.failed", "pam.program_run.cancelled"].includes(event.eventType));
+}
+
+describe("scratchpad runner", () => {
+  test("runs agents, records phase/log/evidence observations, and emits one terminal ProgramRun", async () => {
+    const c = await ctx();
+    const source = `export default async function run(ctx) {
+      await ctx.phase("start", { safe: true });
+      const first = await ctx.agent("agent-a", { task: ctx.input.task }, { label: "first" });
+      const second = await ctx.agent("agent-b", { task: "second" });
+      await ctx.log("after agents");
+      const evidenceRef = await ctx.evidence({ summary: "linked evidence", refs: ["artifact:summary"], rawOutputRefs: ["artifact:raw"] });
+      return { status: second.status, first: first.output, second: second.output, evidenceRef, refs: ctx.evidenceRefs() };
+    }`;
+    const result = await runPamScratchpad(c, source, { input: { task: "x" }, name: "runner", policy: "read-only" });
+    expect(result.status).toBe("succeeded");
+    expect(result.programRunId).toBeString();
+    expect(result.childInvocationRefs).toHaveLength(2);
+    expect(result.phases.map(p => p.title)).toEqual(["start"]);
+    expect(result.logs.map(l => l.message)).toEqual(["after agents"]);
+    expect(result.observationRefs.length).toBeGreaterThanOrEqual(5);
+    expect(result.evidenceRefs).toContain("artifact:summary");
+    expect(result.evidenceRefs).toContain("artifact:raw");
+    const terminals = await terminalEvents(c.store, result.programRunId!);
+    expect(terminals).toHaveLength(1);
+    expect(terminals[0].eventType).toBe("pam.program_run.completed");
+  });
+
+  test("runs builder records through ctx.parallel", async () => {
+    const c = await ctx();
+    const source = `export default async function run(ctx) {
+      return await ctx.parallel({
+        a: ctx.agent("agent-a", { task: "a" }),
+        b: ctx.agent("agent-b", { task: "b" })
+      }, { maxConcurrency: 2 });
+    }`;
+    const result = await runPamScratchpad(c, source);
+    expect(result.status).toBe("succeeded");
+    expect((result.output as any).status).toBe("succeeded");
+    expect(result.childInvocationRefs).toHaveLength(2);
+    expect(await terminalEvents(c.store, result.programRunId!)).toHaveLength(1);
+  });
+
+  test("pipeline item failures record observations and return null without aborting", async () => {
+    const c = await ctx(["agent-a"]);
+    const source = `export default async function run(ctx) {
+      return await ctx.pipeline([{ task: "ok" }, { task: "bad" }], item => {
+        if (item.task === "bad") throw "bad item";
+        return ctx.agent("agent-a", { task: item.task });
+      });
+    }`;
+    const result = await runPamScratchpad(c, source);
+    expect(result.status).toBe("succeeded");
+    expect(Array.isArray(result.output)).toBe(true);
+    expect((result.output as any[])[1]).toBeNull();
+    expect(result.childInvocationRefs).toHaveLength(1);
+    expect(result.observationRefs.length).toBeGreaterThanOrEqual(2);
+  });
+
+  test("validation failure and missing agents do not create ProgramRuns", async () => {
+    const c = await ctx(["agent-a"]);
+    const invalid = await runPamScratchpad(c, `import fs from "fs"; export default async function run(ctx){ await ctx.log("no"); return 1; }`);
+    expect(invalid.status).toBe("failed");
+    expect(invalid.programRunId).toBeUndefined();
+
+    const missing = await runPamScratchpad(c, `export default async function run(ctx){ return await ctx.agent("missing-agent", { task: "x" }); }`);
+    expect(missing.status).toBe("failed");
+    expect(missing.programRunId).toBeUndefined();
+
+    const events = await new MeshStoreExecutionLog(c.store).read({ eventTypes: ["pam.program_run.started"] });
+    expect(events).toHaveLength(0);
+  });
+
+  test("agent timeouts lower to one failed terminal ProgramRun", async () => {
+    const c = await ctx(["agent-a"]);
+    const source = `export default async function run(ctx){ return await ctx.agent("agent-a", { task: "slow" }, { timeoutMs: 1 }); }`;
+    const result = await runPamScratchpad(c, source);
+    expect(result.status).toBe("timeout");
+    const terminals = await terminalEvents(c.store, result.programRunId!);
+    expect(terminals).toHaveLength(1);
+    expect(terminals[0].eventType).toBe("pam.program_run.failed");
+    expect((terminals[0].payload as any).status).toBe("timeout");
+  });
+
+  test("preview hash mismatch blocks before execution", async () => {
+    const c = await ctx(["agent-a"]);
+    const result = await runPamScratchpad(c, `export default async function run(ctx){ return await ctx.agent("agent-a", { task: "x" }); }`, { previewHash: "wrong" });
+    expect(result.status).toBe("blocked");
+    expect(result.programRunId).toBeUndefined();
+  });
+});

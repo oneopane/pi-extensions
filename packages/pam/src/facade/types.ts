@@ -23,6 +23,16 @@ export type PamFlowParams = {
   previewHash?: string;
 };
 
+export type PamScratchpadParams = {
+  action: "preview" | "run";
+  source: string;
+  input?: string | Record<string, unknown> | unknown;
+  name?: string;
+  policy?: string;
+  timeoutMs?: number;
+  previewHash?: string;
+};
+
 export type PamJobsParams = {
   action: "list" | "show" | "await" | "logs" | "cancel" | "reconcile";
   id?: string;

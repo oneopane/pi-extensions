@@ -9,9 +9,9 @@ Use this skill when a user asks to run, debug, inspect, design, or govern PAM ag
 
 ## Operating principles
 
-- Prefer the compact PAM tools for normal work: `pam_run` for one agent/composite, `pam_flow` for multi-step orchestration or generated TypeScript workflows, `pam_jobs` for background `list|show|await|logs|cancel|reconcile`, `pam_registry`/`pam_registry_compact` for definitions and optional starter-pack installs, `pam_doctor` for evidence-backed diagnostics, and `pam_artifacts` for refs/audit/schema/session evidence including read-only `run-evidence`. Use granular tools only when the user needs advanced exact control or debugging. `pam_jobs cancel` is best-effort and does not roll back completed side effects; live resume/steering remains granular advanced behavior.
+- Prefer the compact PAM tools for normal work: `pam_run` for one agent/composite, `pam_scratchpad` for ad hoc multi-step scratch orchestration in explicit constrained TypeScript, `pam_flow` for generated/reusable TypeScript workflow preview/run/draft work, `pam_jobs` for background `list|show|await|logs|cancel|reconcile`, `pam_registry`/`pam_registry_compact` for definitions and optional starter-pack installs, `pam_doctor` for evidence-backed diagnostics, and `pam_artifacts` for refs/audit/schema/session evidence including read-only `run-evidence`. Use granular tools only when the user needs advanced exact control or debugging. `pam_jobs cancel` is best-effort and does not roll back completed side effects; live resume/steering remains granular advanced behavior.
 - Choose the right abstraction before creating anything: typed agents are reusable persona/capability definitions with typed I/O; programs are orchestration logic such as loops, fanout, review/test cycles, Ralph-like iterations, or RLM workspaces.
-- Prefer durable programs/standard behaviors for custom iterative loops and orchestration. Do not create a temporary typed agent for one-off loop control unless the artifact is genuinely a reusable agent capability. Treat the separate workflows extension as an ad hoc/deprecated scratchpad until explicit removal criteria are met; do not couple PAM evidence collection to workflow internals.
+- Prefer `pam_scratchpad` for one-off scratch orchestration and durable programs/standard behaviors for reusable/custom iterative loops. Do not create a temporary typed agent for one-off loop control unless the artifact is genuinely a reusable agent capability. Do not couple PAM evidence collection to workflow-package internals.
 - Prefer typed, role-neutral agents from the PAM registry when the task is to invoke or define an agent capability; do not invent semantic roles like `worker` unless the registry defines them. The packaged `starter` pack can explicitly install userspace `scout`/`planner`/`worker`/`reviewer`/`implement-with-review` definitions into `.pi/pam`, but those roles are not PAM core semantics or built-ins.
 - Keep typed agent definitions distinct from durable agent instances/sessions: registry tools (`pam_list_agents`, `pam_show_agent`) describe schemas and defaults; `pam_agents` describes active session bindings. Keep both distinct from ProgramRun/NodeRun execution objects, which are inspected with refs like `programRun:<id>`.
 - Do not browse or enumerate all agents by default. If the user or workflow already names an agent, run that agent directly and inspect only the minimum schema/detail needed for validation or debugging.
@@ -52,6 +52,14 @@ Use this skill when a user asks to run, debug, inspect, design, or govern PAM ag
 4. Inspect `revision:<id>` and approve only after user confirmation.
 5. Capture rationale and durable decisions with `feedback_record`.
 
+### Run ad hoc scratch orchestration
+
+1. Use `pam_scratchpad action=preview` for explicit TypeScript `export default async function run(ctx)` when the work needs multiple PAM calls but is not yet reusable.
+2. Use `ctx.agent` only for existing registry/freeform PAM targets; default policy is `read-only` unless the tool or call sets a different policy.
+3. Use `ctx.phase`, `ctx.log`, and `ctx.evidence` for durable observations with summaries and refs. Do not embed raw large outputs; store artifact/context/rawOutput refs.
+4. Run with `previewHash` when you want to enforce that the reviewed source is the executed source.
+5. Promote repeated scratchpad logic to a typed composite agent, trusted program, or future Flow IR rather than keeping compatibility shims.
+
 ### Design, run, or inspect a durable program
 
 1. Use programs for orchestration: loops, multi-agent fanout, planner/implementer/reviewer/tester cycles, Ralph-like loops, RLM workspaces, checkpointed work, or long-running flows that need `ProgramRun` observability.
@@ -77,6 +85,7 @@ Use this skill when a user asks to run, debug, inspect, design, or govern PAM ag
 - `/pam policy explain <ref>` or legacy `/pam explain-policy <ref>` — policy trace
 - `/pam registry reload|agents|prompts|policies|show agent|show prompt|show policy|approve ...` — typed definition registry operations. Use `/pam registry reload` after adding trusted local definitions; use `/pam agents` and `/pam policies` as discovery aliases. Use compact `pam_registry_compact action=list-starter-packs|install-starter-pack` only when the project explicitly wants optional starter userspace templates.
 - `/pam fb note|decision|list|annotate|find-session|think|protocol|iteration|oracle|parallel ...` — durable feedback and self-improvement records. Prefer this namespace over legacy `/pam improve`, `/pam annotate`, `/pam protocol`, `/pam session-find`, and `/pam think` aliases.
+- `pam_scratchpad` for previewing/running explicit constrained TypeScript scratch orchestration over existing PAM targets.
 - `pam_artifacts` for compact `read-ref`, `validate-ref`, `query-artifact`, `audit`, `schema-validate`, `session-search`, `session-excerpt`, and read-only `run-evidence`; use `/pam audit ...`, `/pam artifact link|excerpt ...`, and `/pam schema validate ...` as granular advanced helpers.
 - `/pam jobs [list|show|await|logs|cancel|reconcile]`, `/pam latest [run|invocation|manifest]`, `/pam failures`, `/pam inbox [read|ack]`, and `/pam doctor` — compact debugging/lifecycle helpers. `/pam interrupt <ref>` and `/pam resume <ref> <message>` are granular advanced helpers outside the compact MVP lifecycle.
 - `/pam help [command]` — discover usage, flags, refs, examples, and aliases; useful topics include `refs`, `fb note`, `registry reload`, `audit gates`, `artifact excerpt`, `inbox read`, `interrupt`, and `resume`.

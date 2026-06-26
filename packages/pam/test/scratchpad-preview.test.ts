@@ -1,0 +1,68 @@
+import { describe, expect, test } from "bun:test";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { JsonMeshStoreBackend, MeshStore } from "../src/store";
+import { reloadRegistry } from "../src/registry";
+import { createAgentService, serviceContext } from "../src/services";
+import { buildPamScratchpadPreview } from "../src/scratchpad";
+
+const sdkUrl = pathToFileURL(join(import.meta.dir, "..", "src", "sdk.ts")).href;
+
+async function ctxWithAgent(id = "agent-a") {
+  const root = await mkdtemp(join(tmpdir(), "pam-scratchpad-preview-test-"));
+  const store = new MeshStore(join(root, "store"), root, new JsonMeshStoreBackend(join(root, "store"), root));
+  await store.init();
+  const dir = join(root, ".pi", "pam", "agents");
+  await mkdir(dir, { recursive: true });
+  await writeFile(join(dir, `${id}.ts`), `import { defineAgent, prompt, z } from ${JSON.stringify(sdkUrl)};\nexport default defineAgent({ id: ${JSON.stringify(id)}, description: "Preview", input: z.object({ task: z.string() }), output: z.object({ summary: z.string() }), system: prompt.text("x"), task: ctx => ctx.input.task });`);
+  await reloadRegistry(store, { cwd: root });
+  return serviceContext(store);
+}
+
+describe("scratchpad preview", () => {
+  test("extracts operations, literal agents, policies, labels, and missing agents", async () => {
+    const c = await ctxWithAgent("agent-a");
+    const source = `export default async function run(ctx) {
+      await ctx.phase("Gather", { step: 1 });
+      const a = await ctx.agent("agent-a", { task: ctx.input.task }, { policy: "read-only", label: "known" });
+      const p = await ctx.parallel({ missing: () => ctx.agent("missing-agent", { task: "x" }, { label: "missing" }) });
+      const pipe = await ctx.pipeline([{ task: "p" }], item => ctx.agent("agent-a", { task: item.task }));
+      await ctx.log("done");
+      await ctx.evidence({ summary: "e", refs: ["artifact:e"] });
+      return { a, p, pipe };
+    }`;
+    const preview = await buildPamScratchpadPreview(c, source, { policy: "repo-edit" });
+    expect(preview.contractVersion).toBe("pam.scratchpad.v1");
+    expect(preview.agents).toEqual(["agent-a", "missing-agent"]);
+    expect(preview.missingAgents).toEqual(["missing-agent"]);
+    expect(preview.policies).toEqual(["repo-edit", "read-only"]);
+    expect(preview.labels).toEqual(["known", "missing"]);
+    expect(preview.flowShape).toContain("agent");
+    expect(preview.flowShape).toContain("parallel");
+    expect(preview.flowShape).toContain("pipeline");
+    expect(preview.flowShape).toContain("phase");
+    expect(preview.flowShape).toContain("log");
+    expect(preview.flowShape).toContain("evidence");
+    expect(preview.warnings.some(w => w.code === "missing_agent")).toBe(true);
+    expect(preview.ok).toBe(false);
+  });
+
+  test("accepts existing durable freeform agent records", async () => {
+    const c = await ctxWithAgent("agent-a");
+    await createAgentService(c, { agentId: "pam-agent-freeform", role: "freeform" });
+    const preview = await buildPamScratchpadPreview(c, `export default async function run(ctx) { return await ctx.agent("pam-agent-freeform", { task: "x" }); }`);
+    expect(preview.agents).toEqual(["pam-agent-freeform"]);
+    expect(preview.missingAgents).toEqual([]);
+    expect(preview.ok).toBe(true);
+  });
+
+  test("warns on dynamic agent ids without executing source", async () => {
+    const c = await ctxWithAgent("agent-a");
+    const source = `export default async function run(ctx) { const id = ctx.input.agent; await ctx.log("not run"); return await ctx.agent(id, { task: "x" }); }`;
+    const preview = await buildPamScratchpadPreview(c, source);
+    expect(preview.warnings.some(w => w.code === "dynamic_agent")).toBe(true);
+    expect(preview.agents).toEqual([]);
+  });
+});

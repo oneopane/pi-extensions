@@ -2,7 +2,7 @@
 
 PAM **programs** are first-class durable orchestration artifacts. They produce `ProgramRun` and `NodeRun` projections; PAM does not introduce a separate workflow object.
 
-For one-off multi-agent workflows, prefer `pam_flow` with constrained TypeScript. Natural-language flow specs require a configured compiler adapter and should be previewed before any run; direct natural runs require explicit ephemeral approval or a matching preview hash. See `docs/typescript-workflow-compiler.md` for natural-language preview/run/draft examples. Durable reusable workflows are saved as draft composite-agent revisions and approved through the normal revision lifecycle.
+For one-off multi-agent scratch work, prefer `pam_scratchpad` with explicit constrained TypeScript. Scratchpads run under one durable ProgramRun and call existing PAM targets via `ctx.agent`; they are not reusable program definitions. Use `pam_flow` when natural-language compilation, generated TypeScript preview/run, or draft composite promotion is desired. Natural-language flow specs require a configured compiler adapter and should be previewed before any run; direct natural runs require explicit ephemeral approval or a matching preview hash. See `docs/scratchpads.md` and `docs/typescript-workflow-compiler.md`. Durable reusable workflows are saved as draft composite-agent revisions and approved through the normal revision lifecycle.
 
 ## Discover
 

@@ -7,5 +7,7 @@ export type {
   PamFlowParams as PamFlowInput,
   PamJobsParams as PamJobsInput,
   PamRunParams as PamRunInput,
+  PamScratchpadParams as PamScratchpadInput,
 } from "./types";
 export * from "./jobsFacade";
+export * from "./scratchpadFacade";

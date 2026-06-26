@@ -1,0 +1,305 @@
+import type { FlowCallBuilder, FlowCallOptions, FlowCallResult, FlowExecution, FlowRuntime, ParallelOptions } from "../flow";
+import type { ObservationEnvelopeProjection } from "../kernel";
+import type { Json } from "../types";
+import type { PamScratchpadAgentOptions, PamScratchpadChildInvocationRef, PamScratchpadContext, PamScratchpadContextState, PamScratchpadEvidenceEnvelope, PamScratchpadLogRecord, PamScratchpadParallelOptions, PamScratchpadPhaseRecord } from "./types";
+
+const TEXT_LIMIT = 2_000;
+const METADATA_LIMIT = 12_000;
+const RAW_FIELD_NAMES = new Set(["rawOutput", "raw", "stdout", "stderr", "content", "output"]);
+const DEFAULT_PIPELINE_CONCURRENCY = 4;
+
+function capText(value: string, limit = TEXT_LIMIT): string {
+  return value.length > limit ? `${value.slice(0, limit)}…` : value;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function assertNoRawEmbedded(value: unknown, path = "metadata", depth = 0): void {
+  if (value === undefined || value === null || depth > 8) return;
+  if (typeof value === "string" && value.length > METADATA_LIMIT) throw new Error(`${path} is too large for a scratchpad observation; store raw output as an artifact/context/rawOutput ref.`);
+  if (Array.isArray(value)) {
+    for (let i = 0; i < value.length; i++) assertNoRawEmbedded(value[i], `${path}[${i}]`, depth + 1);
+    return;
+  }
+  if (!isRecord(value)) return;
+  for (const [key, nested] of Object.entries(value)) {
+    if (RAW_FIELD_NAMES.has(key)) throw new Error(`${path}.${key} embeds raw output; use refs/rawOutputRefs instead.`);
+    assertNoRawEmbedded(nested, `${path}.${key}`, depth + 1);
+  }
+}
+
+function toJson(value: unknown): Json {
+  if (value === undefined) return null;
+  return JSON.parse(JSON.stringify(value)) as Json;
+}
+
+function safeMetadata(value: unknown): Json | undefined {
+  if (value === undefined) return undefined;
+  assertNoRawEmbedded(value);
+  const json = toJson(value);
+  const encoded = JSON.stringify(json);
+  if (encoded.length > METADATA_LIMIT) throw new Error("Scratchpad observation metadata is too large; store large outputs as refs.");
+  return json;
+}
+
+function unique(values: string[]): string[] {
+  return [...new Set(values.filter(Boolean))];
+}
+
+function refFromManifest(manifestRef: unknown): string | undefined {
+  if (!manifestRef) return undefined;
+  if (typeof manifestRef === "string") return manifestRef.startsWith("manifest:") ? manifestRef : `manifest:${manifestRef}`;
+  if (isRecord(manifestRef)) {
+    const path = typeof manifestRef.path === "string" ? manifestRef.path : undefined;
+    const id = typeof manifestRef.id === "string" ? manifestRef.id : undefined;
+    return path ? `manifest:${path}` : id ? `manifest:${id}` : undefined;
+  }
+  return undefined;
+}
+
+function refFromSession(sessionRef: unknown): string | undefined {
+  if (!isRecord(sessionRef)) return undefined;
+  const id = typeof sessionRef.sessionId === "string" ? sessionRef.sessionId : undefined;
+  const path = typeof sessionRef.sessionPath === "string" ? sessionRef.sessionPath : undefined;
+  return id ? `session:${id}` : path ? `session:${path}` : undefined;
+}
+
+function isFlowBuilder(value: unknown): value is FlowCallBuilder<any> {
+  return !!value && typeof value === "object" && typeof (value as any).run === "function" && typeof (value as any).start === "function";
+}
+
+async function awaitBuilderOrValue(value: unknown): Promise<unknown> {
+  if (isFlowBuilder(value)) return value.run();
+  return await value as unknown;
+}
+
+function statusOf(value: unknown): string {
+  return isRecord(value) && typeof value.status === "string" ? value.status : "succeeded";
+}
+
+function aggregateStatuses(statuses: string[]): string {
+  if (statuses.some(s => s === "blocked")) return "blocked";
+  if (statuses.some(s => s === "cancelled")) return "cancelled";
+  if (statuses.some(s => s === "timeout")) return "timeout";
+  if (statuses.some(s => s === "output_invalid")) return "output_invalid";
+  if (statuses.some(s => s === "failed")) return "failed";
+  return "succeeded";
+}
+
+function builderRecord(input: unknown): input is Record<string, FlowCallBuilder<any>> {
+  return isRecord(input) && Object.values(input).length > 0 && Object.values(input).every(isFlowBuilder);
+}
+
+function valuesForRefs(input: PamScratchpadEvidenceEnvelope): string[] {
+  return unique([
+    ...(input.refs ?? []),
+    ...(input.artifactRefs ?? []),
+    ...(input.contextRefs ?? []),
+    ...(input.rawOutputRefs ?? []),
+    ...(input.childInvocationIds ?? []).map(id => `invocation:${id}`)
+  ].map(String));
+}
+
+function isCancellationOrTimeout(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+  return /cancel|timed?\s*out|timeout/i.test(message);
+}
+
+async function runBounded<T>(entries: Array<[string, () => Promise<T>]>, maxConcurrency: number): Promise<Record<string, T>> {
+  const results: Record<string, T> = {};
+  let cursor = 0;
+  async function worker() {
+    while (cursor < entries.length) {
+      const [key, thunk] = entries[cursor++];
+      results[key] = await thunk();
+    }
+  }
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(maxConcurrency, entries.length || 1)) }, worker));
+  return results;
+}
+
+export function createPamScratchpadContext<TInput>(input: TInput, flow: FlowRuntime, options: { sourceHash?: string; policy?: string } = {}): { scratchpadContext: PamScratchpadContext<TInput>; state: PamScratchpadContextState } {
+  const state: PamScratchpadContextState = {
+    sourceHash: options.sourceHash ?? "",
+    defaultPolicy: options.policy ?? "read-only",
+    observationRefs: [],
+    evidenceRefs: new Set(),
+    childInvocationRefs: [],
+    phases: [],
+    logs: [],
+    trackedInvocations: new Set()
+  };
+
+  async function observe(kind: string, input: PamScratchpadEvidenceEnvelope & { label?: string; agentId?: string } = {}): Promise<ObservationEnvelopeProjection> {
+    const metadata = safeMetadata(input.metadata) as Record<string, unknown> | undefined;
+    const currentPhase = state.currentPhase?.title;
+    const projection = await flow.observe({
+      status: input.status ?? "ok",
+      summary: input.summary ? capText(input.summary) : undefined,
+      modelVisibleSummary: input.modelVisibleSummary ? capText(input.modelVisibleSummary, 1_000) : undefined,
+      refs: input.refs,
+      artifactRefs: input.artifactRefs,
+      contextRefs: input.contextRefs,
+      rawOutputRefs: input.rawOutputRefs,
+      childInvocationIds: input.childInvocationIds,
+      omittedBytes: input.omittedBytes,
+      costDelta: input.costDelta,
+      confidence: input.confidence,
+      metadata: {
+        ...(metadata ?? {}),
+        pamScratchpad: {
+          kind,
+          sourceHash: state.sourceHash,
+          phase: kind === "phase" ? input.summary : currentPhase,
+          label: input.label,
+          agentId: input.agentId
+        }
+      } as Json
+    });
+    const ref = `observation:${projection.observationId}`;
+    state.observationRefs.push(ref);
+    if (kind === "evidence") state.evidenceRefs.add(ref);
+    return projection;
+  }
+
+  async function trackAgentResult(agentId: string, label: string | undefined, result: FlowCallResult<any>, policy?: string): Promise<FlowCallResult<any>> {
+    if (!result?.invocationId || state.trackedInvocations.has(result.invocationId)) return result;
+    state.trackedInvocations.add(result.invocationId);
+    const ref: PamScratchpadChildInvocationRef = { agentId, status: result.status, invocationId: result.invocationId, runId: result.runId, taskId: result.taskId, manifestRef: result.manifestRef, sessionRef: result.sessionRef };
+    state.childInvocationRefs.push(ref);
+    const refs = unique([
+      `invocation:${result.invocationId}`,
+      result.runId ? `run:${result.runId}` : undefined,
+      result.taskId ? `task:${result.taskId}` : undefined,
+      refFromManifest(result.manifestRef),
+      refFromSession(result.sessionRef)
+    ].filter((value): value is string => !!value));
+    for (const value of refs) state.evidenceRefs.add(value);
+    await observe("agent", {
+      status: result.status === "succeeded" ? "ok" : result.status,
+      summary: `${label ? `${label}: ` : ""}${agentId} ${result.status}`,
+      refs,
+      childInvocationIds: [result.invocationId],
+      agentId,
+      label,
+      metadata: { agentId, label, policy: policy ?? state.defaultPolicy, status: result.status }
+    });
+    return result;
+  }
+
+  function trackedBuilder<TOutput>(agentId: string, inputValue: unknown, options: PamScratchpadAgentOptions = {}): FlowCallBuilder<TOutput> {
+    const callOptions: FlowCallOptions = {
+      policy: options.policy ?? state.defaultPolicy,
+      model: options.model,
+      timeoutMs: options.timeoutMs,
+      artifacts: options.artifacts,
+      context: options.context
+    };
+    const base = flow.call<TOutput>(agentId, inputValue ?? {}, callOptions);
+    const wrapper: FlowCallBuilder<TOutput> = {
+      withPolicy(policy: string) { callOptions.policy = policy; base.withPolicy(policy); return wrapper; },
+      withArtifacts(artifacts: string[]) { callOptions.artifacts = artifacts; base.withArtifacts(artifacts); return wrapper; },
+      timeout(ms: number) { callOptions.timeoutMs = ms; base.timeout(ms); return wrapper; },
+      retry(retryOptions: any) { base.retry(retryOptions); return wrapper; },
+      fallback(output: TOutput) { base.fallback(output); return wrapper; },
+      async run() { return await trackAgentResult(agentId, options.label, await base.run(), callOptions.policy); },
+      start(): FlowExecution<TOutput> {
+        const exec = base.start();
+        return { ...exec, result: exec.result.then(result => trackAgentResult(agentId, options.label, result, callOptions.policy)) };
+      },
+      then(onfulfilled, onrejected) { return wrapper.run().then(onfulfilled, onrejected); }
+    };
+    return wrapper;
+  }
+
+  async function parallel(inputValue: Record<string, FlowCallBuilder<any> | (() => unknown)> | Array<FlowCallBuilder<any> | (() => unknown)>, opts: PamScratchpadParallelOptions = {}): Promise<unknown> {
+    const optionsForFlow: ParallelOptions = { mode: opts.mode, maxConcurrency: opts.maxConcurrency, quorum: opts.quorum };
+    if (builderRecord(inputValue)) return flow.parallel(inputValue, optionsForFlow as any);
+    const entries = Array.isArray(inputValue)
+      ? inputValue.map((value, index) => [String(index), value] as const)
+      : Object.entries(inputValue ?? {});
+    const maxConcurrency = Math.max(1, Math.min(opts.maxConcurrency ?? (entries.length || 1), entries.length || 1));
+    const results: Record<string, unknown> = {};
+    const failures: Record<string, unknown> = {};
+    await runBounded(entries.map(([key, value]) => [key, async () => {
+      try {
+        if (!isFlowBuilder(value) && typeof value !== "function") throw new Error("ctx.parallel accepts only ctx.agent builders or callback thunks in the scratchpad MVP.");
+        const produced = typeof value === "function" ? value() : value;
+        if (!isFlowBuilder(produced) && isRecord(produced) && typeof (produced as any).then === "function") throw new Error("Raw generic promises are deferred in ctx.parallel; use ctx.agent builders or thunks.");
+        const result = await awaitBuilderOrValue(produced);
+        results[key] = result;
+        const status = statusOf(result);
+        if (status !== "succeeded") failures[key] = status;
+        return result;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        failures[key] = message;
+        results[key] = { status: "failed", error: { kind: "scratchpad_parallel", message, retryable: false } };
+        return results[key];
+      }
+    }] as [string, () => Promise<unknown>]), maxConcurrency);
+    const statuses = Object.values(results).map(statusOf);
+    const successCount = statuses.filter(status => status === "succeeded").length;
+    const mode = opts.mode ?? "all";
+    const status = mode === "race" ? (successCount > 0 ? "succeeded" : "failed")
+      : mode === "quorum" ? (successCount >= (opts.quorum ?? entries.length) ? "succeeded" : "failed")
+      : mode === "settled" ? (Object.keys(failures).length ? "failed" : "succeeded")
+      : Object.keys(failures).length ? aggregateStatuses(statuses) : "succeeded";
+    return { status, mode, results: Array.isArray(inputValue) ? entries.map(([key]) => results[key]) : results, failures };
+  }
+
+  async function pipeline<TItem>(items: TItem[], ...stages: Array<(value: unknown, item: TItem, index: number) => unknown>): Promise<unknown[]> {
+    if (!Array.isArray(items)) throw new Error("ctx.pipeline items must be an array in the scratchpad MVP.");
+    if (!stages.length || stages.some(stage => typeof stage !== "function")) throw new Error("ctx.pipeline requires callback literal stages.");
+    const entries = items.map((item, index) => [String(index), async () => {
+      let value: unknown = item;
+      try {
+        for (const stage of stages) value = await awaitBuilderOrValue(stage(value, item, index));
+        return value;
+      } catch (error) {
+        if (isCancellationOrTimeout(error)) throw error;
+        const message = error instanceof Error ? error.message : String(error);
+        const obs = await observe("pipeline", { status: "failed", summary: `Pipeline item ${index} failed: ${capText(message, 500)}`, metadata: { itemIndex: index, error: message } });
+        state.evidenceRefs.add(`observation:${obs.observationId}`);
+        return null;
+      }
+    }] as [string, () => Promise<unknown>]);
+    const results = await runBounded(entries, DEFAULT_PIPELINE_CONCURRENCY);
+    return items.map((_item, index) => results[String(index)] ?? null);
+  }
+
+  const scratchpadContext: PamScratchpadContext<TInput> = Object.freeze({
+    input,
+    agent: trackedBuilder,
+    parallel,
+    pipeline,
+    async phase(title: string, metadata?: Json) {
+      const record: PamScratchpadPhaseRecord = { title: capText(String(title)), metadata: safeMetadata(metadata) };
+      state.currentPhase = record;
+      const projection = await observe("phase", { summary: record.title, metadata: record.metadata });
+      record.observationRef = `observation:${projection.observationId}`;
+      state.phases.push(record);
+      return record;
+    },
+    async log(message: string, metadata?: Json) {
+      const record: PamScratchpadLogRecord = { message: capText(String(message)), metadata: safeMetadata(metadata), phase: state.currentPhase?.title };
+      const projection = await observe("log", { summary: record.message, metadata: record.metadata });
+      record.observationRef = `observation:${projection.observationId}`;
+      state.logs.push(record);
+      return record;
+    },
+    async evidence(envelope: PamScratchpadEvidenceEnvelope) {
+      assertNoRawEmbedded(envelope);
+      const projection = await observe("evidence", { ...envelope, summary: envelope.summary ? capText(envelope.summary) : undefined });
+      const ref = `observation:${projection.observationId}`;
+      state.evidenceRefs.add(ref);
+      for (const value of valuesForRefs(envelope)) state.evidenceRefs.add(value);
+      return ref;
+    },
+    evidenceRefs() { return [...state.evidenceRefs]; }
+  });
+
+  return { scratchpadContext, state };
+}

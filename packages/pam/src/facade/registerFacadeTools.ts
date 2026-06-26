@@ -2,11 +2,12 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { serviceContext } from "../services";
 import { store, withPamToolServiceContext } from "../registerSupport";
 import { pamToolRenderers } from "../ui/renderers";
-import { PamArtifactsParams, PamDoctorParams, PamFlowParams, PamJobsParams, PamRegistryParams, PamRunParams } from "./schemas";
+import { PamArtifactsParams, PamDoctorParams, PamFlowParams, PamJobsParams, PamRegistryParams, PamRunParams, PamScratchpadParams } from "./schemas";
 import { pamJobsFacadeService } from "./jobsFacade";
 import { pamRunFacadeService } from "./runFacade";
 import { pamRegistryFacadeService } from "./registryFacade";
 import { pamFlowFacadeService } from "./flowFacade";
+import { pamScratchpadFacadeService } from "./scratchpadFacade";
 import { pamArtifactsFacadeService } from "./artifactsFacade";
 import { pamDoctorFacadeService } from "./doctorFacade";
 
@@ -26,8 +27,20 @@ export function registerFacadeTools(pi: ExtensionAPI): void {
     async execute(_toolCallId: string, params: any) {
       return pamRunFacadeService(serviceContext(store()), params);
     },
-    promptSnippet: "Use pam_run for one agent/composite. Use pam_flow for multi-step orchestration and pam_jobs to manage background runs.",
+    promptSnippet: "Use pam_run for one agent/composite. Use pam_scratchpad for ad hoc multi-step scratch orchestration, pam_flow for reusable/generated flow work, and pam_jobs to manage background runs.",
     promptGuidelines: ["Use JSON input for typed schema-validated runs.", "Use text input or inputMode=text for freeform durable agent calls.", "Set execution=background for nonblocking work, then use pam_jobs with the returned handle."]
+  });
+
+  registerPamTool({
+    name: "pam_scratchpad",
+    label: "PAM Scratchpad",
+    description: "Preview or run explicit constrained TypeScript scratchpads for ad hoc multi-step PAM orchestration.",
+    parameters: PamScratchpadParams,
+    async execute(_toolCallId: string, params: any) {
+      return pamScratchpadFacadeService(serviceContext(store()), params);
+    },
+    promptSnippet: "Use pam_scratchpad for ad hoc multi-step scratch work. Preview before running when possible; source must be explicit TypeScript export default async function run(ctx).",
+    promptGuidelines: ["ctx.agent calls existing PAM typed/composite/freeform targets through FlowRuntime.call; default policy is read-only unless policy is set.", "Use ctx.phase, ctx.log, and ctx.evidence for durable observations with refs, not raw embedded outputs.", "Promote reusable or generated workflows to pam_flow drafts/programs later; do not use pam_scratchpad as a compatibility layer for the workflows package."]
   });
 
   registerPamTool({
@@ -38,7 +51,7 @@ export function registerFacadeTools(pi: ExtensionAPI): void {
     async execute(_toolCallId: string, params: any) {
       return pamFlowFacadeService(serviceContext(store()), params);
     },
-    promptSnippet: "Use pam_flow for multi-step workflows. Preview natural workflows before running; use draft for reusable workflows; use pam_run for simple single-agent calls.",
+    promptSnippet: "Use pam_flow for generated/reusable workflow preview, run, or draft work. Use pam_scratchpad for one-off ad hoc multi-step scratch orchestration and pam_run for simple single-agent calls.",
     promptGuidelines: ["Prefer action=preview before action=run for mode=natural.", "Use action=draft when the workflow should become a reusable approved composite agent.", "Do not use pam_flow for simple one-agent execution; use pam_run instead."]
   });
 

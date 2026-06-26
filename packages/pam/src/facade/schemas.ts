@@ -30,6 +30,16 @@ export const PamFlowParams = Type.Object({
   previewHash: Type.Optional(Type.String())
 });
 
+export const PamScratchpadParams = Type.Object({
+  action: Type.Union([Type.Literal("preview"), Type.Literal("run")]),
+  source: Type.String({ description: "Explicit constrained TypeScript source: export default async function run(ctx) { ... }." }),
+  input: Type.Optional(Type.Union([Type.String(), Type.Any()])),
+  name: Type.Optional(Type.String()),
+  policy: Type.Optional(Type.String()),
+  timeoutMs: Type.Optional(Type.Number()),
+  previewHash: Type.Optional(Type.String())
+});
+
 export const PamRegistryParams = Type.Object({
   action: Type.Union([Type.Literal("reload"), Type.Literal("route"), Type.Literal("list"), Type.Literal("show"), Type.Literal("validate"), Type.Literal("list-starter-packs"), Type.Literal("install-starter-pack")]),
   kind: Type.Optional(Type.Union([Type.Literal("agent"), Type.Literal("composite"), Type.Literal("prompt"), Type.Literal("policy"), Type.Literal("workflow"), Type.Literal("starter-pack")])),

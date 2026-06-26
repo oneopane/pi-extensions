@@ -15,6 +15,7 @@ It provides:
 - enforceable invocation policies that affect actual Pi SDK tool configuration
 - terminating `pam_final_output` structured-output capture for typed model-backed agents
 - flow algebra: `call`, `chain`, `parallel`, `loop`, `thread`, and `fork`
+- explicit scratchpads for one-off PAM-native multi-step orchestration that lower to ProgramRun/NodeRun/invocation/session/observation events
 - standard durable behaviors for generic `pamLoop` reducers, durable `pamWorklist` frontiers, Ralph-like profiles, recursive loops, and RLM workspaces
 - public execution objects limited to `.start()`, `exec.events`, `exec.result`, and `exec.cancel()`
 
@@ -218,15 +219,16 @@ See `examples/flows/durable-behaviors.ts` and `docs/durable-behaviors.md` for ke
 Prefer these tools for normal orchestration:
 
 - `pam_run` — run one typed/composite/durable agent, sync or background.
+- `pam_scratchpad` — preview/run explicit constrained TypeScript scratchpads for ad hoc multi-step work. `ctx.agent` calls existing PAM targets through `FlowRuntime.call`; `ctx.phase`/`ctx.log`/`ctx.evidence` become durable observations. Default policy is `read-only` unless set at the tool or call level.
 - `pam_flow` — preview/run/draft constrained TypeScript workflows; natural language requires a configured compiler and preview/approval before run.
 - `pam_jobs` — compact v1 background lifecycle: `list`, `show`, `await`, `logs`, `cancel`, and `reconcile`. Detached runs expose `processJobRef`/process log refs for diagnostics, while PAM durable invocation/task/background state remains semantic truth. Cancellation is best-effort and does not roll back completed tool/file side effects; live resume/steering remains granular advanced behavior.
 - `pam_registry_compact` — route/list/show/reload/validate typed definitions, plus explicit `list-starter-packs`/`install-starter-pack` for optional userspace templates.
 - `pam_doctor` — read-only setup/runtime diagnostics with evidence-backed readiness slots.
 - `pam_artifacts` — bounded refs, audits, schema checks, session evidence, and read-only `run-evidence` summaries.
 
-All compact facades return `details.contractVersion = "pam.compact.v1"` plus stable `tool`/`action` envelopes; clients should depend on `details`, not human summary text or raw backend service fields. Background `pam_run`/`pam_jobs` results include process-axi diagnostic refs and bounded log previews when available. `pam_artifacts action=run-evidence` only summarizes refs already present in PAM durable state; it does not create jj snapshots, copy workflow artifacts, or persist new final-output snapshots. jj evidence and workflow-coupled artifact producers remain explicit deferred/not-ready fields until real bounded producers exist.
+Most compact facades return `details.contractVersion = "pam.compact.v1"` plus stable `tool`/`action` envelopes; `pam_scratchpad` returns its own `pam.scratchpad.v1` preview/run contract. Clients should depend on `details`, not human summary text or raw backend service fields. Background `pam_run`/`pam_jobs` results include process-axi diagnostic refs and bounded log previews when available. `pam_artifacts action=run-evidence` only summarizes refs already present in PAM durable state; it does not create jj snapshots, copy workflow artifacts, or persist new final-output snapshots. jj evidence and workflow-coupled artifact producers remain explicit deferred/not-ready fields until real bounded producers exist.
 
-See `docs/compact-llm-api.md` and `docs/typescript-workflow-compiler.md`.
+See `docs/compact-llm-api.md`, `docs/scratchpads.md`, and `docs/typescript-workflow-compiler.md`.
 
 ## Public tools
 

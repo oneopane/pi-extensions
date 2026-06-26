@@ -43,6 +43,7 @@ describe("typed public extension surface", () => {
     expect(tools).toContain("pam_jobs");
     expect(tools).toContain("pam_run");
     expect(tools).toContain("pam_registry_compact");
+    expect(tools).toContain("pam_scratchpad");
     expect(tools).toContain("pam_flow");
     expect(tools).toContain("pam_doctor");
     expect(tools).not.toContain("pam_validate_work");

@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { registerFacadeTools } from "../src/facade/registerFacadeTools";
 import { PAM_COMPACT_CONTRACT_VERSION } from "../src/facade/contracts";
-import { PamArtifactsParams, PamDoctorParams, PamJobsParams, PamRegistryParams } from "../src/facade/schemas";
+import { PamArtifactsParams, PamDoctorParams, PamJobsParams, PamRegistryParams, PamScratchpadParams } from "../src/facade/schemas";
 
 function constValues(schema: any): string[] {
   const variants = schema?.anyOf ?? schema?.oneOf ?? [];
@@ -14,7 +14,7 @@ describe("compact API contract", () => {
   test("registers the planned compact facade tool names", () => {
     const tools: string[] = [];
     registerFacadeTools({ registerTool(tool: any) { tools.push(tool.name); } } as any);
-    for (const name of ["pam_run", "pam_jobs", "pam_flow", "pam_registry_compact", "pam_doctor", "pam_artifacts"]) {
+    for (const name of ["pam_run", "pam_jobs", "pam_scratchpad", "pam_flow", "pam_registry_compact", "pam_doctor", "pam_artifacts"]) {
       expect(tools).toContain(name);
     }
   });
@@ -30,6 +30,7 @@ describe("compact API contract", () => {
 
   test("compact v1 constants and action schemas are frozen", () => {
     expect(PAM_COMPACT_CONTRACT_VERSION).toBe("pam.compact.v1");
+    expect(constValues((PamScratchpadParams as any).properties.action)).toEqual(["preview", "run"]);
     expect(constValues((PamJobsParams as any).properties.action)).toEqual([
       "await", "cancel", "list", "logs", "reconcile", "show"
     ].sort());

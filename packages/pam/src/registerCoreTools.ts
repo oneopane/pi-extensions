@@ -260,8 +260,8 @@ export function registerCoreTools(pi: ExtensionAPI) {
     description: "Run multiple PAM-native agent tasks with bounded concurrency, durable evidence refs, and artifact-safe report links.",
     parameters: ParallelParams,
     async execute(_toolCallId, params) { const result = await runParallelService(serviceContext(store()), params as any); return { content: [{ type: "text", text: result.summary }], details: result }; },
-    promptSnippet: "Advanced/exact-control tool: prefer compact pam_flow for normal multi-agent fan-out; this runs multiple PAM agents in parallel with durable evidence and report artifacts.",
-    promptGuidelines: ["Use pam_flow for normal parallel orchestration; use pam_run_parallel only for granular independent PAM agent fan-out control."]
+    promptSnippet: "Advanced/exact-control tool: prefer compact pam_scratchpad for ad hoc multi-agent fan-out; prefer compact pam_flow for reusable/generated orchestration; this runs multiple PAM agents in parallel with durable evidence and report artifacts.",
+    promptGuidelines: ["Use pam_scratchpad for one-off parallel orchestration and pam_flow when the flow should be generated or promoted; use pam_run_parallel only for granular independent PAM agent fan-out control."]
   });
   registerPamTool({
     name: "pam_chain_agents",
@@ -269,8 +269,8 @@ export function registerCoreTools(pi: ExtensionAPI) {
     description: "Run an ordered PAM-native agent chain with bounded context handoff, max-iteration policy, evidence refs, and artifact-safe reports.",
     parameters: ChainParams,
     async execute(_toolCallId, params) { const result = await chainAgentsService(serviceContext(store()), params as any); return { content: [{ type: "text", text: result.summary }], details: result }; },
-    promptSnippet: "Advanced/exact-control tool: prefer compact pam_flow for normal ordered multi-step orchestration; this chains PAM agents with bounded context and durable evidence refs.",
-    promptGuidelines: ["Use pam_flow for normal scout→worker→validator or planner→worker workflows; use pam_chain_agents only when granular chain controls are required."]
+    promptSnippet: "Advanced/exact-control tool: prefer compact pam_scratchpad for ad hoc ordered multi-step orchestration; prefer compact pam_flow for reusable/generated workflows; this chains PAM agents with bounded context and durable evidence refs.",
+    promptGuidelines: ["Use pam_scratchpad for one-off scout→worker→validator or planner→worker chains and pam_flow when generating/promoting a workflow; use pam_chain_agents only when granular chain controls are required."]
   });
   registerPamTool({ name: "pam_status", label: "PAM Status", description: "Return native PAM status, queue, and run counts.", parameters: Type.Object({ includeEvents: Type.Optional(Type.Boolean()) }), async execute(_id, params) { const svc = serviceContext(store()); const result = { status: await statusService(svc), recentEvents: params.includeEvents ? await tailEventsService(svc, 10) : undefined }; return { content: [{ type: "text", text: `PAM status: agents=${result.status.agents} runs=${result.status.runs} queued=${result.status.queued} running=${result.status.running}` }], details: result }; }, promptSnippet: "Advanced/exact-control tool: prefer compact pam_jobs for normal background/job status and /pam status for human global status; this returns native status counts.", promptGuidelines: ["Use pam_jobs action=list/status for normal LLM job inspection; use pam_status only for low-level native state counts."] });
   registerPamTool({ name: "pam_queue", label: "PAM Queue", description: "List queued PAM tasks.", parameters: Type.Object({}), async execute() { const result = await queueListService(serviceContext(store())); return { content: [{ type: "text", text: result.length ? result.map((t: any) => `${t.taskId} ${t.agentId} ${t.status}`).join("\n") : "PAM queue is empty." }], details: { tasks: result } }; }, promptSnippet: "Advanced/exact-control tool: prefer compact pam_jobs action=list for normal queue/background inspection; this lists raw queued PAM tasks.", promptGuidelines: ["Use pam_jobs for normal queue and background state; use pam_queue only for raw pending task debugging."] });

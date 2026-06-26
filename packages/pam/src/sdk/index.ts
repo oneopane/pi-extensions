@@ -11,3 +11,4 @@ export { isTypedSchema, normalizeSchema, toJsonSchema, z, zodIssuesToSchemaIssue
 export type { InferSchema, InferShape, JsonSchema, SchemaValidationIssue, SchemaValidationResult, TypedSchema } from "./schema";
 export type { AgentDefaults, AgentDefinition, AgentMetadata, AgentRevisionRecord, AgentRevisionMode, AgentRevisionStatus, AgentTaskContext, CompositeAgentContext, CompositeAgentDefinition, ModelBackedAgentDefinition, PamDefinition, PolicyDefinition, TrustOrigin } from "./types";
 export type { PamProgramDefinition, PamProgramSummary, RunProgramRequest, RunProgramResult, TrustedProgramDefinition, TrustedProgramRunContext } from "../programs/types";
+export type { PamScratchpadAgentOptions, PamScratchpadContext, PamScratchpadPreview, PamScratchpadRunOptions, PamScratchpadRunResult } from "../scratchpad";
