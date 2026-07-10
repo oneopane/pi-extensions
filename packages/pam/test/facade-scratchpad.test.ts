@@ -62,6 +62,7 @@ describe("pam_scratchpad facade", () => {
     expect((run.details as any).phases.map((phase: any) => phase.title)).toEqual(["go"]);
     expect((run.details as any).logs.map((log: any) => log.message)).toEqual(["after agent"]);
     expect((run.details as any).childInvocationRefs[0]).toMatchObject({ agentId: "scratch-agent", label: "worker", phase: "go", policy: "read-only" });
+    expect((run.details as any).childInvocationRefs[0].worktreeScope).toBeDefined();
     expect((run.details as any).next[0]).toMatchObject({ tool: "pam_scratchpad", action: "show", id: (run.details as any).programRunId });
     expect((run.details as any).next[1]).toMatchObject({ tool: "pam_artifacts", action: "run-evidence", id: (run.details as any).programRunId, idKind: "programRunId" });
     expect(run.content[0].text).toContain(`sourceHash=${(preview.details as any).sourceHash}`);
@@ -74,6 +75,7 @@ describe("pam_scratchpad facade", () => {
     expect((show.details as any).phases.map((phase: any) => phase.title)).toEqual(["go"]);
     expect((show.details as any).logs.map((log: any) => log.message)).toEqual(["after agent"]);
     expect((show.details as any).childInvocationRefs[0]).toMatchObject({ agentId: "scratch-agent", label: "worker", phase: "go" });
+    expect((show.details as any).childInvocationRefs[0].worktreeScope).toEqual((run.details as any).childInvocationRefs[0].worktreeScope);
     expect(show.content[0].text).toContain("PAM scratchpad show succeeded");
     expect(show.content[0].text).toContain("✓ go 1/1");
 

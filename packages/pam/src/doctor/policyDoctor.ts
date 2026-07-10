@@ -2,7 +2,7 @@ import { listTypedRegistryPoliciesService, type ServiceContext } from "../servic
 import type { PamDoctorItem } from "./types";
 
 const item = (id: string, severity: PamDoctorItem["severity"], title: string, detail: string, extra: Partial<PamDoctorItem> = {}): PamDoctorItem => ({ id, severity, title, detail, ...extra });
-const builtIns = ["no-tools", "read-only", "repo-edit", "shell-limited", "full-local"];
+const builtIns = ["no-tools", "read-only", "verify", "repo-edit", "shell-limited", "full-local"];
 
 export async function policyDoctor(ctx: ServiceContext): Promise<PamDoctorItem[]> {
   const policies = await listTypedRegistryPoliciesService(ctx);

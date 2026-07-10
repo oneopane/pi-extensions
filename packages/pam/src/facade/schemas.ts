@@ -5,6 +5,7 @@ const ExecutionMode = Type.Union([Type.Literal("sync"), Type.Literal("background
 const InputMode = Type.Union([Type.Literal("auto"), Type.Literal("text"), Type.Literal("json")]);
 const ContextMode = Type.Union([Type.Literal("fresh"), Type.Literal("fork")]);
 const FlowMode = Type.Union([Type.Literal("natural"), Type.Literal("typescript")]);
+const ScratchpadMode = Type.Union([Type.Literal("read"), Type.Literal("verify"), Type.Literal("write")], { description: "Scratchpad policy alias: read→read-only, verify→verify, write→repo-edit. This selects a PAM policy; it is not a sandbox boundary." });
 const RegistryKind = Type.Union([Type.Literal("agent"), Type.Literal("composite"), Type.Literal("prompt"), Type.Literal("policy"), Type.Literal("workflow"), Type.Literal("starter-pack")]);
 
 const RunCommon = {
@@ -44,8 +45,8 @@ const ScratchpadSourceFields = {
 };
 
 export const PamScratchpadParams = Type.Union([
-  Type.Object({ action: Type.Literal("preview"), ...ScratchpadSourceFields, policy: Type.Optional(Type.String()) }),
-  Type.Object({ action: Type.Literal("run"), ...ScratchpadSourceFields, input: Type.Optional(Type.Union([Type.String(), Type.Any()])), name: Type.Optional(Type.String()), policy: Type.Optional(Type.String()), timeoutMs: Type.Optional(Type.Number()), previewHash: Type.Optional(Type.String()) }),
+  Type.Object({ action: Type.Literal("preview"), ...ScratchpadSourceFields, policy: Type.Optional(Type.String()), mode: Type.Optional(ScratchpadMode) }),
+  Type.Object({ action: Type.Literal("run"), ...ScratchpadSourceFields, input: Type.Optional(Type.Union([Type.String(), Type.Any()])), name: Type.Optional(Type.String()), policy: Type.Optional(Type.String()), mode: Type.Optional(ScratchpadMode), timeoutMs: Type.Optional(Type.Number()), previewHash: Type.Optional(Type.String()) }),
   Type.Object({ action: Type.Literal("show"), programRunId: Type.String({ description: "Scratchpad ProgramRun id returned by pam_scratchpad run." }), maxBytes: Type.Optional(Type.Number()) }),
 ]);
 

@@ -23,12 +23,15 @@ export type PamFlowParams = {
   previewHash?: string;
 };
 
+export type PamScratchpadMode = "read" | "verify" | "write";
+
 export type PamScratchpadParams =
   | {
     action: "preview";
     source?: string;
     sourcePath?: string;
     policy?: string;
+    mode?: PamScratchpadMode;
   }
   | {
     action: "run";
@@ -37,6 +40,7 @@ export type PamScratchpadParams =
     input?: string | Record<string, unknown> | unknown;
     name?: string;
     policy?: string;
+    mode?: PamScratchpadMode;
     timeoutMs?: number;
     previewHash?: string;
   }

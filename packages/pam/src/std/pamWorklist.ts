@@ -282,8 +282,9 @@ function normalizeProgramResult<T>(value: PamLoopProgramResult<T>): PamLoopProgr
   const status = value.status === "succeeded" || value.status === "failed" || value.status === "blocked" || value.status === "cancelled" || value.status === "paused" || value.status === "output_invalid" || value.status === "timeout" ? value.status : "failed";
   return { ...value, status };
 }
+const classifyFailureStatus = (error: unknown): Extract<PamWorklistItemStatus, "failed" | "output_invalid"> => error instanceof PamWorklistSchemaValidationError ? "output_invalid" : "failed";
 function failedResult<T>(error: unknown): PamLoopProgramResult<T> {
-  return { status: error instanceof PamWorklistSchemaValidationError ? "output_invalid" : "failed", error: { kind: "exception", message: message(error), retryable: false } };
+  return { status: classifyFailureStatus(error), error: { kind: "exception", message: message(error), retryable: false } };
 }
 function unique(values: string[] | undefined): string[] | undefined {
   const out = [...new Set((values ?? []).filter(Boolean).map(String))];
@@ -447,7 +448,7 @@ export async function pamWorklist<TInput, TAccumulator, TItem, TProgramInput, TP
       let current = state.itemsById[turn.item.itemId] ?? turn.item;
       const beforeAccumulator = state.accumulator;
       if (turn.overDepth) {
-        const reason = depthLimitMode === "fail" ? turn.reason ?? "depth limit exceeded" : turn.reason ?? "depth limit exceeded";
+        const reason = turn.reason ?? "depth limit exceeded";
         if (depthLimitMode === "drop" || depthLimitMode === "skip") {
           current = { ...current, status: "skipped", error: reason, nodeRunId };
           state.itemsById[current.itemId] = current;
@@ -458,7 +459,7 @@ export async function pamWorklist<TInput, TAccumulator, TItem, TProgramInput, TP
           const remaining = pendingItems(state).length;
           const done = remaining === 0;
           if (done) state.status = "succeeded";
-          return { state, done, status: done ? "succeeded" : "succeeded", summary: reason, metadata: maybeJson({ pamWorklist: pamWorklistMetadata(current, { strategy, profile: options.profile, status: "skipped" }) }) };
+          return { state, done, status: "succeeded", summary: reason, metadata: maybeJson({ pamWorklist: pamWorklistMetadata(current, { strategy, profile: options.profile, status: "skipped" }) }) };
         }
         current = { ...current, status: "failed", error: reason, nodeRunId };
         state.itemsById[current.itemId] = current;
@@ -507,8 +508,23 @@ export async function pamWorklist<TInput, TAccumulator, TItem, TProgramInput, TP
 
       for (let index = 0; index < rawChildren.length; index++) childItems.push(await enqueueSeed(state, { ...rawChildren[index], itemId: childItemIds[index], parentItemId: current.itemId, depth: rawChildren[index].depth ?? current.depth + 1 }, index, current, nodeRunId));
       await options.hooks?.afterItem?.({ ...runCtx, expansion, children: childItems, finalItem: current });
-      const reducer = normalizeReduction(await options.reduce?.({ ...runCtx, expansion, children: childItems }), state.accumulator);
-      state.accumulator = parseWithSchema(options.schemas?.accumulator, reducer.accumulator, "accumulator");
+      let reducer: PamWorklistAccumulatorReduction<TAccumulator>;
+      try {
+        reducer = normalizeReduction(await options.reduce?.({ ...runCtx, expansion, children: childItems }), state.accumulator);
+        state.accumulator = parseWithSchema(options.schemas?.accumulator, reducer.accumulator, "accumulator");
+      } catch (error) {
+        const status = classifyFailureStatus(error);
+        const errorMessage = message(error);
+        const previousStatus = current.status;
+        current = { ...current, status, error: errorMessage, nodeRunId };
+        state.itemsById[current.itemId] = current;
+        if (!(previousStatus === "failed" || previousStatus === "blocked" || previousStatus === "cancelled" || previousStatus === "paused" || previousStatus === "output_invalid" || previousStatus === "timeout")) state.failedCount += 1;
+        await service.failItem(programRunId, { worklistId, itemId: current.itemId, error: errorMessage, status, nodeRunId, refs: current.refs, artifactRefs: current.artifactRefs, contextRefs: current.contextRefs, rawOutputRefs: current.rawOutputRefs, contextHandleId: current.contextHandleId, sessionBindingId: current.sessionBindingId, profileNodeRunId: current.profileNodeRunId, metadata: maybeJson({ pamWorklist: pamWorklistMetadata(current, { strategy, profile: options.profile, status }) }) });
+        await sideEffects(state, current, status, errorMessage, { refs: unique([...(expansion.refs ?? []), ...(result.refs ?? [])]), artifactRefs: unique([...(expansion.artifactRefs ?? []), ...(result.artifactRefs ?? [])]), contextRefs: unique([...(expansion.contextRefs ?? []), ...(result.contextRefs ?? [])]), rawOutputRefs: unique([...(expansion.rawOutputRefs ?? []), ...(result.rawOutputRefs ?? [])]), checkpoint: expansion.checkpoint }, beforeAccumulator, nodeRunId);
+        const done = failureMode === "fail-fast" || pendingItems(state).length === 0;
+        if (done) state.status = failureMode === "fail-fast" ? status : "succeeded";
+        return { state, done, status: failureMode === "fail-fast" ? status : "succeeded", summary: errorMessage, metadata: maybeJson({ pamWorklist: pamWorklistMetadata(current, { strategy, profile: options.profile, status }) }) };
+      }
       await sideEffects(state, current, current.status, reducer.summary ?? expansion.summary ?? current.summary, { refs: unique([...(reducer.refs ?? []), ...(expansion.refs ?? []), ...(result.refs ?? [])]), artifactRefs: unique([...(reducer.artifactRefs ?? []), ...(expansion.artifactRefs ?? []), ...(result.artifactRefs ?? [])]), contextRefs: unique([...(reducer.contextRefs ?? []), ...(expansion.contextRefs ?? []), ...(result.contextRefs ?? [])]), rawOutputRefs: unique([...(reducer.rawOutputRefs ?? []), ...(expansion.rawOutputRefs ?? []), ...(result.rawOutputRefs ?? [])]), checkpoint: expansion.checkpoint }, beforeAccumulator, nodeRunId);
 
       const remaining = pendingItems(state).length;
@@ -537,31 +553,32 @@ function worklistRecordFromLoopRecord<TAccumulator, TItem, TProgramInput, TProgr
   const turn = record.item;
   const item = turn?.kind === "item" ? turn.item : undefined;
   const state = record.state;
+  const finalItem = item ? state?.itemsById[item.itemId] ?? item : undefined;
   return {
     loopKind: "pamWorklist",
     worklistId,
     iteration: record.iteration,
     nodeId: record.nodeId,
     nodeRunId: record.nodeRunId,
-    itemId: item?.itemId ?? record.itemId,
-    parentItemId: item?.parentItemId,
-    depth: item?.depth,
-    ordinal: item?.ordinal,
-    status: (item?.status ?? record.status) as PamWorklistItemStatus | PamWorklistStatus,
+    itemId: finalItem?.itemId ?? record.itemId,
+    parentItemId: finalItem?.parentItemId,
+    depth: finalItem?.depth,
+    ordinal: finalItem?.ordinal,
+    status: (finalItem?.status ?? record.status) as PamWorklistItemStatus | PamWorklistStatus,
     done: record.done,
-    item: item?.item,
-    itemSummary: item?.summary ?? record.itemSummary,
+    item: finalItem?.item,
+    itemSummary: finalItem?.summary ?? record.itemSummary,
     programInput: record.programInput === null ? undefined : record.programInput as TProgramInput | undefined,
     result: record.result as PamLoopProgramResult<TProgramOutput> | undefined,
-    childItemIds: item?.childItemIds,
+    childItemIds: finalItem?.childItemIds,
     frontierSizeBefore: turn?.frontierSizeBefore ?? 0,
     frontierSizeAfter: state ? pendingItems(state).length : 0,
     processedCount: state?.processedCount ?? 0,
     skippedCount: state?.skippedCount ?? 0,
     failedCount: state?.failedCount ?? 0,
     accumulator: state?.accumulator,
-    contextHandleId: item?.contextHandleId,
-    sessionBindingId: item?.sessionBindingId,
+    contextHandleId: finalItem?.contextHandleId,
+    sessionBindingId: finalItem?.sessionBindingId,
     summary: record.summary,
     error: record.error,
     metadata: record.metadata

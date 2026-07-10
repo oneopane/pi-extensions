@@ -53,6 +53,31 @@ describe("scratchpad display", () => {
     expect(text).toContain("log: third");
   });
 
+  test("renders compact child worktree dirty/path suffix", () => {
+    const snapshot = createScratchpadSnapshot({
+      action: "run",
+      status: "succeeded",
+      phases: [{ title: "Edit" }],
+      childInvocationRefs: [{
+        agentId: "editor",
+        status: "succeeded",
+        phase: "Edit",
+        worktreeScope: {
+          before: { vcs: "git", ok: true, dirty: false, changedPaths: [], summary: "clean" },
+          after: { vcs: "git", ok: true, dirty: true, changedPaths: ["a.ts", "b.ts", "c.ts", "d.ts"], summary: "?? a.ts" },
+          dirtyBefore: false,
+          dirtyAfter: true,
+          changedPathsIntroduced: ["a.ts", "b.ts", "c.ts", "d.ts"],
+          changedPathsCleared: [],
+          summaryChanged: true
+        }
+      }]
+    });
+
+    const text = renderScratchpadLines(snapshot).join("\n");
+    expect(text).toContain("dirty +4 paths a.ts, b.ts, c.ts +1 more");
+  });
+
   test("renderScratchpadText can include final output when completed", () => {
     const snapshot = createScratchpadSnapshot({
       action: "show",

@@ -66,7 +66,7 @@ export default definePolicy({
 });
 ```
 
-Named policy conventions are `no-tools`, `read-only`, `repo-edit`, `shell-limited`, and `full-local`.
+Named policy conventions are `no-tools`, `read-only`, `verify`, `repo-edit`, `shell-limited`, and `full-local`. The `verify` policy is for validation/check agents: it allows `bash` plus read tools and blocks direct `edit`/`write` and common shell write forms by heuristic. It is not a sandbox boundary.
 
 ## Composite agent example
 
@@ -219,7 +219,7 @@ See `examples/flows/durable-behaviors.ts` and `docs/durable-behaviors.md` for ke
 Prefer these tools for normal orchestration:
 
 - `pam_run` — run one typed/composite/durable agent, sync or background.
-- `pam_scratchpad` — preview/run explicit constrained TypeScript scratchpads for ad hoc multi-step work. `ctx.agent` calls existing PAM targets through `FlowRuntime.call`; `ctx.phase`/`ctx.log`/`ctx.evidence` become durable observations. Default policy is `read-only` unless set at the tool or call level.
+- `pam_scratchpad` — preview/run explicit constrained TypeScript scratchpads for ad hoc multi-step work. `ctx.agent` calls existing PAM targets through `FlowRuntime.call`; `ctx.phase`/`ctx.log`/`ctx.evidence` become durable observations. Default policy is `read-only` unless set at the tool or call level. Scratchpad `mode` aliases are `read` → `read-only`, `verify` → `verify`, and `write` → `repo-edit`; explicit `policy` wins.
 - `pam_flow` — preview/run/draft constrained TypeScript workflows; natural language requires a configured compiler and preview/approval before run.
 - `pam_jobs` — compact v1 background lifecycle: `list`, `show`, `await`, `logs`, `cancel`, and `reconcile`. Detached runs expose `processJobRef`/process log refs for diagnostics, while PAM durable invocation/task/background state remains semantic truth. Cancellation is best-effort and does not roll back completed tool/file side effects; live resume/steering remains granular advanced behavior.
 - `pam_registry_compact` — route/list/show/reload/validate typed definitions, plus explicit `list-starter-packs`/`install-starter-pack` for optional userspace templates.
@@ -229,6 +229,27 @@ Prefer these tools for normal orchestration:
 Most compact facades return `details.contractVersion = "pam.compact.v1"` plus stable `tool`/`action` envelopes; `pam_scratchpad` returns its own `pam.scratchpad.v1` preview/run contract. Clients should depend on `details`, not human summary text or raw backend service fields. Background `pam_run`/`pam_jobs` results include process-axi diagnostic refs and bounded log previews when available. `pam_artifacts action=run-evidence` only summarizes refs already present in PAM durable state; it does not create jj snapshots, copy workflow artifacts, or persist new final-output snapshots. jj evidence and workflow-coupled artifact producers remain explicit deferred/not-ready fields until real bounded producers exist.
 
 See `docs/compact-llm-api.md`, `docs/scratchpads.md`, and `docs/typescript-workflow-compiler.md`.
+
+## `/pam:work` modes
+
+`/pam:work` (also `/pam work`) is a role-neutral command wrapper over the compact PAM surfaces. It does not create built-in semantic roles; it routes to loaded typed agents, compact jobs, flows, or monitors:
+
+- `route [request...]` — show loaded targets that could handle the request.
+- `run <target> [task...]` — run a known typed/composite target synchronously.
+- `background <target> [task...]` (or `bg`) — start a known target through PAM background execution.
+- `flow preview|run|draft <spec>` — forward to the compact flow facade.
+- `monitor [ref]` — open the latest or selected active PAM object.
+- `jobs [list|show|await|logs|cancel|reconcile]` — forward to compact job lifecycle.
+- `status` — show PAM status.
+
+Examples:
+
+```text
+/pam:work route update the docs
+/pam:work run repo-summarizer summarize this repository
+/pam:work background implementer fix the bug --policy repo-edit
+/pam work monitor run:run-123
+```
 
 ## Public tools
 

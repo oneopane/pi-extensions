@@ -212,9 +212,10 @@ export function getPamArgumentCompletions(argumentPrefix: string): AutocompleteI
     const actions = [["preview", "Preview TypeScript scratchpad source"], ["run", "Run TypeScript scratchpad source"], ["show", "Show a scratchpad ProgramRun snapshot"]] as Array<[string, string]>;
     if (!action || (tokens.length === 2 && !endsWithSpace)) return withPrefix(prefixTokens, values(actions), current);
     const showFlags = ["--max-bytes", "--program-run", "--programRun", "--run"];
-    const runFlags = ["--source-file", "--source", "--input", "--policy", "--timeout", "--timeout-ms", "--preview-hash", "--previewHash", "--name"];
-    const previewFlags = ["--source-file", "--source", "--policy"];
+    const runFlags = ["--source-file", "--source", "--input", "--mode", "--policy", "--timeout", "--timeout-ms", "--preview-hash", "--previewHash", "--name"];
+    const previewFlags = ["--source-file", "--source", "--mode", "--policy"];
     if (previous === "--policy") return withPrefix(prefixTokens, cache.policies, current);
+    if (previous === "--mode") return withPrefix(prefixTokens, values(["read", "verify", "write"]), current);
     if (previous === "--program-run" || previous === "--programRun" || previous === "--run") return withPrefix(prefixTokens, programRunIdItems(), current);
     if (action === "show") {
       if (current.startsWith("--")) return withPrefix(prefixTokens, flagItems(showFlags), current);

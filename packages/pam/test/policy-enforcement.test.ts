@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { definePolicy } from "../src/sdk";
+import { builtinPolicies, definePolicy } from "../src/sdk";
 import { MeshStore, sha256Text } from "../src/store";
 import { callAgentService, serviceContext } from "../src/services";
 import { compileEffectivePolicy } from "../src/core/policy/compiler";
@@ -55,6 +55,21 @@ describe("typed invocation policy enforcement", () => {
     expect(manifest.policyId).toBe("repo-edit");
   });
 
+  test("verify policy exposes shell plus read tools without write roots", async () => {
+    const store = await tempStore();
+    const agent = await createAgent(store);
+    expect(builtinPolicies.verify.description).toContain("validation/check commands with shell plus read-only repository tools");
+    const result = await withFakeSdk(() => callAgentService(serviceContext(store), { agent: "policy-agent", task: "Validate safely", policy: "verify", target: "new" }));
+    const final = JSON.parse(result.finalResponse!);
+    expect(final.toolNames).toEqual(["bash", "find", "grep", "ls", "read"]);
+    expect(final.toolNames).not.toContain("edit");
+    expect(final.toolNames).not.toContain("write");
+    const manifest = await manifestFor(result);
+    expect(manifest.availableTools).toEqual(manifestTools("bash", "find", "grep", "ls", "read"));
+    expect(manifest.policyId).toBe("verify");
+    expect((manifest.policyEnforcementSnapshot as any).filesystem).toMatchObject({ readRoots: [agent.cwd], writeRoots: [] });
+  });
+
   test("no-tools policy passes an empty tool list to Pi SDK config", async () => {
     const store = await tempStore();
     await createAgent(store);
@@ -81,7 +96,7 @@ describe("typed invocation policy enforcement", () => {
     expect(evaluateToolPolicy({ toolName: "bash", input: { command: "rm -rf /" } }, effective).allowed).toBe(false);
     expect(evaluateToolPolicy({ toolName: "write", input: { path: ".env" } }, effective).ruleId).toBe("PAM-FS-DENY-GLOB");
     expect(evaluateToolPolicy({ toolName: "read", input: { path: resolve(agent.cwd, "../outside.txt") } }, effective).ruleId).toBe("PAM-FS-READ-ROOT");
-    expect(evaluateToolPolicy({ toolName: "bash", input: { command: "rm -rf /" } }, { ...effective, runtimeGuards: [] }).allowed).toBe(true);
+    expect(evaluateToolPolicy({ toolName: "bash", input: { command: "rm -rf /" } }, { ...effective, runtimeGuards: [] })).toMatchObject({ allowed: false, ruleId: "PAM-FS-WRITE-ROOT" });
   });
 
 
@@ -94,6 +109,17 @@ describe("typed invocation policy enforcement", () => {
     expect(evaluateToolPolicy({ toolName: "edit", input: { path: join(agent.cwd, "secrets/token.txt") } }, effective)).toMatchObject({ allowed: false, ruleId: "PAM-FS-DENY-GLOB" });
     expect(evaluateToolPolicy({ toolName: "write", input: { path: resolve(agent.cwd, "../outside.txt") } }, effective)).toMatchObject({ allowed: false, ruleId: "PAM-FS-WRITE-ROOT" });
     expect(evaluateToolPolicy({ toolName: "write", input: { path: join(agent.cwd, "src/ok.txt") } }, effective).allowed).toBe(true);
+  });
+
+  test("verify policy blocks obvious bash writes when paths are extractable", async () => {
+    const store = await tempStore();
+    const agent = await createAgent(store);
+    const effective = await compileEffectivePolicy(store, { agent: "policy-agent", task: "Validate", policy: "verify" }, agent);
+    expect(effective.filesystem?.writeRoots).toEqual([]);
+    for (const command of ["touch out.txt", "mkdir -p dist", "rm generated.txt", "cp package.json package.copy.json", "mv old.txt new.txt", "echo ok > out.txt", "echo ok >> logs/out.txt"]) {
+      expect(evaluateToolPolicy({ toolName: "bash", input: { command } }, effective)).toMatchObject({ allowed: false, ruleId: "PAM-FS-WRITE-ROOT" });
+    }
+    expect(evaluateToolPolicy({ toolName: "bash", input: { command: "bun run test" } }, effective)).toMatchObject({ allowed: true });
   });
 
   test("recursive orchestration tools are denied by default and fail closed when explicitly allowed", async () => {

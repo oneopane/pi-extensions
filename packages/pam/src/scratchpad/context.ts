@@ -3,7 +3,9 @@ import type { FlowCallBuilder, FlowCallOptions, FlowCallResult, FlowExecution, F
 import type { ObservationEnvelopeProjection } from "../kernel";
 import type { MeshStore } from "../store";
 import type { Json, StructuredOutputConfig } from "../types";
-import type { PamScratchpadAgentOptions, PamScratchpadChildInvocationRef, PamScratchpadContext, PamScratchpadContextHooks, PamScratchpadContextState, PamScratchpadEvidenceEnvelope, PamScratchpadInlineAgentRef, PamScratchpadInlineAgentSpec, PamScratchpadLogRecord, PamScratchpadParallelOptions, PamScratchpadPhaseRecord } from "./types";
+import { resolveScratchpadPolicy } from "./policy";
+import type { PamScratchpadAgentOptions, PamScratchpadChildInvocationRef, PamScratchpadContext, PamScratchpadContextHooks, PamScratchpadContextState, PamScratchpadEvidenceEnvelope, PamScratchpadInlineAgentRef, PamScratchpadInlineAgentSpec, PamScratchpadLogRecord, PamScratchpadParallelOptions, PamScratchpadPhaseRecord, PamScratchpadMode, PamScratchpadWorktreeScope } from "./types";
+import { computeWorktreeScope, snapshotWorktree } from "./worktreeScope";
 
 const TEXT_LIMIT = 2_000;
 const METADATA_LIMIT = 12_000;
@@ -171,10 +173,10 @@ async function runBounded<T>(entries: Array<[string, () => Promise<T>]>, maxConc
   return results;
 }
 
-export function createPamScratchpadContext<TInput>(input: TInput, flow: FlowRuntime, options: { sourceHash?: string; policy?: string; store?: MeshStore } & PamScratchpadContextHooks = {}): { scratchpadContext: PamScratchpadContext<TInput>; state: PamScratchpadContextState } {
+export function createPamScratchpadContext<TInput>(input: TInput, flow: FlowRuntime, options: { sourceHash?: string; policy?: string; mode?: PamScratchpadMode; store?: MeshStore } & PamScratchpadContextHooks = {}): { scratchpadContext: PamScratchpadContext<TInput>; state: PamScratchpadContextState } {
   const state: PamScratchpadContextState = {
     sourceHash: options.sourceHash ?? "",
-    defaultPolicy: options.policy ?? "read-only",
+    defaultPolicy: resolveScratchpadPolicy(options.policy, options.mode, "read-only")!,
     observationRefs: [],
     evidenceRefs: new Set(),
     childInvocationRefs: [],
@@ -185,6 +187,8 @@ export function createPamScratchpadContext<TInput>(input: TInput, flow: FlowRunt
     trackedInvocations: new Set(),
     handoffWarnings: new Set()
   };
+
+  const worktreeCwd = options.store?.cwd;
 
   async function notifyStateChange(): Promise<void> {
     await options.onStateChange?.();
@@ -222,10 +226,10 @@ export function createPamScratchpadContext<TInput>(input: TInput, flow: FlowRunt
     return projection;
   }
 
-  async function trackAgentResult(requestedAgentId: string, label: string | undefined, result: FlowCallResult<any>, policy?: string, durableAgentId?: string): Promise<FlowCallResult<any>> {
+  async function trackAgentResult(requestedAgentId: string, label: string | undefined, result: FlowCallResult<any>, policy?: string, durableAgentId?: string, worktreeScope?: PamScratchpadWorktreeScope): Promise<FlowCallResult<any>> {
     if (!result?.invocationId || state.trackedInvocations.has(result.invocationId)) return result;
     state.trackedInvocations.add(result.invocationId);
-    const ref: PamScratchpadChildInvocationRef = { agentId: requestedAgentId, status: result.status, invocationId: result.invocationId, runId: result.runId, taskId: result.taskId, manifestRef: result.manifestRef, sessionRef: result.sessionRef, label, phase: state.currentPhase?.title, policy: policy ?? state.defaultPolicy };
+    const ref: PamScratchpadChildInvocationRef = { agentId: requestedAgentId, status: result.status, invocationId: result.invocationId, runId: result.runId, taskId: result.taskId, manifestRef: result.manifestRef, sessionRef: result.sessionRef, label, phase: state.currentPhase?.title, policy: policy ?? state.defaultPolicy, worktreeScope };
     state.childInvocationRefs.push(ref);
     const refs = unique([
       `invocation:${result.invocationId}`,
@@ -243,7 +247,7 @@ export function createPamScratchpadContext<TInput>(input: TInput, flow: FlowRunt
       childInvocationIds: [result.invocationId],
       agentId: requestedAgentId,
       label,
-      metadata: { agentId: requestedAgentId, durableAgentId, label, policy: policy ?? state.defaultPolicy, status: result.status }
+      metadata: { agentId: requestedAgentId, durableAgentId, label, policy: policy ?? state.defaultPolicy, status: result.status, worktreeScope }
     });
     await notifyStateChange();
     return result;
@@ -263,7 +267,7 @@ export function createPamScratchpadContext<TInput>(input: TInput, flow: FlowRunt
     const spec = normalizeInlineSpec(agentIdOrSpec, maybeSpec);
     const existing = state.inlineAgents.get(spec.id);
     if (existing) return existing;
-    const policy = spec.policy ?? state.defaultPolicy;
+    const policy = resolveScratchpadPolicy(spec.policy, spec.mode, state.defaultPolicy)!;
     const durableAgentId = inlineAgentDurableId(state.sourceHash, spec.id);
     await new RuntimeRepo(options.store).ensureOrUpdateAgentRecord({
       agentId: durableAgentId,
@@ -293,7 +297,7 @@ export function createPamScratchpadContext<TInput>(input: TInput, flow: FlowRunt
     const inlineSpec = typeof agent === "string" ? undefined : normalizeInlineSpec(agent);
     const requestedAgentId = inlineSpec?.id ?? agent as string;
     const callOptions: FlowCallOptions = {
-      policy: options.policy ?? inlineSpec?.policy ?? state.inlineAgents.get(requestedAgentId)?.policy ?? state.defaultPolicy,
+      policy: options.policy ?? inlineSpec?.policy ?? resolveScratchpadPolicy(undefined, options.mode ?? inlineSpec?.mode, state.inlineAgents.get(requestedAgentId)?.policy ?? state.defaultPolicy)!,
       model: options.model ?? inlineSpec?.model,
       timeoutMs: options.timeoutMs,
       artifacts: options.artifacts,
@@ -326,10 +330,13 @@ export function createPamScratchpadContext<TInput>(input: TInput, flow: FlowRunt
     async function baseRun(): Promise<FlowCallResult<TOutput>> {
       await warnIfFullResultInput();
       const durableAgentId = await effectiveAgentId();
+      const beforeWorktree = snapshotWorktree(worktreeCwd);
       const base = flow.call<TOutput>(durableAgentId, inputValue ?? {}, callOptions);
       if (retryOptions) base.retry(retryOptions);
       if (fallbackSet) base.fallback(fallbackOutput as TOutput);
-      return await trackAgentResult(requestedAgentId, options.label, await base.run(), callOptions.policy, durableAgentId);
+      const result = await base.run();
+      const worktreeScope = computeWorktreeScope(beforeWorktree, snapshotWorktree(worktreeCwd));
+      return await trackAgentResult(requestedAgentId, options.label, result, callOptions.policy, durableAgentId, worktreeScope);
     }
     const wrapper: FlowCallBuilder<TOutput> = {
       withPolicy(policy: string) { callOptions.policy = policy; return wrapper; },
@@ -410,7 +417,8 @@ export function createPamScratchpadContext<TInput>(input: TInput, flow: FlowRunt
     parallel,
     pipeline,
     async phase(title: string, metadata?: Json) {
-      const record: PamScratchpadPhaseRecord = { title: capText(String(title)), metadata: safeMetadata(metadata) };
+      if (state.currentPhase?.status === "running") state.currentPhase.status = "succeeded";
+      const record: PamScratchpadPhaseRecord = { title: capText(String(title)), status: "running", metadata: safeMetadata(metadata) };
       state.currentPhase = record;
       const projection = await observe("phase", { summary: record.title, metadata: record.metadata });
       record.observationRef = `observation:${projection.observationId}`;

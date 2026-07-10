@@ -54,6 +54,19 @@ describe("scratchpad preview", () => {
     expect(preview.ok).toBe(false);
   });
 
+  test("extracts mode-mapped policies as policy aliases", async () => {
+    const c = await ctxWithAgent("agent-a");
+    const source = `export default async function run(ctx) {
+      await ctx.defineAgent("writer", { instructions: "Write safely.", mode: "write" });
+      await ctx.agent("agent-a", { task: "read" }, { mode: "read", label: "read" });
+      await ctx.agent("agent-a", { task: "explicit" }, { policy: "read-only", mode: "write", label: "explicit" });
+      return await ctx.agent({ id: "verifier", instructions: "Verify with verify policy alias.", mode: "verify" }, { task: "v" });
+    }`;
+    const preview = await buildPamScratchpadPreview(c, source, { mode: "verify" });
+    expect(preview.policies).toEqual(["verify", "repo-edit", "read-only"]);
+    expect(preview.operations.filter(operation => operation.policy).map(operation => operation.policy)).toEqual(["repo-edit", "read-only", "read-only", "verify"]);
+  });
+
   test("accepts existing durable freeform agent records", async () => {
     const c = await ctxWithAgent("agent-a");
     await createAgentService(c, { agentId: "pam-agent-freeform", role: "freeform" });

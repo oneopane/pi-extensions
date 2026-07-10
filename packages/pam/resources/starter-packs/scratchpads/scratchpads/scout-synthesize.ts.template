@@ -2,7 +2,7 @@ export default async function run(ctx) {
   await ctx.phase("Scout", { pattern: "scout-synthesize" });
   await ctx.defineAgent("scout", {
     instructions: "You are a careful read-only scout. Inspect the requested context, cite refs, and return concise findings with risks and unknowns.",
-    policy: "read-only",
+    mode: "read",
     outputSchema: {
       type: "object",
       properties: {
@@ -18,7 +18,7 @@ export default async function run(ctx) {
   await ctx.phase("Synthesize", { pattern: "scout-synthesize" });
   await ctx.defineAgent("synthesizer", {
     instructions: "You synthesize scout findings into a concise answer or implementation plan. Preserve uncertainty and cite provided refs.",
-    policy: "read-only",
+    mode: "read",
     outputSchema: {
       type: "object",
       properties: {

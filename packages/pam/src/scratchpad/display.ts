@@ -1,4 +1,4 @@
-import type { PamScratchpadStatus } from "./types";
+import type { PamScratchpadStatus, PamScratchpadWorktreeScope } from "./types";
 
 export type ScratchpadDisplayStatus = PamScratchpadStatus | "preview_ok" | "preview_issues" | "running" | "missing" | "unknown";
 
@@ -12,6 +12,7 @@ export interface ScratchpadChildSnapshot {
   runId?: string;
   taskId?: string;
   invocationId?: string;
+  worktreeScope?: PamScratchpadWorktreeScope;
 }
 
 export interface ScratchpadInlineAgentSnapshot {
@@ -124,8 +125,22 @@ function childLabel(child: ScratchpadChildSnapshot): string {
   return shorten(label, 56);
 }
 
+function worktreeSuffix(scope: PamScratchpadWorktreeScope | undefined): string | undefined {
+  if (!scope) return undefined;
+  const introduced = scope.changedPathsIntroduced ?? [];
+  const cleared = scope.changedPathsCleared ?? [];
+  const dirty = scope.dirtyAfter ? "dirty" : scope.dirtyBefore && !scope.dirtyAfter ? "cleaned" : undefined;
+  if (!dirty && !introduced.length && !cleared.length && !scope.summaryChanged) return undefined;
+  const paths = introduced.length ? introduced : cleared;
+  const pathText = paths.slice(0, 3).map(path => shorten(path, 36)).join(", ");
+  const more = paths.length > 3 ? ` +${paths.length - 3} more` : "";
+  const count = introduced.length ? `+${introduced.length}` : cleared.length ? `-${cleared.length}` : scope.summaryChanged ? "changed" : "";
+  return [dirty, count ? `${count} paths` : undefined, pathText ? `${pathText}${more}` : undefined].filter(Boolean).join(" ");
+}
+
 function childSuffix(child: ScratchpadChildSnapshot): string {
   const refs = [
+    worktreeSuffix(child.worktreeScope),
     child.runId ? `run ${shorten(child.runId, 28)}` : undefined,
     child.invocationId ? `invocation ${shorten(child.invocationId, 28)}` : undefined,
     child.taskId ? `task ${shorten(child.taskId, 28)}` : undefined,
@@ -150,6 +165,7 @@ function normalizePhase(value: unknown): ScratchpadPhaseSnapshot | undefined {
 function normalizeChild(value: unknown, index: number): ScratchpadChildSnapshot | undefined {
   const record = asRecord(value);
   const agentId = stringValue(record.agentId) ?? stringValue(record.agent) ?? stringValue(record.target) ?? stringValue(record.id) ?? `child-${index + 1}`;
+  const worktreeScope = isRecord(record.worktreeScope) ? record.worktreeScope as unknown as PamScratchpadWorktreeScope : undefined;
   return {
     id: index + 1,
     agentId,
@@ -160,6 +176,7 @@ function normalizeChild(value: unknown, index: number): ScratchpadChildSnapshot 
     runId: stringValue(record.runId),
     taskId: stringValue(record.taskId),
     invocationId: stringValue(record.invocationId),
+    worktreeScope,
   };
 }
 

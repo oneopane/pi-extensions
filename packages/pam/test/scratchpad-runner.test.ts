@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -39,6 +40,20 @@ async function terminalEvents(store: MeshStore, programRunId: string) {
   return events.filter(event => ["pam.program_run.completed", "pam.program_run.failed", "pam.program_run.cancelled"].includes(event.eventType));
 }
 
+function git(cwd: string, args: string[]) {
+  return spawnSync("git", args, { cwd, encoding: "utf8", shell: false, timeout: 2_000, maxBuffer: 64 * 1024 });
+}
+
+async function initGitBaseline(root: string): Promise<void> {
+  const init = git(root, ["init"]);
+  if (init.status !== 0) throw new Error(`git init failed: ${init.stderr || init.stdout}`);
+  git(root, ["config", "user.email", "pam@example.invalid"]);
+  git(root, ["config", "user.name", "PAM Test"]);
+  git(root, ["add", "."]);
+  const commit = git(root, ["commit", "-m", "baseline"]);
+  if (commit.status !== 0) throw new Error(`git commit failed: ${commit.stderr || commit.stdout}`);
+}
+
 describe("scratchpad runner", () => {
   test("runs agents, records phase/log/evidence observations, and emits one terminal ProgramRun", async () => {
     const c = await ctx();
@@ -64,6 +79,102 @@ describe("scratchpad runner", () => {
     const terminals = await terminalEvents(c.store, result.programRunId!);
     expect(terminals).toHaveLength(1);
     expect(terminals[0].eventType).toBe("pam.program_run.completed");
+  });
+
+  test("records and stores child worktree scope snapshots", async () => {
+    const c = await ctx(["agent-a"]);
+    await initGitBaseline(c.store.cwd);
+    const source = `export default async function run(ctx) {
+      const result = await ctx.agent("agent-a", { task: "x" }, { label: "tracked" });
+      return { status: result.status, result: result.output };
+    }`;
+
+    const result = await runPamScratchpad(c, source, { policy: "read-only" });
+    expect(result.status).toBe("succeeded");
+    const scope = result.childInvocationRefs[0]?.worktreeScope;
+    expect(scope).toBeDefined();
+    expect(scope?.before.vcs).toBe("git");
+    expect(scope?.after.vcs).toBe("git");
+    expect(typeof scope?.dirtyBefore).toBe("boolean");
+    expect(typeof scope?.dirtyAfter).toBe("boolean");
+
+    const stored = JSON.parse(await readFile(result.resultRef!, "utf8"));
+    expect(stored.childInvocationRefs[0].worktreeScope).toMatchObject({ dirtyBefore: scope?.dirtyBefore, dirtyAfter: scope?.dirtyAfter });
+  });
+
+  test("resolves top-level, per-agent, and inline modes to child policies", async () => {
+    const c = await ctx(["agent-a", "agent-b"]);
+    const source = `export default async function run(ctx) {
+      await ctx.defineAgent("scout", { instructions: "Scout in write mode.", mode: "write" });
+      const inherited = await ctx.agent("agent-a", { task: "default" }, { label: "inherited" });
+      const verified = await ctx.agent("agent-b", { task: "verify" }, { mode: "verify", label: "verified" });
+      const explicit = await ctx.agent("agent-a", { task: "explicit" }, { policy: "read-only", mode: "write", label: "explicit" });
+      const inline = await ctx.agent("scout", { task: "inline" }, { label: "inline" });
+      return { status: inline.status, inherited: inherited.output, verified: verified.output, explicit: explicit.output, inline: inline.output };
+    }`;
+    const result = await runPamScratchpad(c, source, { mode: "write" });
+    expect(result.status).toBe("succeeded");
+    expect(result.preview.policies).toEqual(["repo-edit", "verify", "read-only"]);
+    expect(result.inlineAgentRefs).toMatchObject([{ localId: "scout", policy: "repo-edit" }]);
+    expect(result.childInvocationRefs.map(ref => ({ agentId: ref.agentId, label: ref.label, policy: ref.policy }))).toEqual([
+      { agentId: "agent-a", label: "inherited", policy: "repo-edit" },
+      { agentId: "agent-b", label: "verified", policy: "verify" },
+      { agentId: "agent-a", label: "explicit", policy: "read-only" },
+      { agentId: "scout", label: "inline", policy: "repo-edit" }
+    ]);
+  });
+
+  test("records successful multi-phase lifecycle status", async () => {
+    const c = await ctx();
+    const progress: any[] = [];
+    const source = `export default async function run(ctx) {
+      await ctx.phase("one", { order: 1 });
+      await ctx.log("during one");
+      await ctx.phase("two", { order: 2 });
+      return { status: "succeeded", ok: true };
+    }`;
+    const result = await runPamScratchpad(c, source, { onProgress: event => { progress.push(event); } });
+    expect(result.status).toBe("succeeded");
+    expect(result.phases.map(phase => ({ title: phase.title, status: phase.status }))).toEqual([
+      { title: "one", status: "succeeded" },
+      { title: "two", status: "succeeded" }
+    ]);
+    const stored = JSON.parse(await readFile(result.resultRef!, "utf8"));
+    expect(stored.phases.map((phase: any) => ({ title: phase.title, status: phase.status }))).toEqual([
+      { title: "one", status: "succeeded" },
+      { title: "two", status: "succeeded" }
+    ]);
+    const finalProgress = progress.find(event => event.final);
+    expect(finalProgress?.phases.map((phase: any) => ({ title: phase.title, status: phase.status }))).toEqual([
+      { title: "one", status: "succeeded" },
+      { title: "two", status: "succeeded" }
+    ]);
+  });
+
+  test("marks failed final phase with terminal status", async () => {
+    const c = await ctx();
+    const progress: any[] = [];
+    const source = `export default async function run(ctx) {
+      await ctx.phase("setup");
+      await ctx.phase("final");
+      return { status: "failed", error: { message: "boom" } };
+    }`;
+    const result = await runPamScratchpad(c, source, { onProgress: event => { progress.push(event); } });
+    expect(result.status).toBe("failed");
+    expect(result.phases.map(phase => ({ title: phase.title, status: phase.status }))).toEqual([
+      { title: "setup", status: "succeeded" },
+      { title: "final", status: "failed" }
+    ]);
+    const stored = JSON.parse(await readFile(result.resultRef!, "utf8"));
+    expect(stored.phases.map((phase: any) => ({ title: phase.title, status: phase.status }))).toEqual([
+      { title: "setup", status: "succeeded" },
+      { title: "final", status: "failed" }
+    ]);
+    const finalProgress = progress.find(event => event.final);
+    expect(finalProgress?.phases.map((phase: any) => ({ title: phase.title, status: phase.status }))).toEqual([
+      { title: "setup", status: "succeeded" },
+      { title: "final", status: "failed" }
+    ]);
   });
 
   test("warns on full child result handoff and supports ctx.outputOnly", async () => {

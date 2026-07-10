@@ -1,7 +1,8 @@
 import ts from "typescript";
 import { listAgentsService, listTypedRegistryAgentsService, type ServiceContext } from "../services";
+import { resolveScratchpadPolicy, policyForScratchpadMode } from "./policy";
 import { validatePamScratchpadTypeScript } from "./validator";
-import { PAM_SCRATCHPAD_CONTRACT_VERSION, type PamScratchpadDiagnostic, type PamScratchpadOperationKind, type PamScratchpadOperationMetadata, type PamScratchpadPreview, type PamScratchpadPreviewOptions } from "./types";
+import { PAM_SCRATCHPAD_CONTRACT_VERSION, type PamScratchpadDiagnostic, type PamScratchpadMode, type PamScratchpadOperationKind, type PamScratchpadOperationMetadata, type PamScratchpadPreview, type PamScratchpadPreviewOptions } from "./types";
 
 const SCRATCHPAD_OPS = new Set<PamScratchpadOperationKind>(["defineAgent", "agent", "parallel", "pipeline", "phase", "log", "evidence", "evidenceRefs", "outputOnly"]);
 
@@ -34,6 +35,11 @@ function stringProp(options: ts.Expression | undefined, key: string): string | u
   return objectLiteralStringProp(options, key);
 }
 
+function modeProp(options: ts.Expression | undefined): PamScratchpadMode | undefined {
+  const mode = stringProp(options, "mode");
+  return mode === "read" || mode === "verify" || mode === "write" ? mode : undefined;
+}
+
 function ctxMember(expr: ts.Expression): PamScratchpadOperationKind | undefined {
   if (!ts.isPropertyAccessExpression(expr)) return undefined;
   if (!ts.isIdentifier(expr.expression) || expr.expression.text !== "ctx") return undefined;
@@ -53,8 +59,17 @@ function inlineAgentIdFor(kind: PamScratchpadOperationKind, node: ts.CallExpress
 
 function inlineAgentPolicyFor(kind: PamScratchpadOperationKind, node: ts.CallExpression): string | undefined {
   const first = node.arguments[0];
-  if (kind === "defineAgent") return stringProp(first && ts.isObjectLiteralExpression(first) ? first : node.arguments[1], "policy");
-  if (kind === "agent") return stringProp(first, "policy") ?? stringProp(node.arguments[2], "policy");
+  if (kind === "defineAgent") {
+    const spec = first && ts.isObjectLiteralExpression(first) ? first : node.arguments[1];
+    return resolveScratchpadPolicy(stringProp(spec, "policy"), modeProp(spec));
+  }
+  if (kind === "agent") {
+    const options = node.arguments[2];
+    return stringProp(first, "policy")
+      ?? stringProp(options, "policy")
+      ?? policyForScratchpadMode(modeProp(first))
+      ?? policyForScratchpadMode(modeProp(options));
+  }
   return undefined;
 }
 
@@ -124,7 +139,7 @@ export async function buildPamScratchpadPreview(ctx: ServiceContext, sourceText:
           operation.policy = inlineAgentPolicyFor(kind, node);
         }
         const opts = optionsArgFor(kind, node);
-        operation.policy ??= stringProp(opts, "policy");
+        operation.policy ??= resolveScratchpadPolicy(stringProp(opts, "policy"), modeProp(opts));
         operation.label = stringProp(opts, "label") ?? stringProp(node.arguments[0], "label");
         operations.push(operation);
       }
@@ -142,7 +157,7 @@ export async function buildPamScratchpadPreview(ctx: ServiceContext, sourceText:
   const agents = unique(operations.filter(o => o.kind === "agent").map(o => o.agentId));
   const missingAgents = agents.filter(id => !inlineKnown.has(id) && !known.has(id));
   for (const id of missingAgents) warnings.push({ severity: "warning", code: "missing_agent", message: `Referenced agent '${id}' is not registered.` });
-  const policies = unique([options.policy, ...operations.map(o => o.policy)]);
+  const policies = unique([resolveScratchpadPolicy(options.policy, options.mode), ...operations.map(o => o.policy)]);
   const labels = unique(operations.map(o => o.label));
   const flowShape = [...new Set(operations.map(o => o.kind))];
 

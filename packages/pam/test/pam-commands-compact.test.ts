@@ -27,9 +27,14 @@ describe("compact /pam command aliases", () => {
     expect(pamCommandByName("registry")?.aliases ?? []).toContain("/pam route");
     expect(pamCommandByName("jobs")?.usage).toContain("cancel");
     expect(pamCommandByName("scratchpad")?.usage).toContain("scratchpad preview|run");
+    expect(pamCommandByName("scratchpad")?.flags ?? []).toContain("--mode <read|verify|write>");
     expect(pamCommandByName("scratchpad preview")?.usage).toContain("--source-file");
+    expect(pamCommandByName("scratchpad preview")?.flags ?? []).toContain("--mode <read|verify|write>");
     expect(pamCommandByName("scratchpad run")?.flags ?? []).toContain("--preview-hash <hash>");
+    expect(pamCommandByName("scratchpad run")?.flags ?? []).toContain("--mode <read|verify|write>");
     expect(pamCommandByName("scratchpad show")?.aliases ?? []).toContain("/pam sp show <id>");
+    expect(pamCommandByName("work")?.aliases ?? []).toContain("/pam:work");
+    expect(pamCommandByName("work")?.usage).toContain("background <target>");
   });
   test("registers pam command handler", () => {
     expect(registerPamHandler()).toBeFunction();
@@ -74,6 +79,14 @@ describe("compact /pam command aliases", () => {
     expect(messages.at(-1)).toContain("PAM scratchpad succeeded");
     expect(messages.at(-1)).toContain("cli");
     expect(messages.at(-1)).toContain('"value": "ok"');
+
+    const verifierPath = join(root, "verify-scratch.ts");
+    await writeFile(verifierPath, `export default async function run(ctx){ await ctx.phase("verify"); await ctx.defineAgent("checker", { instructions: "Return ok", outputSchema: { type: "object", properties: { summary: { type: "string" } }, required: ["summary"] } }); const result = await ctx.agent("checker", { task: ctx.input.value }, { label: "check" }); return { status: result.status, result: ctx.outputOnly(result) }; }`);
+    await handler(`scratchpad preview --source-file ${verifierPath} --mode verify`, ctx(messages));
+    expect(messages.at(-1)).toContain("preview ok");
+    await handler(`scratchpad run --source-file ${verifierPath} --mode verify --input '{"value":"ok"}'`, ctx(messages));
+    expect(messages.at(-1)).toContain("PAM scratchpad succeeded");
+    expect(messages.at(-1)).toContain("policy verify");
   });
 
   test("/pam doctor and pam:doctor use compact doctor", async () => {
@@ -91,6 +104,28 @@ describe("compact /pam command aliases", () => {
     expect(messages.at(-1)).toContain('"scope": "workflow"');
     expect(messages.at(-1)).not.toContain("completion cache:");
   });
+  test("/pam work exposes role-neutral work modes", async () => {
+    const root = await mkdtemp(join(tmpdir(), "pam-commands-work-"));
+    process.env.PAM_STORE_DIR = join(root, "store");
+    process.env.PAM_LOG_DIR = join(root, "logs");
+    process.chdir(root);
+    const specs: Record<string, any> = {};
+    let pamHandler: any;
+    persistentAgentMesh({ on() {}, registerTool() {}, registerMessageRenderer() {}, registerCommand(name: string, spec: any) { specs[name] = spec; if (name === "pam") pamHandler = spec.handler; } } as any);
+    const messages: string[] = [];
+
+    await pamHandler("work help", ctx(messages));
+    expect(messages.at(-1)).toContain("Usage: /pam work route");
+
+    await pamHandler("work route update docs", ctx(messages));
+    expect(messages.at(-1)).toContain("PAM work route for: update docs");
+
+    await specs["pam:work"].handler("run missing-target do it", ctx(messages));
+    expect(messages.at(-1)).toContain("status=issues");
+    expect(messages.at(-1)).toContain("issues=unknown-target");
+    expect(messages.at(-1)).toContain("target=missing-target");
+  });
+
   test("dispatches known target runs through compact pam_run", async () => {
     const root = await mkdtemp(join(tmpdir(), "pam-commands-known-run-"));
     process.env.PAM_STORE_DIR = join(root, "store");

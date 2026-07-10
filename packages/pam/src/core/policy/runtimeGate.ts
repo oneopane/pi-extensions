@@ -45,6 +45,24 @@ function deniedGlob(path: string, policy?: EffectivePolicy): string | undefined 
   const relative = absolute.startsWith(cwdFor(policy).split(sep).join("/") + "/") ? absolute.slice(cwdFor(policy).length + 1) : absolute;
   return policy?.filesystem?.denyGlobs.find(glob => simpleGlobMatch(relative, glob) || simpleGlobMatch(absolute, glob));
 }
+function shellWords(text: string): string[] { return [...text.matchAll(/"([^"]*)"|'([^']*)'|([^\s]+)/g)].map(match => match[1] ?? match[2] ?? match[3] ?? "").filter(Boolean); }
+function cleanShellPath(value: string): string | undefined {
+  const cleaned = value.replace(/^['"]|['"]$/g, "").trim();
+  if (!cleaned || cleaned === "-" || cleaned.startsWith("-") || cleaned.startsWith("$") || cleaned.includes("$(")) return undefined;
+  return cleaned;
+}
+function bashWritePaths(command: string): string[] {
+  const paths: string[] = [];
+  const add = (value: string | undefined) => { const path = value ? cleanShellPath(value) : undefined; if (path) paths.push(path); };
+  for (const match of command.matchAll(/(?:^|[^<])>>?\s*("[^"]+"|'[^']+'|[^\s;&|]+)/g)) add(match[1]);
+  for (const match of command.matchAll(/(?:^|[;&|]\s*)(touch|mkdir|rm|cp|mv)\b([^;&|]*)/g)) {
+    const commandName = match[1];
+    const args = shellWords(match[2] ?? "").filter(arg => !arg.startsWith("-"));
+    if (commandName === "cp" || commandName === "mv") add(args.at(-1));
+    else args.forEach(add);
+  }
+  return [...new Set(paths)];
+}
 function pathsFromInput(toolName: string | undefined, input: JsonObject): string[] {
   const values: string[] = [];
   const add = (value: unknown) => { if (typeof value === "string" && value.trim()) values.push(value); };
@@ -54,16 +72,18 @@ function pathsFromInput(toolName: string | undefined, input: JsonObject): string
   if (toolName === "bash") {
     const cwd = typeof input.cwd === "string" ? input.cwd : undefined;
     if (cwd) add(cwd);
-    for (const m of commandFrom(input).matchAll(/(?:^|\s)(?:cat|ls|grep|rg|find|sed|head|tail|touch|mkdir|rm|cp|mv)\s+(?:-[^\s]+\s+)*([^\s;&|]+)/g)) {
-      const arg = m[1]?.replace(/^['"]|['"]$/g, "");
+    for (const path of bashWritePaths(commandFrom(input))) add(path);
+    for (const m of commandFrom(input).matchAll(/(?:^|\s)(?:cat|ls|grep|rg|find|sed|head|tail)\s+(?:-[^\s]+\s+)*([^\s;&|]+)/g)) {
+      const arg = cleanShellPath(m[1] ?? "");
       if (arg && (arg.startsWith("/") || arg.startsWith(".") || arg.includes("/"))) add(arg);
     }
   }
   return [...new Set(values)].filter(p => p !== "-");
 }
-function accessMode(toolName?: string): "read" | "write" | undefined {
+function accessMode(toolName: string | undefined, input: JsonObject): "read" | "write" | undefined {
   if (["read", "grep", "find", "ls"].includes(toolName ?? "")) return "read";
   if (["write", "edit"].includes(toolName ?? "")) return "write";
+  if (toolName === "bash" && bashWritePaths(commandFrom(input)).length > 0) return "write";
   return undefined;
 }
 
@@ -81,9 +101,10 @@ function isBlockedRecursiveOrchestrationTool(event: JsonObject): boolean {
 function filesystemDecision(event: JsonObject, effectivePolicy?: EffectivePolicy): Omit<PamPolicyDecision, "decisionId"> | undefined {
   if (!effectivePolicy?.filesystem) return undefined;
   const toolName = typeof event.toolName === "string" ? event.toolName : undefined;
-  const mode = accessMode(toolName);
+  const input = safe(event.input);
+  const mode = accessMode(toolName, input);
   if (!mode) return undefined;
-  const paths = pathsFromInput(toolName, safe(event.input));
+  const paths = pathsFromInput(toolName, input);
   for (const rawPath of paths) {
     const normalizedPath = isAbsolute(rawPath) ? resolve(rawPath) : normalizePath(rawPath, effectivePolicy);
     const glob = deniedGlob(normalizedPath, effectivePolicy);

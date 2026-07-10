@@ -2,7 +2,7 @@ export default async function run(ctx) {
   await ctx.phase("Session evidence", { pattern: "session-history-analyst" });
   await ctx.defineAgent("session-scout", {
     instructions: "You inspect recent Pi/PAM session history with read-only tools. Find recurring friction, exact error messages, and high-signal refs. Keep output bounded.",
-    policy: "read-only",
+    mode: "read",
     outputSchema: {
       type: "object",
       properties: {
@@ -18,7 +18,7 @@ export default async function run(ctx) {
   await ctx.phase("Recommendations", { pattern: "session-history-analyst" });
   await ctx.defineAgent("improvement-synthesizer", {
     instructions: "You turn session evidence into prioritized product/UX improvements. Include expected impact, implementation size, and validation strategy.",
-    policy: "read-only",
+    mode: "read",
     outputSchema: {
       type: "object",
       properties: {

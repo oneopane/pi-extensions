@@ -5,6 +5,7 @@ import { createFlow } from "../flow";
 import { executionLogForContext, type ServiceContext } from "../services";
 import type { Json } from "../types";
 import { createPamScratchpadContext } from "./context";
+import { resolveScratchpadPolicy } from "./policy";
 import { buildPamScratchpadPreview } from "./preview";
 import { PAM_SCRATCHPAD_CONTRACT_VERSION, type PamScratchpadContext, type PamScratchpadContextState, type PamScratchpadProgressEvent, type PamScratchpadRunOptions, type PamScratchpadRunResult, type PamScratchpadStatus } from "./types";
 
@@ -67,6 +68,10 @@ function emptyRunResult(preview: Awaited<ReturnType<typeof buildPamScratchpadPre
   };
 }
 
+function markCurrentPhaseTerminal(state: PamScratchpadContextState, status: PamScratchpadStatus): void {
+  if (state.currentPhase?.status === "running") state.currentPhase.status = status === "succeeded" ? "succeeded" : status;
+}
+
 function stateSnapshotFields(preview: Awaited<ReturnType<typeof buildPamScratchpadPreview>>, state: PamScratchpadContextState) {
   return {
     preview,
@@ -114,13 +119,14 @@ function progressEvent(preview: Awaited<ReturnType<typeof buildPamScratchpadPrev
 }
 
 export async function runPamScratchpad(ctx: ServiceContext, source: string, options: PamScratchpadRunOptions = {}): Promise<PamScratchpadRunResult> {
-  const preview = await buildPamScratchpadPreview(ctx, source, { policy: options.policy });
+  const preview = await buildPamScratchpadPreview(ctx, source, { policy: options.policy, mode: options.mode });
   if (!preview.validation.ok) return emptyRunResult(preview, "failed", "Scratchpad validation failed.");
   if (preview.missingAgents.length) return emptyRunResult(preview, "failed", `Scratchpad references missing agents: ${preview.missingAgents.join(", ")}`);
   if (options.previewHash && options.previewHash !== preview.sourceHash) return emptyRunResult(preview, "blocked", `Scratchpad previewHash mismatch: expected ${options.previewHash}, got ${preview.sourceHash}. Preview again before running.`);
 
   const executionLog = executionLogForContext(ctx);
-  const programInput = { name: options.name, input: jsonSafe(options.input ?? {}), sourceHash: preview.sourceHash, policy: options.policy ?? "read-only" } as Json;
+  const resolvedPolicy = resolveScratchpadPolicy(options.policy, options.mode, "read-only")!;
+  const programInput = { name: options.name, input: jsonSafe(options.input ?? {}), sourceHash: preview.sourceHash, policy: resolvedPolicy } as Json;
   const flow = createFlow({ store: ctx.store, executionLog, programId: "pam.scratchpad", programInput, terminalMode: "external" });
   const programRunId = flow.flowId;
   let terminalEmitted = false;
@@ -141,7 +147,7 @@ export async function runPamScratchpad(ctx: ServiceContext, source: string, opti
   await executionLog.append("pam.program_run.started", { programRunId, programId: "pam.scratchpad", input: programInput } as Json, { eventId: `${programRunId}:program_run.started`, causality: { programRunId } });
 
   let emitProgress: (status: PamScratchpadProgressEvent["status"], extra?: { output?: unknown; resultRef?: string; error?: string; final?: boolean }) => Promise<void> = async () => undefined;
-  const { scratchpadContext, state } = createPamScratchpadContext(options.input ?? {}, flow, { sourceHash: preview.sourceHash, policy: options.policy, store: ctx.store, onStateChange: () => emitProgress("running") });
+  const { scratchpadContext, state } = createPamScratchpadContext(options.input ?? {}, flow, { sourceHash: preview.sourceHash, policy: options.policy, mode: options.mode, store: ctx.store, onStateChange: () => emitProgress("running") });
   let progressQueue = Promise.resolve();
   let lastProgressKey = "";
   emitProgress = async (status, extra = {}) => {
@@ -160,6 +166,7 @@ export async function runPamScratchpad(ctx: ServiceContext, source: string, opti
     const output = await withTimeout(Promise.resolve(run(scratchpadContext)), options.timeoutMs);
     const status = statusFromOutput(output);
     const error = status === "succeeded" ? undefined : String((output as any)?.error?.message ?? (output as any)?.error ?? status);
+    markCurrentPhaseTerminal(state, status);
     const snapshot = stateSnapshotFields(preview, state);
     const resultRef = await writeScratchpadResult(ctx, programRunId, storedRunResult(preview, state, programRunId, status, { output, error }));
     await appendTerminal(status, output, error, resultRef);
@@ -177,6 +184,7 @@ export async function runPamScratchpad(ctx: ServiceContext, source: string, opti
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     const status: PamScratchpadStatus = /timed out/i.test(message) ? "timeout" : /cancel/i.test(message) ? "cancelled" : "failed";
+    markCurrentPhaseTerminal(state, status);
     const snapshot = stateSnapshotFields(preview, state);
     const resultRef = await writeScratchpadResult(ctx, programRunId, storedRunResult(preview, state, programRunId, status, { error: message }));
     await appendTerminal(status, undefined, message, resultRef);

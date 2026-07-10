@@ -50,7 +50,7 @@ describe("typed public extension surface", () => {
     expect(tools).toContain("pam_doctor");
     expect(tools).not.toContain("pam_validate_work");
     expect(commands).toContain("pam");
-    for (const command of ["pam:help", "pam:search", "pam:list", "pam:attention", "pam:topology", "pam:timeline", "pam:lineage", "pam:diff", "pam:policy:explain", "pam:monitor", "pam:manifest", "pam:replay", "pam:prompts", "pam:approve", "pam:artifact:excerpt", "pam:fb:note", "pam:latest", "pam:failures", "pam:inbox", "pam:interrupt", "pam:resume", "pam:doctor"]) expect(commands).toContain(command);
+    for (const command of ["pam:help", "pam:search", "pam:list", "pam:attention", "pam:topology", "pam:timeline", "pam:lineage", "pam:diff", "pam:policy:explain", "pam:monitor", "pam:manifest", "pam:replay", "pam:prompts", "pam:approve", "pam:artifact:excerpt", "pam:fb:note", "pam:latest", "pam:failures", "pam:inbox", "pam:interrupt", "pam:resume", "pam:doctor", "pam:work"]) expect(commands).toContain(command);
   });
 
   test("registered command descriptions are action-oriented", () => {
@@ -64,6 +64,7 @@ describe("typed public extension surface", () => {
     expect(formatPamCommandHelp(pamCommandByName("fb note")!)).toContain("--topic <id>");
     expect(formatPamCommandHelp(pamCommandByName("registry reload")!)).toContain("--project-root <path>");
     expect(formatPamCommandHelp(pamCommandByName("policy explain")!)).toContain("Usage: /pam policy explain <ref>");
+    expect(formatPamCommandHelp(pamCommandByName("work")!)).toContain("/pam work route");
     expect(formatPamCommandHelp(pamCommandByName("fb iteration")!)).toContain("--worker <n>");
     expect(formatPamCommandHelp(pamCommandByName("audit gates")!)).toContain("--artifact <path>");
     expect(formatPamCommandHelp(pamCommandByName("artifact link")!)).toContain("--mime <mime>");

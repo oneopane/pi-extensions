@@ -5,6 +5,7 @@ import type { Json, JsonSchema } from "../types";
 export const PAM_SCRATCHPAD_CONTRACT_VERSION = "pam.scratchpad.v1" as const;
 
 export type PamScratchpadAction = "preview" | "run" | "show";
+export type PamScratchpadMode = "read" | "verify" | "write";
 export type PamScratchpadStatus = "succeeded" | "failed" | "blocked" | "timeout" | "cancelled" | "output_invalid";
 export type PamScratchpadOperationKind = "defineAgent" | "agent" | "parallel" | "pipeline" | "phase" | "log" | "evidence" | "evidenceRefs" | "outputOnly";
 export type PamScratchpadSeverity = "error" | "warning" | "info";
@@ -39,6 +40,7 @@ export interface PamScratchpadInlineAgentSpec {
   instructions: string;
   description?: string;
   policy?: string;
+  mode?: PamScratchpadMode;
   model?: string;
   maxDepth?: number;
   outputSchema?: JsonSchema;
@@ -70,6 +72,7 @@ export interface PamScratchpadPreview {
 export interface PamScratchpadAgentOptions {
   label?: string;
   policy?: string;
+  mode?: PamScratchpadMode;
   model?: string;
   timeoutMs?: number;
   artifacts?: string[];
@@ -89,6 +92,7 @@ export type PamScratchpadEvidenceEnvelope = Omit<ObservationEnvelopeInput, "even
 
 export interface PamScratchpadPhaseRecord {
   title: string;
+  status?: PamScratchpadStatus | "running";
   metadata?: Json;
   observationRef?: string;
 }
@@ -98,6 +102,30 @@ export interface PamScratchpadLogRecord {
   metadata?: Json;
   phase?: string;
   observationRef?: string;
+}
+
+export type PamScratchpadWorktreeVcs = "jj" | "git" | "none";
+
+export interface PamScratchpadWorktreeSnapshot {
+  vcs: PamScratchpadWorktreeVcs;
+  ok: boolean;
+  dirty: boolean;
+  changedPaths: string[];
+  summary: string;
+  truncated?: boolean;
+  error?: string;
+}
+
+export interface PamScratchpadWorktreeScope {
+  before: PamScratchpadWorktreeSnapshot;
+  after: PamScratchpadWorktreeSnapshot;
+  dirtyBefore: boolean;
+  dirtyAfter: boolean;
+  changedPathsIntroduced: string[];
+  changedPathsCleared: string[];
+  summaryChanged: boolean;
+  truncated?: boolean;
+  error?: string;
 }
 
 export interface PamScratchpadChildInvocationRef {
@@ -111,6 +139,7 @@ export interface PamScratchpadChildInvocationRef {
   label?: string;
   phase?: string;
   policy?: string;
+  worktreeScope?: PamScratchpadWorktreeScope;
 }
 
 export interface PamScratchpadRunResult<TOutput = unknown> {
@@ -154,6 +183,7 @@ export interface PamScratchpadRunOptions {
   input?: unknown;
   name?: string;
   policy?: string;
+  mode?: PamScratchpadMode;
   timeoutMs?: number;
   previewHash?: string;
   onProgress?: (event: PamScratchpadProgressEvent) => void | Promise<void>;
@@ -161,6 +191,7 @@ export interface PamScratchpadRunOptions {
 
 export interface PamScratchpadPreviewOptions {
   policy?: string;
+  mode?: PamScratchpadMode;
 }
 
 export interface PamScratchpadContext<TInput = unknown> {

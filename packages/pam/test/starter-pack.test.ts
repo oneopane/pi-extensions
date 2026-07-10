@@ -60,6 +60,11 @@ describe("PAM starter packs", () => {
     const scout = await readFile(join(root, ".pi", "pam", "scratchpads", "scout-synthesize.ts"), "utf8");
     expect(scout).toContain("export default async function run(ctx)");
     expect(scout).toContain("ctx.defineAgent");
+    expect(scout).toContain('mode: "read"');
+    expect(scout).not.toContain('policy: "read-only"');
+    const riv = await readFile(join(root, ".pi", "pam", "scratchpads", "research-implement-validate.ts"), "utf8");
+    expect(riv).toContain('mode: "write"');
+    expect(riv).toContain('mode: "verify"');
 
     const second = await installStarterPackFiles({ packId: "scratchpads", projectRoot: root });
     expect(second.installed).toHaveLength(0);

@@ -2,7 +2,7 @@ export default async function run(ctx) {
   await ctx.phase("Research", { pattern: "research-implement-validate" });
   await ctx.defineAgent("researcher", {
     instructions: "You are a read-only implementation researcher. Inspect the repository, identify exact files to change, cite evidence refs, and propose a minimal plan.",
-    policy: "read-only",
+    mode: "read",
     outputSchema: {
       type: "object",
       properties: {
@@ -18,7 +18,7 @@ export default async function run(ctx) {
   await ctx.phase("Implement", { pattern: "research-implement-validate" });
   await ctx.defineAgent("implementer", {
     instructions: "You implement the requested change narrowly. Preserve unrelated changes, prefer deterministic tests, and summarize modified files.",
-    policy: "repo-edit",
+    mode: "write",
     outputSchema: {
       type: "object",
       properties: {
@@ -33,8 +33,8 @@ export default async function run(ctx) {
 
   await ctx.phase("Validate", { pattern: "research-implement-validate" });
   await ctx.defineAgent("validator", {
-    instructions: "You are a read-only validator. Review the implementation summary, inspect relevant diffs/tests if needed, and report pass/fail with risks.",
-    policy: "read-only",
+    instructions: "You are a validator. Review the implementation summary, inspect relevant diffs/tests if needed, and report pass/fail with risks. Use validation/check commands only; verify mode is not a sandbox.",
+    mode: "verify",
     outputSchema: {
       type: "object",
       properties: {

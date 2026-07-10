@@ -244,6 +244,7 @@ function reconstructScratchpadState(events: any[]): Record<string, unknown> {
         taskId: refId(refs, "task:"),
         phase,
         policy: stringValue(meta.policy),
+        worktreeScope: isRecord(meta.worktreeScope) ? meta.worktreeScope : undefined,
         observationRef: ref
       });
       if (ref) evidenceRefs.add(ref);
@@ -358,12 +359,12 @@ export async function pamScratchpadFacadeService(ctx: ServiceContext, params: Pa
   if (params.action === "preview") {
     const resolved = await resolveScratchpadSource(ctx, params);
     if ("error" in resolved) return envelope(sourceErrorResult("preview", resolved.error, resolved.sourcePath), "preview");
-    return envelope({ ...(await buildPamScratchpadPreview(ctx, resolved.source, { policy: params.policy })), sourcePath: resolved.sourcePath }, "preview");
+    return envelope({ ...(await buildPamScratchpadPreview(ctx, resolved.source, { policy: params.policy, mode: params.mode })), sourcePath: resolved.sourcePath }, "preview");
   }
   if (params.action === "run") {
     const resolved = await resolveScratchpadSource(ctx, params);
     if ("error" in resolved) return envelope(sourceErrorResult("run", resolved.error, resolved.sourcePath), "run");
-    return envelope({ ...(await runPamScratchpad(ctx, resolved.source, { input: params.input, name: params.name, policy: params.policy, timeoutMs: params.timeoutMs, previewHash: params.previewHash, onProgress: (progress: PamScratchpadProgressEvent) => options.onUpdate?.(envelope({ ...progress, sourcePath: resolved.sourcePath }, "run")) })), sourcePath: resolved.sourcePath }, "run");
+    return envelope({ ...(await runPamScratchpad(ctx, resolved.source, { input: params.input, name: params.name, policy: params.policy, mode: params.mode, timeoutMs: params.timeoutMs, previewHash: params.previewHash, onProgress: (progress: PamScratchpadProgressEvent) => options.onUpdate?.(envelope({ ...progress, sourcePath: resolved.sourcePath }, "run")) })), sourcePath: resolved.sourcePath }, "run");
   }
   if (params.action === "show") return envelope(await showPamScratchpad(ctx, params.programRunId, params.maxBytes), "show");
   throw new Error(`Unsupported pam_scratchpad action: ${(params as any).action}`);

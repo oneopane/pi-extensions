@@ -14,7 +14,7 @@ export async function agentDoctor(ctx: ServiceContext): Promise<PamDoctorItem[]>
     items.push(await readableSourceItem(agent.id, agent.sourcePath));
     items.push(item(`agent.${agent.id}.schema`, agent.inputSchema && agent.outputSchema ? "ok" : "error", "Schemas present", `input=${Boolean(agent.inputSchema)} output=${Boolean(agent.outputSchema)}`));
     const policy = agent.defaults?.policy;
-    if (policy) items.push(item(`agent.${agent.id}.policy`, policyIds.has(policy) || ["no-tools", "read-only", "repo-edit", "shell-limited", "full-local"].includes(policy) ? "ok" : "warning", "Default policy resolves", policy, { recommendedFix: policyIds.has(policy) ? undefined : "Define this policy or use a named built-in policy." }));
+    if (policy) items.push(item(`agent.${agent.id}.policy`, policyIds.has(policy) || ["no-tools", "read-only", "verify", "repo-edit", "shell-limited", "full-local"].includes(policy) ? "ok" : "warning", "Default policy resolves", policy, { recommendedFix: policyIds.has(policy) ? undefined : "Define this policy or use a named built-in policy." }));
   }
   return items;
 }
