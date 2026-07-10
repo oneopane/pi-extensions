@@ -112,3 +112,14 @@ Phase 0 freezes this decision with deterministic checks for:
 - public ambient-type and runtime coverage for legacy `agent()` calls that omit `executionProfile` and `thinkingLevel`.
 
 These checks do not require a live model or provider credentials.
+
+## Addendum — 2026-07-10 Phase 1 direct-session enforcement
+
+This addendum implements the Phase 1 direct-agent boundary without changing the accepted Phase 0 vocabulary.
+
+- A direct `model` reference is resolved against Pi's `ModelRegistry` before `createAgentSession()`. Exact provider/model references win, bare IDs must be unambiguous, and model IDs containing colons remain valid. The resolved model object, and an explicit `thinkingLevel`, are passed to that session. A model-reference thinking suffix and a separate `thinkingLevel` are a conflict; unsupported thinking levels and unauthenticated explicit models fail before launch.
+- For explicit `mode: "read" | "verify" | "write"`, the mode is a complete Pi `tools` allowlist, not just a `customTools` replacement. Read permits `find`, `grep`, `ls`, and `read`; verify additionally permits `bash`; write permits `bash`, `edit`, `read`, and `write`.
+- SDK-only tools required by the workflow, including `structured_output` for schema agents, are included in that allowlist. Pi's persistent allowlist filters startup and subsequently registered extension tools, so unlisted extension tools cannot widen an explicit session.
+- Mode omission retains legacy Pi discovery behavior for compatibility. It is not an enforced read-only boundary.
+
+The deterministic Phase 1 test matrix creates real in-memory Pi sessions and inspects `session.agent.state.tools`; it verifies explicit model/thinking forwarding, the read surface, schema output, and both startup and session-start dynamic extension registration. It deliberately does not require a provider call.

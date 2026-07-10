@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { WorkflowRunRegistry } from "../src/run-registry.js";
 import type { WorkflowSnapshot } from "../src/display.js";
+import { WorkflowRunRegistry } from "../src/run-registry.js";
 
 function snapshot(name = "test_run"): WorkflowSnapshot {
   return {
@@ -51,7 +51,7 @@ test("registry start/update/complete embeds run metadata and notifies", () => {
 test("registry lists newest first, prunes old runs, and ignores unknown ids", () => {
   const registry = new WorkflowRunRegistry({ maxRuns: 2 });
   const first = registry.start(snapshot("first"));
-  const second = registry.start(snapshot("second"));
+  const _second = registry.start(snapshot("second"));
   registry.update(first.runId, snapshot("first-updated"));
   assert.equal(registry.list()[0]?.runId, first.runId);
 

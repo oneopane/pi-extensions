@@ -334,6 +334,9 @@ export async function runWorkflow<T = unknown>(
         const runOptions: AgentRunOptions<any> = {
           label,
           schema: normalizedOptions.schema,
+          mode: normalizedOptions.mode,
+          model: normalizedOptions.model,
+          thinkingLevel: normalizedOptions.thinkingLevel,
           signal: options.signal,
           instructions,
           onSessionEvent(event: WorkflowAgentSessionEvent) {
@@ -981,7 +984,6 @@ function buildAgentInstructions(phase: string | undefined, options: AgentOptions
   if (phase) lines.push(`Workflow phase: ${phase}`);
   if (options.agentType) lines.push(`Act as workflow subagent type: ${options.agentType}`);
   if (options.isolation) lines.push(`Requested isolation: ${options.isolation}`);
-  if (options.model) lines.push(`Requested model: ${options.model}`);
   return lines.length ? lines.join("\n") : undefined;
 }
 

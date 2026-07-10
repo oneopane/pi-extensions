@@ -1,7 +1,7 @@
-import http from "node:http";
-import { randomBytes } from "node:crypto";
 import { execFile } from "node:child_process";
-import { workflowRunRegistry, type WorkflowRunRecord } from "./run-registry.js";
+import { randomBytes } from "node:crypto";
+import http from "node:http";
+import { type WorkflowRunRecord, workflowRunRegistry } from "./run-registry.js";
 
 export interface WorkflowDashboardServer {
   url: string;
@@ -32,17 +32,21 @@ export async function ensureWorkflowDashboardServer(): Promise<WorkflowDashboard
 }
 
 export function maybeOpenWorkflowDashboard(server: WorkflowDashboardServer): void {
-  if (process.env.PI_WORKFLOW_DASHBOARD_AUTO_OPEN === "1" || process.env.PI_WORKFLOW_DASHBOARD_AUTO_OPEN === "true") server.open();
+  if (process.env.PI_WORKFLOW_DASHBOARD_AUTO_OPEN === "1" || process.env.PI_WORKFLOW_DASHBOARD_AUTO_OPEN === "true")
+    server.open();
 }
 
 export function scheduleWorkflowDashboardIdleShutdown(idleMs = idleShutdownMs()): void {
   cancelWorkflowDashboardIdleShutdown();
   if (!active || workflowRunRegistry.activeCount() > 0 || eventClientCount > 0) return;
-  idleShutdownTimer = setTimeout(() => {
-    idleShutdownTimer = undefined;
-    if (!active || workflowRunRegistry.activeCount() > 0 || eventClientCount > 0) return;
-    void active.close().catch(() => undefined);
-  }, Math.max(0, idleMs));
+  idleShutdownTimer = setTimeout(
+    () => {
+      idleShutdownTimer = undefined;
+      if (!active || workflowRunRegistry.activeCount() > 0 || eventClientCount > 0) return;
+      void active.close().catch(() => undefined);
+    },
+    Math.max(0, idleMs),
+  );
 }
 
 export function cancelWorkflowDashboardIdleShutdown(): void {
@@ -90,16 +94,30 @@ async function startWorkflowDashboardServer(): Promise<WorkflowDashboardServer> 
 
 function handleRequest(req: http.IncomingMessage, res: http.ServerResponse, token: string): void {
   const url = new URL(req.url ?? "/", "http://127.0.0.1");
-  if (url.searchParams.get("token") !== token) return json(res, 403, { error: "forbidden" });
-  if (url.pathname === "/" || url.pathname === "/workflows") return html(res, dashboardHtml(token));
-  if (url.pathname === "/api/runs") return json(res, 200, { runs: workflowRunRegistry.list().map(sanitizeRun) });
+  if (url.searchParams.get("token") !== token) {
+    json(res, 403, { error: "forbidden" });
+    return;
+  }
+  if (url.pathname === "/" || url.pathname === "/workflows") {
+    html(res, dashboardHtml(token));
+    return;
+  }
+  if (url.pathname === "/api/runs") {
+    json(res, 200, { runs: workflowRunRegistry.list().map(sanitizeRun) });
+    return;
+  }
   if (url.pathname.startsWith("/api/runs/")) {
     const runId = decodeURIComponent(url.pathname.slice("/api/runs/".length));
     const run = workflowRunRegistry.get(runId);
-    return run ? json(res, 200, { run: sanitizeRun(run) }) : json(res, 404, { error: "not_found" });
+    if (run) json(res, 200, { run: sanitizeRun(run) });
+    else json(res, 404, { error: "not_found" });
+    return;
   }
-  if (url.pathname === "/api/events") return events(req, res, token);
-  return json(res, 404, { error: "not_found" });
+  if (url.pathname === "/api/events") {
+    events(req, res, token);
+    return;
+  }
+  json(res, 404, { error: "not_found" });
 }
 
 function events(req: http.IncomingMessage, res: http.ServerResponse, _token: string): void {
@@ -115,7 +133,7 @@ function events(req: http.IncomingMessage, res: http.ServerResponse, _token: str
     res.write(`data: ${JSON.stringify(data)}\n\n`);
   };
   send("snapshot", { runs: workflowRunRegistry.list().map(sanitizeRun) });
-  const unsubscribe = workflowRunRegistry.subscribe(event => send(event.type, { run: sanitizeRun(event.run) }));
+  const unsubscribe = workflowRunRegistry.subscribe((event) => send(event.type, { run: sanitizeRun(event.run) }));
   req.on("close", () => {
     unsubscribe();
     eventClientCount = Math.max(0, eventClientCount - 1);
@@ -151,7 +169,7 @@ function truncateLargeValues(value: unknown, depth = 0): unknown {
   if (typeof value === "string") return value.length > 20000 ? `${value.slice(0, 20000)}… [truncated]` : value;
   if (value == null || typeof value !== "object") return value;
   if (depth > 8) return "[max depth]";
-  if (Array.isArray(value)) return value.slice(0, 200).map(item => truncateLargeValues(item, depth + 1));
+  if (Array.isArray(value)) return value.slice(0, 200).map((item) => truncateLargeValues(item, depth + 1));
   const out: Record<string, unknown> = {};
   for (const [key, item] of Object.entries(value)) out[key] = truncateLargeValues(item, depth + 1);
   return out;

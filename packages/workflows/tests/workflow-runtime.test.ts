@@ -364,7 +364,7 @@ return { value }
   }
   assert.deepEqual(accepted, [...WORKFLOW_THINKING_LEVELS]);
 
-  let legacyInstructions = "";
+  let legacyModel = "";
   const legacy = await runWorkflow(
     `export const meta = { name: 'legacy_execution_options', description: 'keep old scripts valid' }
 const value = await agent('scan', { label: 'scan', model: 'openai/gpt-5.6-sol' })
@@ -372,15 +372,15 @@ return { value }
 `,
     {
       agent: {
-        async run(_prompt: string, options: { instructions?: string }): Promise<string> {
-          legacyInstructions = options.instructions ?? "";
+        async run(_prompt: string, options: { model?: string }): Promise<string> {
+          legacyModel = options.model ?? "";
           return "legacy";
         },
       },
     },
   );
   assert.equal((legacy.result as { value: string }).value, "legacy");
-  assert.match(legacyInstructions, /Requested model: openai\/gpt-5\.6-sol/);
+  assert.equal(legacyModel, "openai/gpt-5.6-sol");
 
   let invalidCalls = 0;
   await assert.rejects(
@@ -423,6 +423,7 @@ return { scan }
 
   assert.equal((result.result as any).scan, "ok:scan");
   assert.equal(calls[0].replaceTools, true);
+  assert.equal(calls[0].mode, "read");
   assert.ok(Array.isArray(calls[0].tools));
 });
 

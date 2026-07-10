@@ -29,7 +29,13 @@ export class WorkflowRunRegistry {
   start(snapshot: WorkflowSnapshot): WorkflowRunRecord {
     const now = Date.now();
     const runId = `wf_${now.toString(36)}_${randomBytes(9).toString("base64url")}`;
-    const run: WorkflowRunRecord = { runId, status: "running", snapshot: { ...snapshot, runId, status: "running", startedAt: now, updatedAt: now }, startedAt: now, updatedAt: now };
+    const run: WorkflowRunRecord = {
+      runId,
+      status: "running",
+      snapshot: { ...snapshot, runId, status: "running", startedAt: now, updatedAt: now },
+      startedAt: now,
+      updatedAt: now,
+    };
     this.runs.set(runId, run);
     this.order.set(runId, ++this.sequence);
     this.prune();
@@ -41,14 +47,27 @@ export class WorkflowRunRegistry {
     const run = this.runs.get(runId);
     if (!run) return undefined;
     const now = Date.now();
-    run.snapshot = { ...snapshot, runId, status: run.status, startedAt: run.startedAt, updatedAt: now, completedAt: run.completedAt, error: run.error };
+    run.snapshot = {
+      ...snapshot,
+      runId,
+      status: run.status,
+      startedAt: run.startedAt,
+      updatedAt: now,
+      completedAt: run.completedAt,
+      error: run.error,
+    };
     run.updatedAt = now;
     this.order.set(runId, ++this.sequence);
     this.emit(run);
     return run;
   }
 
-  complete(runId: string, snapshot: WorkflowSnapshot, status: Exclude<WorkflowRunStatus, "running"> = "completed", error?: string): WorkflowRunRecord | undefined {
+  complete(
+    runId: string,
+    snapshot: WorkflowSnapshot,
+    status: Exclude<WorkflowRunStatus, "running"> = "completed",
+    error?: string,
+  ): WorkflowRunRecord | undefined {
     const run = this.runs.get(runId);
     if (!run) return undefined;
     const now = Date.now();
@@ -63,7 +82,9 @@ export class WorkflowRunRegistry {
   }
 
   list(): WorkflowRunRecord[] {
-    return [...this.runs.values()].sort((a, b) => b.updatedAt - a.updatedAt || (this.order.get(b.runId) ?? 0) - (this.order.get(a.runId) ?? 0));
+    return [...this.runs.values()].sort(
+      (a, b) => b.updatedAt - a.updatedAt || (this.order.get(b.runId) ?? 0) - (this.order.get(a.runId) ?? 0),
+    );
   }
 
   get(runId: string): WorkflowRunRecord | undefined {
@@ -81,7 +102,11 @@ export class WorkflowRunRegistry {
 
   private prune(): void {
     if (this.runs.size <= this.maxRuns) return;
-    const keep = new Set(this.list().slice(0, this.maxRuns).map((run) => run.runId));
+    const keep = new Set(
+      this.list()
+        .slice(0, this.maxRuns)
+        .map((run) => run.runId),
+    );
     for (const runId of this.runs.keys()) {
       if (!keep.has(runId)) {
         this.runs.delete(runId);

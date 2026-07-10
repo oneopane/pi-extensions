@@ -2,10 +2,16 @@ import assert from "node:assert/strict";
 import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import test from "node:test";
+import { after, test } from "node:test";
+import { ensureWorkflowDashboardServer } from "../src/dashboard-server.js";
 import type { WorkflowSnapshot } from "../src/display.js";
 import { workflowRunRegistry } from "../src/run-registry.js";
 import { appendAgentSessionEvent, createWorkflowTool } from "../src/workflow-tool.js";
+
+after(async () => {
+  const dashboard = await ensureWorkflowDashboardServer();
+  await dashboard.close();
+});
 
 test("createWorkflowTool describes phases as optional and dynamic", () => {
   const tool = createWorkflowTool();

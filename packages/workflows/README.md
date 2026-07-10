@@ -160,7 +160,8 @@ const inventory = await agent('Inspect the repository.', {
 ```
 
 - `key` is a stable identity for artifact paths and cache lookup; it defaults to the label/default label.
-- `mode: 'read' | 'verify' | 'write'` selects the same tool profiles as durable loop actions. If omitted, direct agents keep the legacy coding-tool behavior.
+- `mode: 'read' | 'verify' | 'write'` selects a complete Pi session allowlist: read uses `find`, `grep`, `ls`, and `read`; verify also permits `bash`; write permits the standard coding tools. Unlisted startup or dynamic extension tools are excluded. If omitted, direct agents preserve legacy Pi tool/extension discovery behavior.
+- `model` and `thinkingLevel` are resolved and forwarded to the direct Pi session. Explicit model requests require an available authenticated model; a model-reference thinking suffix cannot be combined with `thinkingLevel`.
 - `reuse: 'off' | 'auto' | 'required'` defaults to `off`. Cache reuse is only attempted for `mode: 'read'`; write/verify agents are durable but are not reused. `required` fails the agent on a cache miss.
 
 Read reuse is opt-in and keyed by workflow name, agent key, prompt, label/phase, schema, mode, model identity, generated instructions, args hash, and cwd hash. It does not detect workspace changes, so stale read results are possible. Use it only for repeatable read-only fan-out where that risk is acceptable.

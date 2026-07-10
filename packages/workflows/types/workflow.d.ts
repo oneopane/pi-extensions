@@ -44,17 +44,17 @@ declare global {
     phase?: string;
     /** Stable identity for artifact paths and opt-in read cache reuse. Defaults to label/default label. */
     key?: string;
-    /** Tool profile for this direct agent. Omitted preserves legacy coding-tool behavior. */
+    /** Complete explicit session tool profile. Omitted preserves legacy Pi tool/extension discovery. */
     mode?: AgentToolMode;
     /** Read-mode cache policy for direct agents. Defaults to "off". */
     reuse?: AgentReuseMode;
     /** JSON Schema for structured output. When present, the returned value is typed as unknown unless you provide a generic. */
     schema?: TSchema;
-    /** Requested Pi/CLI-compatible model reference. It remains guidance until Phase 1 session enforcement. */
+    /** Pi/CLI-compatible model reference resolved and forwarded to the direct subagent session. */
     model?: string;
     /** Optional descriptive orchestration label. The generic runtime does not infer profile semantics. */
     executionProfile?: string;
-    /** Requested Pi thinking level supported by the package-resolved SDK. Session enforcement begins in Phase 1. */
+    /** Pi thinking level supported by the package-resolved SDK and forwarded to the direct subagent session. */
     thinkingLevel?: WorkflowThinkingLevel;
     /** Requested isolation mode. */
     isolation?: "worktree";

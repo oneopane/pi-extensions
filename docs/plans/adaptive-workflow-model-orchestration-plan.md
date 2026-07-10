@@ -1,16 +1,16 @@
 ---
-plan: Adaptive workflow model and reasoning orchestration
-status: proposed
+plan: Adaptive workflow model, reasoning, and effective tool-surface orchestration
+status: in-progress
 owner: unassigned
 last-updated: 2026-07-10
-validation: package-local deterministic workflow tests, workflow typecheck/build, command contract review, root typecheck and test gate
+validation: package-local deterministic workflow tests, actual Pi session tool-surface assertions, workflow build, command contract review, root typecheck/test, and generated-artifact hygiene
 default-vcs: jj
 workflow-ready: true
 ---
 
-This plan adds enforceable, observable, and adaptive per-subagent model/thinking selection to `pi-dynamic-workflows`, then teaches the implementation-plan command chain to classify work and request appropriate execution profiles. It assumes the valid task models are `gpt-5.6-sol`, `gpt-5.6-terra`, and `gpt-5.6-luna`; Pi model resolution and supported thinking levels remain authoritative. Baseline prerequisites are Pi SDK model-registry access, deterministic fake-agent coverage, and explicit ownership isolation because the current working copy already contains unrelated changes to the command files.
+This plan extends `pi-dynamic-workflows` with enforceable and observable per-subagent model, thinking-level, execution-profile, and complete tool-surface selection, then teaches the implementation-plan command chain to classify work and request only execution settings the runtime can prove. Phase 0 has established the initial model/thinking contract; its work is present in the current working copy, but its ownership/commit gate must be reconciled before Phase 1. Baseline prerequisites are the package-resolved Pi `0.78.0` SDK, deterministic fake-session coverage, a conservative extension-tool classification seam, and explicit Jujutsu ownership isolation.
 
-> **Claim to prove:** Commands can classify each objective by role and risk, while the generic workflows runtime deterministically resolves, enforces, and reports the requested model, thinking level, and tool mode—without hidden heuristics, stale-cache surprises, silent fallback, or loss of durable-loop resumability.
+> **Claim to prove:** Commands can classify each objective by role and risk, while the generic workflows runtime deterministically resolves, enforces, and reports the requested model, thinking level, execution profile, and complete effective tool surface—and gives direct agents and durable-loop actions the same resolution semantics—without hidden prompt heuristics, extension-tool bypass, nested workflow recursion, stale-cache surprises, silent fallback, incompatible persisted reuse, or loss of durable-loop resumability.
 
 ## Before starting
 
@@ -20,245 +20,321 @@ Read these completely before editing:
 2. `TESTING.md`
 3. `packages/workflows/AGENTS.md`
 4. `packages/workflows/README.md`
-5. `packages/workflows/types/workflow.d.ts`
-6. `packages/workflows/src/agent.ts`
-7. `packages/workflows/src/workflow.ts`
-8. `packages/workflows/src/workflow-tool.ts`
-9. `packages/workflows/src/loop-types.ts`
-10. `packages/workflows/src/loop.ts`
-11. `packages/workflows/src/loop-store.ts`
-12. `packages/workflows/src/artifacts.ts`
-13. `packages/workflows/src/display.ts`
-14. `packages/workflows/src/dashboard-server.ts`
-15. `packages/workflows/tests/workflow-runtime.test.ts`
-16. `packages/workflows/tests/workflow-tool.test.ts`
-17. `packages/workflows/tests/loop-runtime.test.ts`
-18. `packages/workflows/tests/loop-store.test.ts`
-19. `packages/workflows/tests/dashboard-server.test.ts`
-20. `commands/implementation-plan.md`
-21. `commands/workflow-implement-plan.md`
-22. `commands/workflow-from-plan.md`
-23. Pi SDK model/session documentation at `/opt/homebrew/lib/node_modules/@earendil-works/pi-coding-agent/docs/sdk.md`
-24. Pi model/thinking-level documentation at `/opt/homebrew/lib/node_modules/@earendil-works/pi-coding-agent/docs/models.md`
+5. `docs/decisions/adaptive-workflow-execution-contract.md`
+6. `packages/workflows/types/workflow.d.ts`
+7. `packages/workflows/src/agent.ts`
+8. `packages/workflows/src/workflow.ts`
+9. `packages/workflows/src/tool-modes.ts`
+10. `packages/workflows/src/workflow-tool.ts`
+11. `packages/workflows/src/loop-types.ts`
+12. `packages/workflows/src/loop.ts`
+13. `packages/workflows/src/loop-store.ts`
+14. `packages/workflows/src/artifacts.ts`
+15. `packages/workflows/src/display.ts`
+16. `packages/workflows/src/run-registry.ts`
+17. `packages/workflows/src/dashboard-server.ts`
+18. Direct-agent, artifact, dashboard, display, and loop tests under `packages/workflows/tests/`
+19. `commands/implementation-plan.md`
+20. `commands/workflow-implement-plan.md`
+21. `commands/workflow-from-plan.md`
+22. Pi SDK documentation at `/opt/homebrew/lib/node_modules/@earendil-works/pi-coding-agent/docs/sdk.md`
+23. Pi extensions documentation at `/opt/homebrew/lib/node_modules/@earendil-works/pi-coding-agent/docs/extensions.md`
+24. Pi model documentation at `/opt/homebrew/lib/node_modules/@earendil-works/pi-coding-agent/docs/models.md`
+25. The package-resolved SDK implementation/types when behavior must be proved, especially `node_modules/@earendil-works/pi-coding-agent/dist/core/sdk.js`, `sdk.d.ts`, `agent-session.js`, and `resource-loader.js`
 
-Before touching any listed output, inspect `jj status`, `jj diff --summary`, and path ownership. At plan creation time, `commands/implementation-plan.md` and `commands/workflow-implement-plan.md` already have uncommitted changes, and the working copy contains many unrelated files. Do not overwrite, reformat, or commit those changes without proving ownership and reviewing their current content.
+Before touching any output, inspect `jj_dashboard({view:"current"})`, `jj_changes({mode:"ownership"})`, and the path-scoped diff. At this update, the working copy contains Phase 0 paths mixed with other workflow changes, and this plan path is attributed to another Pi session. Preserve every existing change, use exact edits, and stop if phase files cannot be isolated.
 
 ## Scope and ownership boundaries
 
 In scope:
 
-- Enforced direct-agent model and `thinkingLevel` selection through Pi SDK sessions.
+- Enforced direct-agent model and `thinkingLevel` selection through actual Pi SDK sessions.
 - Generic, deterministic execution-profile resolution with explicit precedence and no task-semantic guessing in the runtime.
-- Requested-versus-effective execution metadata in events, artifacts, cache identity, summaries, and dashboard views.
-- Equivalent execution settings for durable-loop agent actions, including action hashing and resume compatibility.
-- Adaptive role/risk guidance in the three implementation-plan commands.
-- Bounded escalation and repair guidance.
-- Deterministic fake-agent/unit tests and documentation.
+- Complete effective tool-surface resolution before subagent session creation.
+- Pi `tools: [...]` allowlisting that constrains built-in, SDK/custom, startup extension, and dynamically registered extension tools.
+- A conservative, generic classification seam for extension tools; unclassified extension tools are unavailable under explicit modes.
+- Nested `workflow` access excluded from workflow-created subagents by default.
+- Requested-versus-effective model, thinking, profile, mode, tool-name, and tool-policy provenance in events, artifacts, summaries, cache identity, and dashboard views.
+- Equivalent execution settings and tool-surface semantics for durable-loop actions, including hashing, persistence, compatibility, and resume checks.
+- Adaptive role/risk guidance in all three implementation-plan commands.
+- Bounded, cause-aware escalation and repair guidance.
+- Deterministic fake-agent, fake-extension, SDK-session, and unit tests plus public documentation.
 
 Out of scope for this milestone:
 
-- An autonomous runtime optimizer that learns or changes profiles from historical outcomes.
-- Silent cost-based quality degradation.
-- Provider benchmarking using real models as a required test gate.
-- A hard security sandbox for `mode: "verify"`; Bash remains capable of mutation.
-- Worktree isolation, approval UI, or parallel durable-loop actions.
-- Broad PAM policy integration.
+- A broad public capability language or arbitrary workflow-script `tools` allow/deny lists.
+- Automatically granting every installed extension tool to explicit modes.
+- Skill filtering or skill-driven authority; skills remain instructions and cannot grant denied tools.
+- A hard OS/filesystem sandbox. `verify` remains capable of mutation through Bash, and tool allowlisting does not jail arbitrary shell paths.
+- Nested workflow recursion, recursion-depth policies, or workflow-spawned workflows.
+- Worktree/Jujutsu workspace isolation, approval UI, or parallel durable-loop actions.
+- An autonomous optimizer that learns or silently changes profiles from historical outcomes.
+- Silent cost-based quality degradation or required real-provider benchmarking.
+- Broad PAM policy integration or refactoring unrelated extensions.
 
 ## Confirmed implementation decisions
 
-1. **Commands classify; runtime enforces.** Slash commands and generated workflows classify task role/risk and select an execution profile. `packages/workflows` resolves and enforces declared settings but does not infer “review,” “implementation,” or risk from prompt text.
-2. **Use `thinkingLevel`.** The public option matches Pi’s SDK vocabulary: `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, and `max`. Do not introduce `medium-high` or a duplicate `reasoning` field.
-3. **Use `executionProfile`, not `policy`.** `policy` is already used by durable loops. Profiles are descriptive orchestration presets; loop policy remains execution-control policy.
-4. **Explicit precedence.** Agent override > objective profile > phase/role default > workflow default > parent-session configuration.
-5. **No silent model fallback.** Unknown, unavailable, unauthenticated, or incompatible model/thinking requests return structured resolution errors or follow an explicitly declared fallback rule. Correctness-sensitive profiles fail closed by default.
-6. **Requested and effective settings differ conceptually.** Both must be recorded, including provider/model identity, thinking level, selection reason, and escalation reason.
-7. **Profiles remain configurable.** The generic runtime must not hard-code GPT task semantics. The command chain may recommend Sol/Terra/Luna mappings, and reusable workflow metadata/config may declare profile definitions.
-8. **Validation is split.** Mechanical test execution and semantic code review are separate agents and may use different model/thinking settings.
-9. **Repository scouting does not default to cache reuse.** Current read reuse lacks a workspace-state fingerprint. Use `reuse: "off"` during implementation unless immutable inputs or an explicit trustworthy context fingerprint make staleness acceptable.
-10. **Durable loops receive parity.** Model, thinking level, profile, and resolution data participate in action hashing, persistence, events, and resume checks.
-11. **Escalation is bounded and cause-aware.** Quality ambiguity may escalate; authentication, network, dependency, and test-infrastructure failures do not become stronger-model retries automatically.
-12. **Actual telemetry precedes optimization.** Record available duration/usage/outcome metadata, but do not silently downgrade models based on the current approximate workflow token budget.
+1. **Commands classify; runtime enforces.** Commands and generated workflow constants own role/risk classification and profile mappings. `packages/workflows` resolves declared settings but does not infer “review,” “implementation,” or risk from prompt text.
+2. **Use `thinkingLevel`.** Under the package-resolved Pi `0.78.0` contract, valid levels are exactly `off`, `minimal`, `low`, `medium`, `high`, and `xhigh`. `max` is rejected until a dependency/resolver/type/fixture review explicitly changes the contract.
+3. **Use `executionProfile`, not `policy`.** Profiles describe orchestration intent; durable-loop `policy` continues to mean execution-control policy.
+4. **Resolve dimensions independently.** Precedence is agent/action override → objective profile → phase/role default → workflow default → parent-session configuration.
+5. **No silent model fallback or thinking clamp.** Explicit invalid, unavailable, unauthenticated, ambiguous, conflicting, or unsupported requests fail closed unless a future explicit fallback contract says otherwise.
+6. **Requested and effective settings are distinct.** Record both, including provider/model identity, thinking level, profile, mode, catalog-backed tool requirements, sorted requested/effective tool names, tool-policy/environment identity, selection reason, and escalation reason where applicable.
+7. **Explicit mode describes the complete tool surface.** It is not merely the `customTools` array assembled by `createToolsForMode()`.
+8. **Use Pi’s session allowlist.** The resolved names are passed through `createAgentSession({ tools: [...] })`, which must constrain built-in, SDK/custom, startup-extension, and later dynamically registered tools.
+9. **Mode omitted is legacy compatibility, not a safety claim.** It preserves ordinary extension discovery except that nested `workflow` is excluded from workflow-created subagents. It must not be described as read-only or verify-only.
+10. **Explicit modes fail closed.** `read`, `verify`, and `write` admit their built-in profile plus only extension tools classified for that mode. Explicitly required unknown, unavailable, mode-denied, or unclassified catalog entries produce actionable structured resolution failures.
+11. **`structured_output` is part of the resolved surface.** Schema agents include it in the allowlist; non-schema agents do not gain it accidentally.
+12. **No nested workflows.** The `workflow` tool is excluded from all workflow-created subagents in this milestone. Future recursion requires a separate bounded contract.
+13. **Skills do not grant authority.** Default skill discovery may continue, but a skill cannot activate a tool excluded by the effective allowlist.
+14. **Profiles remain configurable.** Sol/Terra/Luna mappings are command-layer recommendations. The generic runtime does not hard-code those role semantics.
+15. **Validation is split.** Mechanical checks and semantic review are separate agents and may use different execution profiles.
+16. **Read reuse remains conservative.** `reuse: "off"` is the implementation default because current cache identity lacks a trustworthy workspace-state fingerprint.
+17. **Resolution precedes side effects.** Model/thinking/profile/tool resolution completes before direct cache lookup, session creation, visible agent-start events, or durable action-start persistence.
+18. **Durable loops receive parity.** Direct and durable actions use the same resolver semantics; declared and effective execution settings, including tools, participate in action identity, persistence, events, and resume compatibility.
+19. **Escalation is bounded and cause-aware.** Semantic ambiguity may escalate; auth, network, dependency, tool-resolution, ownership, and test-infrastructure failures do not become stronger-model retries.
+20. **Actual session evidence is authoritative.** Tests must inspect `session.agent.state.tools` or equivalent actual session state; assertions against only `createToolsForMode()`, `runOptions.tools`, or `customTools` are insufficient.
+21. **Actual telemetry precedes optimization.** Record available non-sensitive duration/usage/outcome data but never persist hidden reasoning or silently downgrade correctness.
+
+## Phase 1 forward clarification — effective tool-surface contract
+
+This is an additive Phase 1 clarification of the accepted Phase 0 model/thinking/profile decision. It must be recorded as a dated addendum rather than rewriting Phase 0’s accepted vocabulary, evidence, or commit. It moves no work to a Phase 3B: direct enforcement belongs in Phase 1, and provenance, identity, persistence, and resume parity belong in Phase 2.
+
+### Baseline mode policy
+
+A mode is resolved to one deterministic, de-duplicated, sorted effective tool-name surface before launch. A profile may select a mode and catalog requirements, but does not itself grant an arbitrary tool.
+
+| Request | Complete effective session surface | Compatibility / failure rule |
+|---|---|---|
+| `mode` omitted | Preserve documented legacy built-in/custom/extension discovery for compatibility, then exclude `workflow` so a workflow-created subagent cannot recurse. | It is not a read-only, verify-only, or sandbox claim. Record that it used legacy discovery. |
+| `mode: "read"` | Read-mode built-ins plus only extension tools deterministically classified as read-safe. | Exclude every unclassified extension tool and `workflow`. |
+| `mode: "verify"` | The read surface, Bash, and only extension tools deterministically classified as verify-safe. | Bash can mutate; this is not a hard sandbox. Exclude every unclassified extension tool and `workflow`. |
+| `mode: "write"` | Standard coding built-ins plus only extension tools deterministically classified as write-permitted. | Exclude every unclassified extension tool and `workflow`. |
+| schema present | Add `structured_output` to the resolved allowlist in addition to the selected mode surface. | A non-schema agent must not gain it accidentally. |
+| every explicit mode | The resolved names are the complete surface, including built-ins, SDK/custom tools, and extension tools. | Fail rather than silently dropping an explicitly required unavailable, unknown, unclassified, or mode-denied tool. |
+
+Default skill discovery may remain enabled, but skills are instructions only: they cannot activate a tool which the resolved allowlist denies.
+
+### Fifteen enforcement rules
+
+1. An explicit mode describes the **complete effective session tool surface**, not merely the workflow-supplied `customTools` array or the result of `createToolsForMode()`.
+2. Resolve the complete execution environment before session creation, cache lookup, agent-start recording, or durable action-start persistence.
+3. Pass the resolved names to Pi’s `createAgentSession({ tools: [...] })` allowlist and prove that it constrains built-in, SDK/custom, startup extension, and dynamically registered extension tools.
+4. Keep `structured_output` available whenever schema output is requested.
+5. Exclude nested `workflow` access from workflow-created subagents by default.
+6. Exclude unclassified extension tools from every explicit mode.
+7. When `mode` is omitted, preserve documented legacy tool/extension discovery for compatibility rather than silently treating it as an explicit safe mode.
+8. Do not describe `verify` as non-mutating or sandboxed: Bash may mutate.
+9. Give direct agents and durable-loop actions the same tool-resolution semantics.
+10. Keep requested tool names/requirements distinct from effective tool names and make both observable.
+11. Put sorted effective tools and an honest deterministic tool-environment/policy fingerprint in direct cache identity and durable action identity.
+12. Prove the actual session surface—such as `session.agent.state.tools`—rather than asserting only `createToolsForMode()`, `runOptions.tools`, or `customTools`.
+13. Do not silently reuse a persisted durable action under an incompatible effective tool environment.
+14. Fail closed with actionable structured errors when an explicitly required tool is unavailable, unknown, unclassified, or denied by the selected mode; never silently omit it.
+15. Treat skills as instructions only; a skill cannot grant a tool denied by the effective mode.
+
+### Small public interface, deep resolver
+
+Keep workflow-script options narrow: `model`, `thinkingLevel`, `executionProfile`, `mode`, schema, and existing agent options. Do not expose `ResourceLoader`, raw `customTools` composition, provider credentials, extension objects, or Jujutsu types through that public interface, and do not add a broad arbitrary `tools` allow/deny language.
+
+Instead, a single internal `resolveExecution(request, context) -> ResolvedExecution` seam owns profile/default precedence, model availability/auth resolution, thinking compatibility, explicit-fallback behavior, baseline mode policy, catalog-backed extension classification, requested/effective provenance, deterministic identity inputs, and structured resolution errors. Command/profile configuration may name only catalog-backed extension requirements; it cannot inject arbitrary tools. The resolver either admits each explicitly required catalog entry or fails closed—it never silently drops one. Its injected catalog/session adapters must be deterministic and generic, with no repository task-role or Jujutsu semantics.
 
 ## Proposed role/profile defaults
 
-These are command-layer recommendations, not immutable runtime truths. Keep them easy to revise after empirical evaluation.
+These are command-layer defaults, not immutable runtime truths. Every explicit profile must resolve to a complete effective tool surface before launch.
 
 | Execution profile | Task role | Requested model | Thinking level | Tool mode | Reuse | Escalation guidance |
 |---|---|---|---|---|---|---|
-| `fast-scout` | File discovery and focused repository research | `gpt-5.6-sol` | `low` | `read` | `off` by default | Raise Sol to `medium` or use Terra when synthesis/ambiguity is substantial |
-| `manifest-extraction` | Plan and phase extraction | `gpt-5.6-sol` | `medium` | `read` | `off` | Terra `medium` when the plan is incomplete or contradictory |
-| `balanced-implementation` | Routine implementation with clear acceptance criteria | `gpt-5.6-terra` | `medium` | `write` | `off` | Terra `high` or Luna `medium` for elevated risk |
-| `deep-implementation` | Architecture, protocol, persistence, concurrency, or cross-package work | `gpt-5.6-luna` | `high` | `write` | `off` | Luna `xhigh` only for exceptional unresolved ambiguity |
-| `test-validation` | Deterministic test/typecheck execution | `gpt-5.6-terra` | `low` or `medium` | `verify` | `off` | Do not escalate ordinary command failures without semantic ambiguity |
-| `semantic-review` | Independent correctness/security/architecture review | `gpt-5.6-luna` | `high` | `read` where possible | `off` | Luna `xhigh` only when evidence conflicts or impact is critical |
-| `adaptive-repair` | Repair after understood validation failure | `gpt-5.6-terra` | `high` | `write` | `off` | One Luna `high` retry for design-level failures; then stop |
-| `result-synthesis` | Reconcile reports and produce phase result | `gpt-5.6-terra` | `medium` | `read` | `off` | Luna `high` when independent reports materially conflict |
+| `fast-scout` | Focused repository discovery | `gpt-5.6-sol` | `low` | `read` | `off` | Sol `medium` or Terra only for real synthesis ambiguity |
+| `manifest-extraction` | Plan/phase extraction | `gpt-5.6-sol` | `medium` | `read` | `off` | Terra `medium` when plan evidence conflicts |
+| `balanced-implementation` | Routine implementation | `gpt-5.6-terra` | `medium` | `write` | `off` | Terra `high` or Luna `medium` for elevated semantic risk |
+| `deep-implementation` | Architecture/protocol/persistence/concurrency | `gpt-5.6-luna` | `high` | `write` | `off` | Luna `xhigh` only for exceptional unresolved ambiguity |
+| `test-validation` | Deterministic checks | `gpt-5.6-terra` | `low` or `medium` | `verify` | `off` | Do not escalate ordinary command failures |
+| `semantic-review` | Independent correctness/security review | `gpt-5.6-luna` | `high` | `read` | `off` | Luna `xhigh` only for critical conflicting evidence |
+| `adaptive-repair` | Repair after understood validation failure | `gpt-5.6-terra` | `high` | `write` | `off` | One Luna `high` repair only for design-level ambiguity |
+| `result-synthesis` | Reconcile reports | `gpt-5.6-terra` | `medium` | `read` | `off` | Luna `high` when independent reports materially conflict |
 
-Risk classification should consider requirement ambiguity, architectural novelty, blast radius, reversibility, security/privacy criticality, concurrency/lifecycle behavior, persistence/protocol compatibility, validation strength, and edit ownership. File count alone is not a sufficient risk measure.
+Risk classification considers ambiguity, novelty, blast radius, reversibility, security/privacy, concurrency/lifecycle behavior, persistence/protocol compatibility, validation strength, tool authority, and edit ownership. File count alone is not a risk measure.
+
+A profile/mode selection never assumes arbitrary extension authority. If an objective needs an extension capability, command-layer profile configuration must identify a deterministic catalog-backed requirement and the resolver must prove that the selected mode admits it; otherwise generation stops or uses an approved non-tool alternative. Generated scripts must not emit raw tool-name allowlists, and `mode` omission is reserved for documented legacy-compatibility cases rather than new safety-sensitive work.
 
 ## Agent execution rules
 
-- Implement this plan through one phase-scoped workflow per phase when using `/workflow-implement-plan`.
-- The primary agent/session is exclusively the orchestrator: it launches workflows, reviews phase reports, asks for approvals or missing decisions, performs phase-level Jujutsu commits after successful validation, and decides whether to continue or stop.
-- Substantive repository research, file edits, test execution, semantic review, failure analysis, repair loops, and synthesis happen inside workflows.
-- Execute file-changing objectives in dependency order. Do not parallelize overlapping changes to `workflow.ts`, shared execution contracts, artifacts, loop persistence, or command files.
-- Parallelize only read-only research/review or implementation tasks whose edit scopes are explicitly disjoint and ownership-safe.
-- Do not begin a dependent objective or phase until prerequisite acceptance criteria pass or a deferral is explicitly documented.
-- After every step, run the narrow deterministic validation, update relevant documentation and decision records, and inspect `jj status` and the path-scoped diff.
-- Every phase ends with an independent validation agent that did not implement the phase. Mechanical validation and semantic review should be separate when the phase changes runtime behavior.
-- A repair agent may run after failed validation. Rerun independent validation after repair. Stop after the planned repair ceiling or when failure cause is external/ambiguous.
-- Workflow subagents must not commit, squash, rebase, or start a new Jujutsu change.
-- After successful phase validation, the primary orchestrator reviews ownership and commits only the phase files using explicit filesets, then starts/uses a clean fresh working change before the next phase.
-- Because the current worktree contains unrelated modifications, any inability to isolate phase files is a hard stop.
+- Implement through one phase-scoped workflow per phase when consumed by `/workflow-implement-plan`.
+- The primary agent/session is exclusively the orchestrator: it launches workflows, reviews reports, asks for approval/decisions, performs phase-level Jujutsu commits after validation, and decides whether to continue or stop.
+- Substantive research, edits, test execution, review, failure analysis, repair, and synthesis happen inside workflows.
+- Phase 0 must satisfy its ownership and commit gate before Phase 1 starts; do not treat uncommitted mixed work as a clean checkpoint.
+- Before any Phase 1 code edit, an independent read-only planning validator must verify this forward clarification, all fifteen enforcement rules, the baseline mode policy, Phase 1/2 placement, and required plan metadata; the amendment itself remains the only plan file edit in that validation workflow.
+- Execute file-changing objectives in dependency order. Do not parallelize overlapping edits to execution resolution, `workflow.ts`, session construction, tool policy, provenance, cache hashing, loop persistence, or command files.
+- Parallelize only read-only research/review or implementation with explicitly disjoint, ownership-safe edit scopes.
+- Do not start a dependent objective or phase until prerequisite acceptance criteria pass or a deferral is explicitly documented. A subagent may not self-switch models, widen its mode, inject raw tools, or bypass the catalog after preflight resolution.
+- After every step, run narrow deterministic validation, update relevant docs/decision records, and inspect Jujutsu status and the path-scoped diff.
+- Every phase ends with an independent validator that did not implement it. Mechanical validation and semantic review are separate for runtime phases.
+- A repair agent may run after failed validation. Rerun independent validation afterward and stop at the repair ceiling or on an external/ambiguous failure.
+- Workflow subagents must not commit, squash, rebase, describe, or start a new Jujutsu change.
+- The primary orchestrator commits only explicit phase filesets after `safeToCommit: true`, then starts/uses a clean fresh working change. The Phase 1 report must include the amended-plan summary, exact model/thinking and mode/tool semantics, actual session-level evidence, validation/semantic-review results, skipped checks, risks, and exact filesets.
+- Until Phase 1 proves complete session allowlisting, prompts and reports must not call explicit `read` mode an enforced security boundary.
+- Any inability to isolate pre-existing or cross-session changes is a hard stop.
 
 ## Ground rule for every step and phase
 
 For every step:
 
-1. Read the latest target files rather than relying on this plan’s line numbers.
-2. Inspect path ownership and pre-existing changes before editing.
+1. Read latest files rather than relying on stale line numbers.
+2. Inspect ownership and pre-existing changes before editing.
 3. Add or update deterministic tests before declaring behavior complete.
-4. Run the narrowest applicable checks first:
-   - targeted `tsx --test` or package unit test file;
-   - `cd packages/workflows && npm run build`;
-   - `cd packages/workflows && npm test` for a package phase.
-5. For command-only phases, perform a structured independent contract review against all three command files and the ambient workflow API. Add deterministic parser/fixture tests if a reusable command-contract harness is introduced; do not invent a brittle prose snapshot suite solely to check wording.
-6. At final acceptance, run `bun run typecheck` and `bun run test` in addition to the explicit workflows package gate. Note that the current root scripts may not include workflows package checks, so package-local validation remains mandatory.
-7. Do not use live GPT models as the default test mechanism. Use fake agents and the dummy-model package for SDK/process behavior. Real-model canaries are opt-in and only prove provider-specific resolution behavior.
-8. Inspect relevant docs and update `packages/workflows/README.md`, `types/workflow.d.ts`, and command examples whenever the public contract changes.
-9. Capture validation command, pass/fail result, skipped checks, important diff summary, outstanding risks, and `jj status` in the phase report.
-10. The independent validator checks code, tests, docs, requested/effective metadata, cache/action identity, failure semantics, and unrelated-file preservation.
-11. The primary orchestrator commits only after the phase report says `safeToCommit: true` and ownership inspection agrees.
+4. Run the narrowest checks first, such as `cd packages/workflows && npx tsx --test tests/<target>.test.ts`, followed by `npm run build`; Phase 1 must then run targeted runtime/tool tests and `cd packages/workflows && npm test`.
+5. For session/tool behavior, use fake registries, fake sessions/extensions, injected adapters, the dummy model, or SDK sessions and assert the actual `session.agent.state.tools` surface. Helper/input-only assertions against `createToolsForMode()`, `runOptions.tools`, or `customTools` do not prove enforcement.
+6. For command-only work, independently review all three command files against the implemented runtime/ambient interface; prefer semantic fixtures or parse smokes over prose snapshots.
+7. At final acceptance, run `cd packages/workflows && npm test`, `bun run typecheck`, `bun run test`, and `bash scripts/check-generated-artifacts.sh`. Root scripts currently do not include the workflows package, so the package-local gate is mandatory.
+8. Do not require live GPT calls. Use fake registries/sessions and the dummy model; real-provider canaries are opt-in only.
+9. Update `packages/workflows/README.md`, `types/workflow.d.ts`, tool guidance, and decision records whenever the public or effective execution contract changes.
+10. Capture commands, pass/fail results, skipped checks, requested and effective model/thinking/profile/mode/tool names, tool-policy/environment fingerprint, selection/escalation rationale, actual session evidence, important diff summary, outstanding risks, and Jujutsu status in the phase report.
+11. The independent validator checks session-option forwarding, actual tool state, startup/dynamic extension filtering, schema output, legacy-mode compatibility, provenance, cache/action identity, failure ordering, docs, and unrelated-file preservation.
+12. The primary orchestrator commits only after `safeToCommit: true` and an ownership review agree.
 
 ## Forbidden shortcuts
 
-- Do not leave `model` as prompt-only guidance while describing it as enforced.
-- Do not set a string directly where Pi requires a resolved model object.
-- Do not silently inherit the parent model after an explicit agent request fails.
-- Do not silently clamp an unsupported thinking level without reporting requested and effective values.
-- Do not hard-code Sol/Terra/Luna role semantics deep inside the generic runtime.
-- Do not call the new concept `policy` and collide with durable `LoopPolicy`.
-- Do not update direct agents while leaving durable-loop actions inconsistent.
-- Do not omit resolved settings from cache keys or durable action hashes.
-- Do not default repository scouting to stale-prone `reuse: "auto"`.
-- Do not conflate running tests with semantic review.
-- Do not treat `verify` as a hard non-mutating security sandbox.
-- Do not auto-escalate infrastructure/authentication failures to a stronger model.
-- Do not use the approximate workflow token budget to silently reduce correctness.
-- Do not persist hidden thinking text or sensitive prompt content merely to collect optimization telemetry.
-- Do not allow workflow subagents to commit or collapse all phases into one unreviewable workflow run.
-- Do not overwrite or commit pre-existing command-file changes whose ownership is unclear.
+- Do not leave `model` as prompt-only guidance while calling it enforced.
+- Do not pass an unresolved model string where Pi requires a resolved model object.
+- Do not silently inherit after an explicit model/thinking request fails.
+- Do not silently clamp an unsupported thinking level.
+- Do not claim `max` is supported by this package version.
+- Do not infer role/risk from prompt text in the generic runtime.
+- Do not call execution profiles `policy` or collide with `LoopPolicy`.
+- Do not equate `replaceTools: true` or `createToolsForMode()` with a complete session tool boundary.
+- Do not rely on prompt prohibitions to block mutating extension tools.
+- Do not allow unclassified extension tools under explicit modes or silently drop an explicitly required unavailable/unknown/unclassified/mode-denied tool.
+- Do not expose `ResourceLoader`, raw custom-tool composition, provider credentials, extension objects, or Jujutsu types as a workaround for the narrow workflow-script interface.
+- Do not describe mode omission as a safety boundary; preserve it only as documented legacy discovery with recursive `workflow` access removed.
+- Do not omit `structured_output` from schema-agent allowlists.
+- Do not allow nested `workflow` access from workflow-created subagents.
+- Do not test only `runOptions.tools`, `createToolsForMode()`, or `customTools`; inspect actual session tools.
+- Do not update direct agents while leaving durable-loop semantics incompatible.
+- Do not omit effective tools/tool-policy identity from cache or durable action identity.
+- Do not perform cache lookup or record a durable write action as started before execution resolution succeeds.
+- Do not treat `verify` as a hard non-mutating sandbox.
+- Do not default repository scouting to stale-prone reuse.
+- Do not conflate mechanical validation with semantic review.
+- Do not escalate authentication, infrastructure, tool-policy, or ownership failures to a stronger model.
+- Do not persist hidden thinking or sensitive prompt content as telemetry.
+- Do not let workflow subagents commit or collapse all phases into one run.
+- Do not overwrite or commit pre-existing changes whose ownership is unclear.
 
 ## Step checklist
 
 | Step | Objective ID | Status | Depends on | Parallel safe? | Edit scope | Primary outputs |
 |---|---|---|---|---|---|---|
-| 1 | `step-1-execution-contract` | pending | none | Read-only research may parallelize; contract write serialized | Decision record, workflow public types, test scaffolding only | Frozen terminology, precedence, fallback/error contract, test matrix |
-| 2 | `step-2-direct-agent-enforcement` | pending | Step 1 | no | `src/agent.ts`, `src/workflow.ts`, direct-agent tests | Real per-agent model/thinking resolution and session enforcement |
-| 3 | `step-3-observability-cache` | pending | Step 2 | no | events, artifacts, display/dashboard, cache tests | Requested/effective execution metadata and correct cache identity |
-| 4 | `step-4-durable-loop-parity` | pending | Steps 2–3 | no | loop types/runtime/store/tests | Durable action model/thinking/profile parity and resume safety |
-| 5 | `step-5-command-orchestration` | pending | Steps 1–4 | Read-only command review may parallelize; writes serialized | three command files | Adaptive role/risk/profile guidance and generated script contract |
-| 6 | `step-6-docs-acceptance` | pending | Steps 2–5 | Docs review and test analysis may parallelize; final fixes serialized | README, ambient types, tests, optional root script docs | Public documentation, deterministic acceptance evidence, closure report |
+| 1 | `step-1-execution-contract` | implemented; ownership/commit gate pending | none | Read-only review only | Decision record, public types, contract fixtures | Accepted model/thinking/profile contract and six-level vocabulary |
+| 2 | `step-2-direct-agent-enforcement` | pending | Step 1 accepted/committed and forward clarification independently validated | Research may parallelize; writes serialized | Deep execution resolver, session construction, generic tool policy/catalog, direct tests | Actual model/thinking/profile enforcement plus complete direct-session allowlisting |
+| 3 | `step-3-observability-cache` | pending | Step 2 | Read-only inventories may parallelize; schema writes serialized | Events, artifacts, display/dashboard, cache tests | Requested/effective model/tool provenance, deterministic tool environment identity, and safe direct cache identity |
+| 4 | `step-4-durable-loop-parity` | pending | Steps 2–3 | no | Loop types/runtime/store/tests | Same resolver/mode semantics, durable tool identity, compatibility, and resume safety |
+| 5 | `step-5-command-orchestration` | pending | Steps 1–4 | Read-only review may parallelize; command writes serialized | Three command files | Adaptive role/risk/profile/mode guidance using only enforceable surfaces |
+| 6 | `step-6-docs-acceptance` | pending | Steps 2–5 | Review/test analysis may parallelize; fixes serialized | README, ambient types, tests, narrowly justified testing docs | Public contract, deterministic acceptance evidence, closure report |
 
 ## Phase execution groups
 
-Each phase workflow implements its listed steps, invokes an independent validation agent, enters a bounded repair loop if validation fails, and returns a structured phase report. The primary orchestrator then reviews ownership and performs the Jujutsu commit before launching the next phase.
+Each phase workflow implements its steps, invokes an independent validation agent, runs a bounded repair loop if validation fails, and returns a structured phase report. The primary orchestrator reviews ownership and performs the Jujutsu commit before launching the next phase.
 
 | Phase | Steps | Workflow role | Commit gate | Suggested commit message |
 |---|---|---|---|---|
-| Phase 0 — Contract and baseline | Step 1 | Freeze the generic runtime/command ownership split and deterministic resolution semantics | Decision/contract tests or fixtures pass; no production behavior changed accidentally | `workflows: define adaptive execution contract` |
-| Phase 1 — Direct execution | Step 2 | Enforce resolved model and thinking settings for direct agents | Targeted direct-agent tests and package build pass; requested settings demonstrably reach session creation | `workflows: enforce per-agent model settings` |
-| Phase 2 — Provenance and durability | Steps 3–4 | Propagate execution provenance and add durable-loop parity | Artifact/cache/dashboard and loop resume/hash tests pass; schema compatibility reviewed | `workflows: persist execution provenance and loop settings` |
-| Phase 3 — Adaptive command guidance | Step 5 | Teach plan generation/conversion/execution commands to classify and escalate | Independent cross-command contract review passes; examples use supported runtime fields | `commands: add adaptive workflow orchestration guidance` |
-| Phase 4 — Documentation and acceptance | Step 6 | Close public docs, ambient types, deterministic tests, and global validation | Package-local gate, root checks, docs review, and hygiene checks pass or skips are justified | `workflows: document and validate adaptive orchestration` |
+| Phase 0 — Contract and baseline | Step 1 | Preserve and close the accepted model/thinking/profile contract checkpoint | Reported contract checks pass, actual ownership is resolved, and only the approved Phase 0 fileset is committed | `workflows: define adaptive execution contract` |
+| Phase 1 — Direct execution and tool surface | Step 2 | After independent amendment validation, enforce model/thinking/profile settings and the complete effective tool surface for direct agents | Actual session receives resolved model/thinking and exact allowlisted tools across built-in, SDK/custom, startup/dynamic extension, schema, legacy, and recursion cases; targeted tests, build, package test, and independent semantic review pass | `workflows: enforce per-agent execution settings` |
+| Phase 2 — Provenance and durability | Steps 3–4 | Propagate requested/effective tool provenance and add direct/durable resolver, identity, persistence, and resume parity | Artifact/cache/dashboard and loop hash/resume tests prove tool-environment differentiation, legacy compatibility, and failure-before-start ordering | `workflows: persist execution provenance and tool identity` |
+| Phase 3 — Adaptive command guidance | Step 5 | Teach plan generation/conversion/execution to classify and request only catalog-enforceable profiles, modes, and extension requirements | Cross-command contract review and representative generated-script parse smoke reject raw/unclassified/unsupported tool assumptions | `commands: add adaptive workflow orchestration guidance` |
+| Phase 4 — Documentation and acceptance | Step 6 | Close public docs/types/tests and global proof of actual direct/durable surfaces | Package gate, root checks, actual-session direct/durable tool matrix, semantic review, and hygiene pass or skips are justified | `workflows: document and validate adaptive orchestration` |
 
 ## Dynamic workflow metadata
 
 - `execution-mode`: `sequential-implementation-with-parallel-research`
 - `recommended-workflow-name`: `adaptive_workflow_orchestration`
 - `requires-approval-before-execution`: `true`
-- `phase-execution-model`: one workflow per phase, with role/risk-aware implementation agent(s), separate mechanical validation and semantic review agents where applicable, a bounded repair loop, a structured phase report, and a primary-orchestrator Jujutsu commit before the next phase
+- `phase-execution-model`: one workflow per phase, with a read-only independent amendment validator before Phase 1, role/risk-aware implementation agents, separate mechanical validation and semantic review, a bounded repair loop, a structured phase report, and a primary-orchestrator Jujutsu commit before the next phase
 - `phase-groups`:
   - Phase 0: `step-1-execution-contract`
-  - Phase 1: `step-2-direct-agent-enforcement`
-  - Phase 2: `step-3-observability-cache`, `step-4-durable-loop-parity`
+  - Phase 1: independently validate the forward clarification, then `step-2-direct-agent-enforcement`
+  - Phase 2: `step-3-observability-cache`, then `step-4-durable-loop-parity`
   - Phase 3: `step-5-command-orchestration`
   - Phase 4: `step-6-docs-acceptance`
 - `parallel-safe-work`:
-  - Read-only Pi SDK/model resolver research.
-  - Independent inventory of direct-agent, artifact/dashboard, loop, and command touchpoints.
+  - Read-only Pi model resolver, resource-loader, session allowlist, and extension-registration research.
+  - Independent inventories of direct-agent, artifact/dashboard, loop, and command touchpoints.
   - Independent semantic review and validation analysis after edits stop.
   - Documentation consistency review against ambient types and examples.
 - `parallel-unsafe-work`:
-  - Changes to shared agent option/resolution contracts.
-  - Changes to `src/workflow.ts`, execution events, cache hashing, or model resolution.
-  - Artifact schema and loop action/hash/persistence migrations.
-  - Concurrent edits to any of the three command files while they contain pre-existing changes.
-  - Repair edits while independent validation is still running.
+  - Changes to execution request/resolution, session factory, tool policy, or `workflow.ts`.
+  - Changes to shared event/provenance, cache hashing, artifact schemas, or loop persistence.
+  - Concurrent edits to the three command files while ownership is unclear.
+  - Repair edits while validation/review is still running.
 - `global-validation`:
   - `cd packages/workflows && npm test`
   - `bun run typecheck`
   - `bun run test`
   - `bash scripts/check-generated-artifacts.sh`
-  - path-scoped `jj diff` and `jj status` review
+  - path-scoped Jujutsu diff/status/ownership review
 - `global-stop-conditions`:
-  - Pi model resolver or session API cannot enforce per-agent model/thinking without unsafe global mutation.
-  - Requested/effective settings cannot be distinguished reliably.
-  - Durable action hashing cannot include the new execution contract without an explicit compatibility strategy.
-  - Command-file ownership cannot be isolated from pre-existing edits.
-  - Validation fails after one ordinary repair and one explicitly justified escalated repair.
-  - Scope expands into PAM, approval UI, worktree isolation, or provider benchmarking without approval.
+  - Phase 0 cannot be isolated and committed safely.
+  - Pi cannot enforce a persistent session tool-name allowlist across built-ins, SDK/custom tools, startup extension registration, and dynamic extension registration.
+  - A catalog-backed explicitly required tool cannot fail closed without exposing a broad raw-tool interface.
+  - Requested/effective model, thinking, or tool settings cannot be distinguished reliably.
+  - Cache/action identity cannot include the effective execution environment deterministically.
+  - Durable compatibility or incomplete-write ordering remains ambiguous.
+  - Command-file ownership cannot be isolated.
+  - Validation fails after one ordinary and one explicitly justified semantic repair.
+  - Scope expands into PAM, workspace isolation, approval UI, broad public capabilities, or provider benchmarking without approval.
 
 ### Workflow objective manifest
 
 | Objective ID | Step | Phase | Depends on | Files to read | Files to change | Validation | Parallel safe? | Stop conditions |
 |---|---|---|---|---|---|---|---|---|
-| `step-1-execution-contract` | 1 | Phase 0 | none | `packages/workflows/AGENTS.md`, `README.md`, `src/agent.ts`, `src/workflow.ts`, `src/loop-types.ts`, Pi SDK/model docs | `docs/decisions/adaptive-workflow-execution-contract.md` or equivalent, `types/workflow.d.ts`, focused test fixtures | parser/type contract tests; package build | research only | resolver semantics, profile ownership, or fallback behavior remains ambiguous |
-| `step-2-direct-agent-enforcement` | 2 | Phase 1 | `step-1-execution-contract` | `src/agent.ts`, `src/workflow.ts`, `src/workflow-tool.ts`, direct runtime/tool tests | `src/agent.ts`, `src/workflow.ts`, optional new resolver module, direct-agent tests | targeted runtime/tool tests; `npm run build` | no | model cannot be resolved/validated per session or fake-agent seam cannot prove it |
-| `step-3-observability-cache` | 3 | Phase 2 | `step-2-direct-agent-enforcement` | `src/artifacts.ts`, `src/display.ts`, `src/dashboard-server.ts`, cache/dashboard tests | artifact/event/display/dashboard/cache files and tests | artifact, runtime, dashboard tests | no | provenance is misleading, sensitive thinking text is required, or migration strategy is unclear |
-| `step-4-durable-loop-parity` | 4 | Phase 2 | `step-2-direct-agent-enforcement`, `step-3-observability-cache` | `src/loop-types.ts`, `src/loop.ts`, `src/loop-store.ts`, loop tests | loop types/runtime/store/ambient types/tests | loop runtime/store/schema tests | no | action hash/resume compatibility or incomplete-write safety regresses |
-| `step-5-command-orchestration` | 5 | Phase 3 | `step-1-execution-contract`, `step-4-durable-loop-parity` | all three command files, runtime README/types | `commands/implementation-plan.md`, `commands/workflow-implement-plan.md`, `commands/workflow-from-plan.md` | independent contract review; generated-script parse smoke | review only | pre-existing ownership unclear or command guidance exceeds implemented runtime |
-| `step-6-docs-acceptance` | 6 | Phase 4 | `step-2-direct-agent-enforcement`, `step-3-observability-cache`, `step-4-durable-loop-parity`, `step-5-command-orchestration` | all changed files and package/root testing docs | `packages/workflows/README.md`, `types/workflow.d.ts`, tests, narrowly justified script docs | `cd packages/workflows && npm test`; root checks; hygiene | analysis only | package gate fails, docs disagree with runtime, or root failures cannot be attributed |
+| `step-1-execution-contract` | 1 | Phase 0 | none | Decision record, public types, Phase 0 fixtures/tests, current Jujutsu state | Only the approved Phase 0 fileset if closure fixes are required | Contract/type fixtures, package build/test, ownership review | review only | Approved files cannot be isolated or accepted contract is disputed |
+| `step-2-direct-agent-enforcement` | 2 | Phase 1 | `step-1-execution-contract` plus independent forward-clarification validation | `src/agent.ts`, `src/workflow.ts`, `src/tool-modes.ts`, `src/workflow-tool.ts`, Pi SDK/resource-loader sources, direct tests | Execution/tool-policy modules, direct session wiring, focused tests, dated decision-record addendum | Actual session model/thinking/tools matrix; targeted runtime/tool tests; build; package test; independent semantic review | research only | Per-session model, complete allowlisting, catalog failure semantics, or actual state proof cannot be established |
+| `step-3-observability-cache` | 3 | Phase 2 | `step-2-direct-agent-enforcement` | Workflow events, artifacts, display, dashboard, run registry, cache tests | Event/artifact/display/dashboard/cache files and tests | Artifact/cache/dashboard/runtime tests for requested/effective names and deterministic identity | inventories only | Effective data is misleading, tool identity is nondeterministic, or cache identity remains stale-prone |
+| `step-4-durable-loop-parity` | 4 | Phase 2 | Steps 2–3 | Loop types/runtime/store and all loop tests | Loop types/runtime/store/ambient types/tests | Direct/durable parity, loop runtime/store/schema/tool-mode, hash/resume, and pre-start ordering tests | no | Resolver/mode parity, hash/resume compatibility, or incomplete-write safety is ambiguous |
+| `step-5-command-orchestration` | 5 | Phase 3 | Steps 1–4 | Three command files, runtime README/types, this plan | `commands/implementation-plan.md`, `commands/workflow-implement-plan.md`, `commands/workflow-from-plan.md` | Independent contract review; generated-script parse smoke | review only | Ownership unclear or commands require unsupported tools/settings |
+| `step-6-docs-acceptance` | 6 | Phase 4 | Steps 2–5 | All changed code/tests/docs and testing guidance | README, ambient types, tool guidance, missing focused tests, justified test docs | Package test; root checks; actual-session tool assertions; hygiene | analysis only | Docs/runtime disagree or caused failures remain unresolved |
 
 ### Workflow conversion notes
 
-- The initial manifest-extraction subagent should read this plan and return only the current phase’s objective IDs, dependencies, owned edit scopes, validation commands, risk signals, and stop conditions.
-- `/workflow-implement-plan` should launch one workflow for each phase listed above. Never combine all production/runtime and command changes into one run.
-- Use `parallel(...)` for read-only touchpoint research, independent API confirmation, documentation review, and post-edit semantic review.
-- Use a sequential `for ... of` loop for file-changing objectives within a phase. Phase 2 must execute Step 3 before Step 4 because loop provenance should reuse the direct-agent provenance contract.
-- The independent validator for runtime phases must inspect actual session-option forwarding, failure semantics, requested/effective metadata, cache/action hashes, tests, docs, and VCS ownership—not only test command exit codes.
-- The independent command validator must compare all three commands with the implemented ambient/runtime API and reject examples containing unsupported fields or invalid thinking levels.
-- Run one ordinary repair for localized defects. Permit one stronger-model repair only for genuine semantic/design ambiguity. Stop on unresolved ownership, external failures, schema migration uncertainty, or repeated validation failure.
-- Final synthesis must reconcile mechanical test results, semantic review, skipped validation, changed files, artifact/schema compatibility, and `jj status`.
-- Workflow subagents must not commit. Only the primary orchestrator commits after successful phase validation using explicit filesets.
-- Resulting workflows are expected to write the phase’s approved files. A `--dry-run` or `--review-only` invocation should only produce manifest/profile recommendations and must not mutate files.
+- The initial manifest-extraction subagent reads only this plan and returns the current phase’s objective IDs, dependencies, owned edit scopes, validation commands, execution/tool risks, and stop conditions.
+- `/workflow-implement-plan` launches one workflow per phase. Do not combine direct enforcement, provenance/durability, commands, and final acceptance into one run.
+- Before Phase 1, the primary orchestrator closes the Phase 0 ownership/commit gate; then an independent read-only planning validator verifies this forward clarification, the baseline mode table, all fifteen rules, and plan metadata before a workflow edits code.
+- Use `parallel(...)` only for read-only SDK/tool discovery research, independent touchpoint inventories, post-edit reviews, and documentation audits.
+- Use a sequential `for ... of` loop for file-changing objectives. Within Phase 2, Step 3 must finish before Step 4.
+- The Phase 1 validator inspects actual session model/thinking and `session.agent.state.tools` for read/verify/write/omitted/schema cases, built-ins, SDK/custom, startup and dynamically registered extensions, classified/unclassified cases, and nested-workflow exclusion; it separately attempts to disprove both enforcement claims.
+- The Phase 2 validator checks requested/effective provenance, sorted requested/effective names, tool-policy/environment identity, direct cache and durable action hashes, legacy persisted-action compatibility, direct/durable semantic parity, and failure-before-start ordering.
+- The Phase 3 validator compares all commands with the implemented runtime and rejects scripts that request unsupported thinking levels, raw/unclassified extension tools, unsupported catalog requirements, or false mode semantics.
+- Run one ordinary repair for localized defects and at most one stronger-profile repair for genuine semantic ambiguity. Stop on ownership, auth, SDK, tool-policy, migration, or repeated validation failures.
+- Final synthesis reconciles mechanical checks, semantic review, changed files, compatibility decisions, skipped validation, and Jujutsu status.
+- Workflow subagents never commit. Only the primary orchestrator commits an explicit fileset after successful validation.
+- Resulting implementation workflows write only approved phase files. `--dry-run`/`--review-only` workflows remain non-mutating.
 
 ## Ralph workflow metadata
 
 ### Suggested workflow config
 
 - `mode`: `research-plan-execute`
-- `approval-policy`: require approval before Phase 1 production changes and before any scope expansion; Phase 0 contract output may be reviewed independently
-- `fresh-session-execution`: use a fresh session for each phase and an independent fresh validation session
-- `phase-checkpoints`: checkpoint after every phase report and phase-level Jujutsu commit
-- `phase-commit-policy`: primary orchestrator only; explicit filesets; never include unrelated command or package changes
-- `max-iterations`: one implementation attempt, one ordinary repair, and at most one explicitly escalated repair per phase
-- `checkpoint-guidance`: persist objective status, requested/effective execution profiles, validation evidence, changed files, ownership findings, and stop reason
+- `approval-policy`: require approval before Phase 1 production changes and any scope expansion; first close the Phase 0 ownership/commit gate and independently validate the forward clarification/baseline policy/all fifteen rules
+- `fresh-session-execution`: fresh session per phase plus an independent fresh validation session
+- `phase-checkpoints`: checkpoint after every phase report and Jujutsu commit
+- `phase-commit-policy`: primary orchestrator only, explicit filesets, never include unrelated changes
+- `max-iterations`: one implementation attempt, one ordinary repair, and at most one explicitly escalated semantic repair per phase
+- `checkpoint-guidance`: persist objective status, requested/effective model/thinking/profile/mode, catalog requirements, requested/effective tools, tool-policy/environment identity, actual-session evidence, validation evidence, changed files, ownership findings, and stop reason
 
 ### Objective/context seed
 
 | Objective ID | Order-1 files/ranges | Order-2 files | Validation | Stop conditions |
 |---|---|---|---|---|
-| `step-1-execution-contract` | `packages/workflows/src/agent.ts:15-45`, `packages/workflows/src/workflow.ts:121-131`, `packages/workflows/types/workflow.d.ts:40-59` | `packages/workflows/README.md`, Pi SDK/model docs | contract/parser tests and build | unresolved public API or fallback semantics |
-| `step-2-direct-agent-enforcement` | `packages/workflows/src/agent.ts:106-169`, `packages/workflows/src/workflow.ts:213-290`, `packages/workflows/src/workflow.ts:814-893` | `packages/workflows/src/workflow-tool.ts`, direct runtime/tool tests | targeted runtime/tool tests and build | no safe per-session resolver/enforcement seam |
-| `step-3-observability-cache` | `packages/workflows/src/artifacts.ts:1-180`, `packages/workflows/src/display.ts:1-80`, `packages/workflows/src/workflow-tool.ts:120-190` | `packages/workflows/src/dashboard-server.ts`, artifact/dashboard tests | artifact/cache/dashboard tests | actual settings cannot be reported accurately |
-| `step-4-durable-loop-parity` | `packages/workflows/src/loop-types.ts:1-112`, `packages/workflows/src/loop.ts:180-273`, `packages/workflows/src/loop-store.ts` | loop tests, `types/workflow.d.ts` | loop runtime/store/schema tests | resume/hash/incomplete-write safety ambiguity |
-| `step-5-command-orchestration` | `commands/implementation-plan.md`, `commands/workflow-implement-plan.md`, `commands/workflow-from-plan.md` | workflow README/types and current plan | command contract review and generated-script parse smoke | command ownership unclear or runtime support incomplete |
-| `step-6-docs-acceptance` | `packages/workflows/README.md`, `packages/workflows/types/workflow.d.ts`, `TESTING.md` | all changed tests and package metadata | package test, root typecheck/test, hygiene | docs/runtime disagreement or unattributed root failure |
+| `step-1-execution-contract` | `docs/decisions/adaptive-workflow-execution-contract.md`, `packages/workflows/types/workflow.d.ts`, Phase 0 fixtures/tests | `packages/workflows/README.md`, Pi model docs | Contract/type tests, build, ownership gate | Phase 0 files cannot be isolated or contract is disputed |
+| `step-2-direct-agent-enforcement` | This plan’s forward clarification, `packages/workflows/src/agent.ts`, `src/workflow.ts`, `src/tool-modes.ts`, package SDK `core/sdk.js`, `core/agent-session.js`, and `resource-loader.js` | `src/workflow-tool.ts`, direct tests, Pi SDK/extensions docs | Actual session model/thinking/tool matrix, build, package test, semantic review | No safe deep resolver/session/tool-allowlist/catalog seam or no actual-state proof |
+| `step-3-observability-cache` | `packages/workflows/src/artifacts.ts`, `src/display.ts`, `src/workflow-tool.ts`, `src/run-registry.ts`, execution resolver | `src/dashboard-server.ts`, artifact/dashboard tests | Requested/effective name/provenance, cache, dashboard tests | Actual settings cannot be reported or fingerprinted honestly |
+| `step-4-durable-loop-parity` | `packages/workflows/src/loop-types.ts`, `src/loop.ts`, `src/loop-store.ts`, shared execution resolver | Loop tests, ambient types | Direct/durable parity, loop runtime/store/schema/tool-mode/hash/resume tests | Mode/resolver parity or resume/hash/incomplete-write ambiguity |
+| `step-5-command-orchestration` | Three command files | Workflow README/types and this plan | Command contract review and script parse smoke | Command ownership unclear or unsupported runtime promise |
+| `step-6-docs-acceptance` | Workflow README/types/tool guidance and all changed tests | `TESTING.md`, root/package manifests | Package test, root checks, actual-session proof, hygiene | Docs/runtime disagreement or caused failure |
 
 ## Phase 0 — Contract and baseline
 
-# Step 1 — Freeze the execution-profile and resolution contract
+# Step 1 — Freeze the execution-profile and model/thinking contract
 
 ## Objective ID
 
@@ -266,94 +342,90 @@ Each phase workflow implements its listed steps, invokes an independent validati
 
 ## Description
 
-Define a generic runtime contract for requested and effective model/thinking settings before changing execution behavior. Specify profile terminology, model-reference syntax, thinking-level vocabulary, precedence, capability/availability checks, fallback/error semantics, cache/action identity, telemetry boundaries, and compatibility requirements for direct and durable agents.
+Freeze the generic requested/effective model, thinking-level, and profile vocabulary before session enforcement. Phase 0 is implemented in the current working copy and its decision record is accepted, but its explicit-fileset ownership/commit gate remains unresolved. Phase 1 adds a forward contract addendum for complete tool-surface semantics rather than rewriting Phase 0 history.
 
 ## Dependencies
 
-- Confirmed decisions in this plan.
-- Current Pi SDK/model resolver behavior.
-- Current workflow parser, agent option, cache, event, and loop action shapes.
+- Current package-resolved Pi `0.78.0` model/thinking behavior.
+- Existing workflow parser, direct-agent option, cache/event, and loop-action shapes.
+- Explicit ownership isolation for the approved Phase 0 files.
 
 ## Parallelization and edit-safety
 
-Read-only research may fan out across Pi model resolution, direct-agent execution, durable loops, and artifact/dashboard provenance. Contract and public-type edits must be serialized because they define all later work. Avoid editing pre-existing command changes in this step.
+Only read-only review may parallelize. Any closure edit is serialized and limited to the approved Phase 0 fileset. Do not absorb unrelated `agent.ts`, dashboard, run-registry, or other-session changes into Phase 0.
 
 ## Inputs / files to read
 
-- All “Before starting” workflow runtime and Pi SDK files.
-- `packages/workflows/tests/workflow-parser.test.ts`
-- `packages/workflows/tests/workflow-runtime.test.ts`
-- `packages/workflows/tests/loop-schema.test.ts`
+- `docs/decisions/adaptive-workflow-execution-contract.md`
+- `packages/workflows/src/workflow.ts`
+- `packages/workflows/src/index.ts`
+- `packages/workflows/types/workflow.d.ts`
+- Phase 0 runtime/type fixtures and tests
+- Pi package model/thinking types and docs
+- Current Jujutsu ownership/diff
 
 ## Outputs / files to change
 
-- Prefer a focused decision record such as `docs/decisions/adaptive-workflow-execution-contract.md` if repository decision-record conventions support it.
-- `packages/workflows/types/workflow.d.ts` for the proposed public shape or staged contract comments.
-- Focused parser/type fixtures/tests needed to freeze accepted values.
+Only if closure repairs are necessary:
 
-Do not implement session enforcement yet unless a minimal compile-safe type seam is inseparable from the contract.
+- `docs/decisions/adaptive-workflow-execution-contract.md`
+- `packages/workflows/src/workflow.ts`
+- `packages/workflows/src/index.ts`
+- `packages/workflows/types/workflow.d.ts`
+- `packages/workflows/tests/workflow-runtime.test.ts`
+- `packages/workflows/tests/workflow-types.test.ts`
+- `packages/workflows/tests/fixtures/workflow-execution-options.legacy.ts`
+- `packages/workflows/tests/fixtures/workflow-execution-options.valid.ts`
+- `packages/workflows/tests/fixtures/workflow-thinking-level.invalid.ts`
 
 ## Decision context
 
-The runtime currently accepts `model?: string` for direct agents but treats it as generated prompt guidance, while Pi’s SDK requires a resolved model object and supports `thinkingLevel`. The dashboard can display parent context metadata, and durable actions do not expose model/thinking selection. A contract-first phase prevents incompatible fixes across those paths.
+The accepted decision record distinguishes execution request from actual session resolution, keeps `executionProfile` descriptive, and adopts the package-authoritative six thinking levels. It intentionally defers session enforcement, provenance/cache changes, and durable-loop changes.
 
 ## Recommendation
 
-Define:
-
-- `WorkflowThinkingLevel` using Pi’s exact seven-level vocabulary.
-- `executionProfile?: string` as an orchestration label, not a hard-coded runtime role table.
-- `model?: string` using a documented Pi/CLI-compatible model reference syntax.
-- `thinkingLevel?: WorkflowThinkingLevel`.
-- requested/effective execution metadata objects rather than one ambiguous `model` field.
-- explicit resolution errors and fallback configuration; default explicit requests fail closed.
-- precedence as confirmed above.
-
-If reusable profile definitions are added to workflow metadata, keep them literal, generic, validated, and optional. Alternatively, keep profile mapping in generated script constants for the first milestone. Choose one approach in the decision record before production implementation.
+Preserve the accepted Phase 0 contract and close only its ownership/commit gate. Record the complete tool-surface contract as an additive Phase 1 decision because the newly discovered `DefaultResourceLoader`/extension-tool behavior changes enforcement scope, not Phase 0’s model/thinking vocabulary.
 
 ## Execution steps
 
-1. Confirm the exported Pi resolver APIs and the shape returned by `resolveCliModel` for model-plus-thinking syntax.
-2. Confirm how availability/authentication is checked through `ModelRegistry` and how unsupported thinking levels are surfaced.
-3. Map direct-agent, loop-action, cache, artifact, dashboard, and ambient-type touchpoints.
-4. Specify requested/effective metadata and error/fallback behavior.
-5. Specify whether profile definitions live in literal `meta`, workflow `args`, or generated script constants; avoid runtime task semantics.
-6. Specify compatibility rules for existing scripts that only set `model` or omit all new fields.
-7. Add contract-level tests or fixtures that fail on invalid thinking levels and preserve legacy scripts.
-8. Record deferred telemetry fields when Pi usage metadata is unavailable without persisting reasoning content.
+1. Reconcile current Phase 0 paths with ownership and existing session attribution.
+2. Rerun the focused runtime/type fixtures if the commit gate has not already captured trustworthy evidence.
+3. Confirm the accepted levels are `off | minimal | low | medium | high | xhigh`, with `max` rejected.
+4. Confirm legacy direct `agent()` calls without new fields remain valid.
+5. Review only the approved path-scoped diff.
+6. Produce a closure report with `safeToCommit` and an explicit fileset.
+7. Have the primary orchestrator commit the approved files only.
 
 ## Acceptance criteria
 
-- A reviewed decision record or equivalent contract exists.
-- All supported thinking levels match Pi documentation.
-- `executionProfile` does not conflict with `LoopPolicy`.
-- Resolution precedence and no-silent-fallback behavior are explicit.
-- Existing scripts without new fields remain valid.
-- Direct and durable agents share one conceptual execution request/result contract.
-- Cache/action identity and requested/effective provenance requirements are defined.
-- Narrow parser/type tests and package build pass.
+- The decision record is accepted and internally consistent.
+- Public direct-agent staged options include `model`, `thinkingLevel`, and `executionProfile`.
+- All six supported levels pass and `max` fails in deterministic fixtures.
+- Legacy calls remain valid.
+- No session enforcement, provenance/cache, loop, command, or unrelated files enter the Phase 0 commit.
+- Focused tests/build and independent ownership review pass.
+- The Phase 0 explicit-fileset commit exists before Phase 1 starts.
 
 ## Stop conditions
 
-- Pi’s resolver cannot safely resolve per-agent model references without mutating parent/global state.
-- The team cannot choose where profile definitions are declared.
-- Fallback semantics or legacy compatibility remain disputed.
-- Existing uncommitted changes overlap the proposed decision/type files with unclear ownership.
+- Any approved path has unresolved ownership or cannot be isolated.
+- The package-resolved thinking vocabulary is disputed.
+- Closure requires session enforcement, provenance, loop, command, or unrelated repairs.
+- Validation fails after the bounded repair allowance.
 
 ## Validation evidence
 
-- [ ] Decision record/path:
-- [ ] Resolver/API evidence:
-- [ ] Targeted tests and result:
-- [ ] `cd packages/workflows && npm run build` result:
-- [ ] Important diff summary:
-- [ ] Skipped validation and reason:
-- [ ] `jj status` / ownership summary:
-- [ ] Decision records created or updated:
+- [x] Decision record created: `docs/decisions/adaptive-workflow-execution-contract.md`
+- [x] Six-level contract and invalid-`max` fixtures implemented in the current working copy
+- [x] Post-repair checks were reported as passing by the Phase 0 work
+- [ ] Checks independently rerun at the final ownership/commit boundary
+- [ ] Explicit-fileset ownership review completed
+- [ ] Phase 0 committed as `workflows: define adaptive execution contract`
+- [ ] Final Phase 0 `jj status` recorded
 
-## Phase 1 — Direct execution
+## Phase 1 — Direct execution and effective tool surface
 
-# Step 2 — Enforce model and thinking settings for direct agents
+# Step 2 — Enforce direct-agent model, thinking, and complete tool settings
 
 ## Objective ID
 
@@ -361,84 +433,126 @@ If reusable profile definitions are added to workflow metadata, keep them litera
 
 ## Description
 
-Replace prompt-only model guidance with actual per-agent model resolution and `createAgentSession` configuration while preserving test injection, tool modes, structured output, cancellation, and legacy parent-session inheritance.
+Replace prompt-only model guidance and partial custom-tool replacement with one shared execution/environment resolver that configures the actual Pi subagent session. Direct agents must resolve and enforce model, thinking level, execution-profile/default selection, and the complete effective session tool surface: the resolved model object and thinking level reach Pi, while profile/mode/required-versus-effective tool provenance is resolved before launch and carried forward to Phase 2.
 
 ## Dependencies
 
-- Step 1 contract accepted.
-- Model registry and resolver available through workflow tool/session options.
-- Deterministic fake session/agent seam identified.
+- Step 1 accepted and committed, plus an independent read-only validation of the Phase 1 forward clarification.
+- Pi `ModelRegistry`, resolver helpers, `DefaultResourceLoader`, and `createAgentSession({tools})` behavior confirmed against package `0.78.0`.
+- A deterministic model-registry/session-factory/resource-environment seam that can prove actual session state without a live provider.
+- A generic, conservative, injected extension-tool catalog/classification contract with catalog-backed required-tool entries.
 
 ## Parallelization and edit-safety
 
-Read-only inspection of test seams and resolver APIs may parallelize. Production edits are serialized because `src/agent.ts` and `src/workflow.ts` jointly own option normalization, execution, events, caching, and session creation.
+Read-only research may independently inspect model resolution, resource loading, active-tool filtering, and test seams. Contract/addendum and production writes are serialized because session construction, tool policy, and execution resolution form one seam.
 
 ## Inputs / files to read
 
+- `docs/decisions/adaptive-workflow-execution-contract.md`
 - `packages/workflows/src/agent.ts`
 - `packages/workflows/src/workflow.ts`
+- `packages/workflows/src/tool-modes.ts`
 - `packages/workflows/src/workflow-tool.ts`
-- `packages/workflows/tests/workflow-runtime.test.ts`
-- `packages/workflows/tests/workflow-tool.test.ts`
-- Pi SDK/model docs and resolver implementation/types as needed
+- `packages/workflows/src/index.ts`
+- direct runtime/tool/type tests
+- Pi SDK/extensions docs and package-resolved `sdk.js`, `sdk.d.ts`, `agent-session.js`, and `resource-loader.js`
 
 ## Outputs / files to change
 
 - `packages/workflows/src/agent.ts`
 - `packages/workflows/src/workflow.ts`
-- `packages/workflows/src/workflow-tool.ts` if model registry/parent thinking context must be forwarded
-- Optional focused module such as `packages/workflows/src/execution-profile.ts` or `model-resolution.ts`
-- `packages/workflows/tests/workflow-runtime.test.ts`
-- `packages/workflows/tests/workflow-tool.test.ts`
-- New focused resolver/session tests if clearer than enlarging existing files
+- `packages/workflows/src/tool-modes.ts`
+- `packages/workflows/src/workflow-tool.ts` and `src/index.ts` only as required for injected context/config
+- A focused deep module such as `src/execution-resolution.ts` and/or `src/tool-policy.ts`
+- Direct runtime/session/tool tests and fake extension fixtures
+- A mandatory clearly dated Phase 1 tool-surface addendum in `docs/decisions/adaptive-workflow-execution-contract.md`; do not rewrite accepted Phase 0 text/evidence
+- Public types only if the accepted narrow interface requires adjustment; never expose `ResourceLoader`, raw custom-tool composition, provider credentials, extension objects, or Jujutsu types
 
 ## Decision context
 
-`WorkflowAgent` currently creates an in-memory Pi session with constructor-level session options. Direct `agent()` calls accept a model string, but `buildAgentInstructions()` merely appends “Requested model.” Per-run enforcement requires translating a string into a model object and applying a supported thinking level before prompting without mutating the parent session.
+`WorkflowAgent` currently calls `createAgentSession()` without a complete name allowlist. Pi’s default resource loader can discover extensions and skills, combines extension tools with SDK/custom tools, and activates them. Bootstrap evidence establishes that `replaceTools: true` changes only the workflow-supplied `customTools` composition, while Pi `0.78.0` `tools?: string[]` is the persistent allowlist across built-ins, SDK/custom tools, startup extension registration, and dynamic registration. Therefore an explicit `read` mode can still expose a mutating extension tool today. Existing `isolation` and prompt guidance do not enforce a tool boundary.
 
 ## Recommendation
 
-Resolve the execution request before session creation and pass effective `model` and `thinkingLevel` into that subagent’s `createAgentSession()` call. Keep prompt guidance only as transparent role/context guidance, not as the enforcement mechanism. Preserve parent inheritance only when no explicit model/thinking request exists.
+Create a side-effect-free deep internal seam conceptually equivalent to `resolveExecution(request, context) -> ResolvedExecution`, shared without semantic drift by durable loops in Phase 2. It resolves dimension-by-dimension precedence, model reference/availability/auth, thinking compatibility, explicit fallback behavior, baseline mode policy, catalog-backed extension requirements, requested/effective names, deterministic policy/environment identity, and structured errors before any cache/session/start side effect. Keep the public workflow-script interface limited to `model`, `thinkingLevel`, `executionProfile`, `mode`, schema, and existing options. An injected/versioned internal catalog—not a raw public `tools` allow/deny language—maps deterministic requirement identifiers and generic extension classifications to resolved names. Explicit modes include only their built-ins and classified extensions. Pass the complete sorted names to Pi’s session `tools` allowlist, exclude `workflow` from every workflow-created subagent, and allow skill discovery only as non-authoritative instructions.
 
 ## Execution steps
 
-1. Extend normalized direct-agent options with `thinkingLevel` and `executionProfile` according to Step 1.
-2. Add a resolver using the workflow-provided `modelRegistry` and Pi resolver helpers.
-3. Validate explicit model availability/auth and thinking-level compatibility before launching the agent.
-4. Produce a structured requested/effective resolution result or typed error.
-5. Pass the effective model object and thinking level into the per-agent session creation options.
-6. Ensure injected fake agents receive normalized execution options so deterministic tests can assert forwarding without live models.
-7. Preserve `mode`, tool replacement, schema output, abort handling, and legacy inheritance.
-8. Remove or reword prompt-only “Requested model” guidance so it cannot be mistaken for enforcement.
-9. Add tests for explicit model/thinking, inheritance, unknown model, unavailable model, unsupported thinking level, and no-silent-fallback behavior.
+1. Confirm and fixture the bootstrap fact: Pi’s `tools` allowlist controls built-ins, SDK/custom tools, startup extension tools, and tools registered after session startup; `replaceTools` alone does not.
+2. Define normalized requested/effective execution structures with independent profile/default precedence, model, thinking, requested mode, catalog-backed required-tool entries, sorted requested/effective tool names, policy/environment version/fingerprint, selection reason, and escalation reason.
+3. Implement `resolveExecution(request, context) -> ResolvedExecution` as a deterministic, side-effect-free resolver with injected model registry, catalog, discovery/session adapters, and parent defaults. Do not expose those adapters or their credentials through workflow-script options.
+4. Resolve model references and availability/authentication, thinking-map compatibility, invalid/conflicting requests, and explicit fallback before session creation. Explicit requests fail closed unless a later explicit fallback contract is added; omission alone may inherit the corresponding parent/default dimension.
+5. Define stable structured errors for invalid profile/mode/model/thinking requests plus `unknown_tool`, `tool_unavailable`, `tool_unclassified`, `tool_denied_by_mode`, `tool_discovery_failed`, and `tool_surface_mismatch`; catalog-backed explicitly required tools must never be silently dropped.
+6. Add a generic injectable tool-policy catalog/classifier. Its production default is conservative: no extension tool is admitted under an explicit mode unless deterministically classified for that mode; it must not encode repository task roles or Jujutsu semantics.
+7. Implement the baseline mode policy exactly: omitted mode preserves documented legacy discovery but excludes `workflow`; `read` admits read built-ins plus classified read-safe extensions; `verify` admits that read surface plus Bash and classified verify-safe extensions; `write` admits coding built-ins plus classified write-permitted extensions; every explicit mode excludes unclassified extensions and `workflow`.
+8. Add `structured_output` exactly when a schema is present, include it in the allowlist, and ensure skills cannot activate a denied tool.
+9. Resolve model, thinking, profile, mode, requirements, and complete allowlisted names before direct cache lookup, session creation, and agent-start recording. Keep the resolver reusable so Phase 2 can apply the identical ordering before durable action-start persistence.
+10. Pass the resolved model object, thinking level, complete effective tool-name allowlist, and only internal model/resource context into `createAgentSession()` without mutating the parent session; make the session-factory seam injectable for deterministic input and actual-state tests.
+11. Prove dynamically registered unlisted extension tools remain inactive through Pi’s persistent allowed-name filtering, including after startup discovery.
+12. Preserve cancellation, structured output, concurrency, artifacts, legacy direct calls, and documented omitted-mode discovery; remove/reword prompt-only “Requested model” or “Requested isolation” text that could masquerade as enforcement.
+13. Add deterministic fake-registry/fake-session/fake-extension or dummy-model tests for explicit model/thinking forwarding, omitted inheritance, unknown/unavailable/unauthenticated model, unsupported thinking, no silent fallback, structured-output regression, and cancellation regression.
+14. Add actual-session mode-matrix tests for `read`, `verify`, `write`, omitted mode, schema output, mutating/unclassified extension exclusion, classified read-safe admission, `workflow` exclusion, and startup/dynamic registration filtering.
+15. Include integration-style assertions against `session.agent.state.tools` or an equivalent actual session-level surface; helper/input-only assertions are insufficient.
+16. Append the dated Phase 1 tool-surface decision addendum and have an independent semantic reviewer attempt to disprove both actual-session model/thinking enforcement and complete effective tool-surface enforcement.
 
 ## Acceptance criteria
 
-- A direct `agent()` call can request model and thinking level through public options.
-- The actual subagent session receives the resolved model object and effective thinking level.
-- Explicit invalid/unavailable requests fail with actionable errors.
-- Legacy calls without model/thinking preserve parent/default behavior.
-- Fake-agent tests prove option propagation without network credentials.
-- Structured output, tool modes, cancellation, and concurrency tests remain green.
-- Package build and targeted tests pass.
+- Direct `agent()` calls resolve supported model/thinking/profile settings and modes through the one shared resolver; the public script interface remains narrow.
+- The actual session receives the resolved model object and effective thinking level, and its tool names exactly match the complete resolved allowlist.
+- Actual-session tests prove the `read`, `verify`, `write`, omitted-mode, and schema surfaces across built-ins, SDK/custom tools, startup extensions, and dynamically registered extensions.
+- A mutating or unclassified extension tool is absent from `read`; a classified read-safe extension tool may be admitted without hard-coded repository semantics.
+- `structured_output` exists for schema agents and is absent when not needed; skills cannot widen the effective surface.
+- Nested `workflow` is unavailable to every workflow-created subagent, while mode omission remains documented legacy compatibility rather than a safety claim.
+- Explicit invalid profile/mode/model/thinking and unavailable/unknown/unclassified/mode-denied required-tool requests fail actionably without silent fallback or omission.
+- Resolution finishes before direct cache lookup, session creation, and visible start events, and leaves a reusable ordering contract for durable pre-start resolution.
+- Fake/injected tests require no live provider and preserve cancellation, concurrency, structured-output, artifacts, and legacy direct calls.
+- Targeted runtime/tool tests, `cd packages/workflows && npm run build`, `cd packages/workflows && npm test`, and independent semantic review pass.
 
 ## Stop conditions
 
-- Resolution requires accessing credentials or mutable state in a way incompatible with isolated subagents.
-- Pi resolver behavior silently clamps levels and cannot expose the effective value.
-- The injected-agent test seam would require a breaking redesign not covered by Step 1.
-- Scope expands into custom-provider configuration changes.
+- Pi’s session allowlist cannot constrain built-ins, SDK/custom tools, startup extensions, or dynamically registered extensions.
+- Model resolution requires unsafe parent/global mutation, or resolution cannot complete before direct cache/session/start side effects.
+- The classifier or catalog-backed required-tool path would require hard-coded repository task semantics, Jujutsu semantics, or a broad public raw-tool/capability language.
+- The implementation cannot inspect and prove actual session tools deterministically, or an explicitly required unavailable/unknown/unclassified/mode-denied tool cannot fail closed.
+- Excluding nested workflow, preserving mode-omitted compatibility, or keeping skills non-authoritative requires an unresolved product decision.
+- Scope expands into skill filtering, worktree isolation, a public capability language, or custom-provider changes.
+- Ownership of required Phase 1 files cannot be isolated.
+
+## Current implementation snapshot — partial Phase 1
+
+> Status recorded 2026-07-10. This is a progress snapshot, not Phase 1 acceptance: the remaining requirements and all unchecked validation evidence below still gate completion and a Phase 1 commit.
+
+Implemented in the current working copy:
+
+- [x] Direct-agent `model`, `thinkingLevel`, and `mode` options are forwarded from `workflow.ts` to `WorkflowAgent` session construction.
+- [x] `WorkflowAgent.createSession()` resolves an explicit Pi model reference, checks configured authentication and thinking-level support, and passes the resolved model, thinking level, and `tools` allowlist to `createAgentSession()`.
+- [x] Explicit `read`, `verify`, and `write` built-in tool-name profiles are defined; omitted mode leaves Pi's legacy discovery behavior intact.
+- [x] Schema agents add `structured_output` to the explicit allowlist.
+- [x] Session-level tests inspect `session.agent.state.tools` for read mode, schema output, and startup/dynamically registered extension-tool exclusion.
+
+Still required before Phase 1 is complete:
+
+- [ ] Replace the current tool-only helper with the shared `resolveExecution(request, context) -> ResolvedExecution` seam, including profile/default precedence and requested/effective provenance.
+- [ ] Add the generic extension-tool classifier/catalog, classified-safe admission, required-tool resolution, and structured fail-closed errors.
+- [ ] Complete the read/verify/write/omitted/schema actual-session mode matrix, including nested-workflow and skill-non-authority cases.
+- [ ] Prove pre-cache/pre-session/pre-start resolution ordering and complete the independent semantic review and package validation gates.
 
 ## Validation evidence
 
-- [ ] Targeted direct-agent test command/result:
-- [ ] Error/fallback cases covered:
-- [ ] Parent inheritance case covered:
+- [ ] Independent forward-clarification/planning-validator result:
+- [ ] Pi `tools` allowlist evidence for built-ins, SDK/custom, startup, and dynamic extensions:
+- [ ] Actual `session.agent.state.tools` read/verify/write/omitted/schema assertions:
+- [ ] Mutating/unclassified exclusion and classified-safe admission cases:
+- [ ] Nested workflow and skill-non-authority cases:
+- [ ] Model/thinking/profile/mode error, auth/availability, inheritance, and no-fallback cases:
+- [ ] Structured-output and cancellation regression cases:
+- [ ] Targeted runtime/tool test command/result:
 - [ ] `cd packages/workflows && npm run build` result:
-- [ ] Independent semantic review result:
-- [ ] Important diff summary:
-- [ ] Skipped validation and reason:
-- [ ] `jj status` / ownership summary:
+- [ ] `cd packages/workflows && npm test` result:
+- [ ] Independent semantic review result for both enforcement claims:
+- [ ] Amended-plan summary, exact mode/tool semantics, actual-session evidence, and explicit phase fileset:
+- [ ] Important diff and ownership summary:
+- [ ] Skipped validation/reason:
 
 ## Phase 2 — Provenance and durability
 
@@ -450,16 +564,17 @@ Resolve the execution request before session creation and pass effective `model`
 
 ## Description
 
-Make actual execution choices visible and auditable in workflow events, artifacts, dashboard snapshots, summaries, and read-cache keys. Prevent requested labels or parent metadata from being displayed as if they were effective subagent settings.
+Make actual execution choices—including the complete tool surface—visible and auditable in workflow events, artifacts, dashboard snapshots, summaries, and direct read-cache identity. Parent metadata or requested labels must never masquerade as effective session state.
 
 ## Dependencies
 
-- Step 2 produces a stable resolution result.
-- Step 1 defines provenance and compatibility fields.
+- Step 2 produces stable requested/effective resolution before session launch.
+- The tool-policy catalog/fingerprint and actual session-surface verification are defined.
+- Step 1 defines compatibility and error semantics.
 
 ## Parallelization and edit-safety
 
-Read-only inventories of artifact, dashboard, display, and cache paths may parallelize. Production changes must be serialized around the shared event/provenance schema. Dashboard rendering and artifact tests may be implemented in disjoint files only after the schema is fixed.
+Read-only inventories of artifact, dashboard, display, event, and cache paths may parallelize. Production changes are serialized around the shared provenance schema. UI/tests may split only after that schema is frozen and edit scopes are disjoint.
 
 ## Inputs / files to read
 
@@ -467,66 +582,71 @@ Read-only inventories of artifact, dashboard, display, and cache paths may paral
 - `packages/workflows/src/workflow-tool.ts`
 - `packages/workflows/src/artifacts.ts`
 - `packages/workflows/src/display.ts`
-- `packages/workflows/src/dashboard-server.ts`
 - `packages/workflows/src/run-registry.ts`
-- artifact, dashboard, display, and runtime tests
+- `packages/workflows/src/dashboard-server.ts`
+- execution resolution/tool-policy modules
+- artifact, dashboard, display, registry, and runtime tests
 
 ## Outputs / files to change
 
 - The files above as required
 - `packages/workflows/types/workflow.d.ts`
-- `packages/workflows/tests/artifacts-store.test.ts`
-- `packages/workflows/tests/dashboard-server.test.ts`
-- `packages/workflows/tests/workflow-display.test.ts`
-- `packages/workflows/tests/workflow-runtime.test.ts`
+- Artifact/cache/dashboard/display/runtime tests
+- Decision record/README only where schema compatibility must be documented now
 
 ## Decision context
 
-The workflow tool currently seeds snapshots from parent `ctx` metadata and prefers the requested model string when present. Cache identity includes a model string but no requested/effective thinking level. Joint optimization is impossible to evaluate if actual execution cannot be distinguished from requested intent.
+The old dashboard can seed subagent rows from parent metadata and the direct cache identity previously used a requested model string. Once tool surfaces vary, names and policy identity are also correctness inputs: two read agents with different effective tools must not share a cache record merely because their prompts and models match.
 
 ## Recommendation
 
-Introduce additive requested/effective provenance with clear names. Use effective provider/model identity and effective thinking level in cache identity. Preserve requested profile/model/thinking and selection/escalation rationale for audit. Do not persist raw hidden reasoning content to obtain telemetry.
+Use additive, explicitly named requested/effective provenance. Record catalog-backed requested tool requirements/names separately from sorted effective tool names, plus a deterministic tool-policy/environment fingerprint sufficient to distinguish meaningfully different execution environments. Include effective provider/model/thinking/tools and relevant declared profile/mode/requirement identity in cache hashing only after resolution. Keep reuse off by default and do not claim that a tool-name or policy fingerprint detects workspace content changes or invisible same-name tool implementation changes.
 
 ## Execution steps
 
-1. Extend start/end event contracts with requested and effective execution metadata.
-2. Ensure resolution completes before the start event displayed to users, or add a dedicated resolution event that updates the same agent record deterministically.
-3. Extend artifact records and summaries with additive provenance fields; review whether a manifest version bump is necessary.
-4. Include effective model identity and thinking level in read-cache hashes.
-5. Keep `reuse: "off"` as the default and document workspace-staleness constraints.
-6. Update dashboard and text display to show effective settings and optionally requested differences/escalation reasons.
-7. Capture duration and available non-sensitive usage/outcome metadata where Pi exposes it reliably; defer unavailable cost fields explicitly.
-8. Add tests proving parent metadata cannot masquerade as an overridden subagent setting.
-9. Add cache tests showing different effective model/thinking settings do not collide.
+1. Extend resolution/start/end event contracts with requested/effective model, thinking, profile, mode, catalog-backed required-tool entries, requested/effective tool names, policy/environment fingerprint, and selection/escalation/error reasons.
+2. Emit start state only after resolution and cache-key creation; represent structured resolution failure without displaying parent state as effective child state or recording a false started session.
+3. Extend artifact manifests, agent summaries, and final workflow summaries additively or version them with an explicit migration rule.
+4. Include effective provider/model/thinking, sorted effective tools, tool-policy/environment identity, declared profile/mode/catalog requirement identity, generated instructions, args hash, and cwd hash in direct read-cache identity.
+5. Preserve `reuse: "off"` as the changing-worktree default.
+6. Update dashboard/text display to prioritize effective values and clearly show requested differences.
+7. Capture duration and available non-sensitive usage/outcome data only when reliable.
+8. Add tests proving parent metadata cannot masquerade as an override and different tool surfaces cannot collide.
+9. Add tests for stable identity when equivalent effective settings are sorted/normalized differently.
+10. Review whether same-name tool implementation changes can be fingerprinted honestly; if not, document the limitation rather than inventing false precision.
 
 ## Acceptance criteria
 
-- Requested and effective settings are distinguishable in events and artifacts.
-- Dashboard metadata reflects the actual subagent session.
-- Cache keys vary with effective model and thinking level.
-- Legacy artifact readers tolerate additive fields or a documented migration/version strategy exists.
-- No reasoning text is newly persisted as optimization telemetry.
-- Existing artifact, dashboard, display, and runtime tests remain green.
+- Requested tool requirements/names and effective model/thinking/profile/mode/tool settings are distinguishable in events, artifacts, summaries, dashboard/display state, and resolution failures.
+- Dashboard rows reflect actual subagent settings, not parent defaults or requested fiction.
+- Sorted effective tool names and policy/environment identity participate in cache identity.
+- Different effective models, thinking levels, or tool surfaces do not collide.
+- Equivalent normalized settings produce stable identity.
+- Resolution failures are observable without cache lookup or recording a false started session.
+- Legacy artifact readers tolerate additive fields or a documented version/migration exists.
+- No hidden reasoning is persisted.
+- Artifact, cache, display, registry, dashboard, and runtime tests pass.
 
 ## Stop conditions
 
-- Effective session metadata is unavailable before events/artifacts are reserved and no safe update path exists.
-- Artifact schema changes break existing readers without a migration decision.
-- Usage telemetry requires retaining sensitive thinking content.
-- Cache semantics would still permit workspace-stale scouting to appear fresh without explicit warning.
+- Effective settings cannot be known before cache/start behavior without creating misleading state, or requested/effective tool names cannot be represented distinctly.
+- Artifact changes break readers without a compatibility decision.
+- Tool-environment fingerprinting would claim guarantees the available metadata cannot provide.
+- Usage telemetry requires retaining sensitive reasoning.
+- Cache reuse still appears workspace-fresh without an explicit warning.
 
 ## Validation evidence
 
-- [ ] Artifact tests/result:
-- [ ] Cache identity tests/result:
-- [ ] Dashboard/display tests/result:
-- [ ] Requested/effective mismatch case:
+- [ ] Artifact/provenance tests:
+- [ ] Cache model/thinking/requested-and-effective-tool differentiation tests:
+- [ ] Stable normalization test:
+- [ ] Dashboard/display effective-state tests:
+- [ ] Resolution-before-cache/start case:
+- [ ] Schema compatibility decision:
 - [ ] Sensitive-data review:
-- [ ] Important diff summary:
-- [ ] `jj status` / ownership summary:
+- [ ] Important diff and Jujutsu summary:
 
-# Step 4 — Add durable-loop execution-setting parity
+# Step 4 — Add durable-loop execution and tool-surface parity
 
 ## Objective ID
 
@@ -534,17 +654,17 @@ Introduce additive requested/effective provenance with clear names. Use effectiv
 
 ## Description
 
-Extend durable-loop agent actions with the same model, thinking level, execution profile, resolution, events, and observability contract as direct agents while preserving deterministic action hashing and incomplete-write safety.
+Extend durable-loop agent actions with the same model, thinking level, execution profile, optional/explicit mode semantics, complete tool resolution, provenance, and structured-error contract as direct agents while preserving deterministic action hashing, persisted compatibility, resume checks, and incomplete-write safety.
 
 ## Dependencies
 
-- Step 2 direct resolution API.
-- Step 3 provenance representation.
-- Existing durable loop state/action compatibility behavior.
+- Step 2 shared execution/environment resolver.
+- Step 3 provenance representation and identity rules.
+- Existing durable store/action compatibility behavior.
 
 ## Parallelization and edit-safety
 
-Serialized. Loop action types, normalization, hashing, persistence, runtime execution, emitted events, and ambient types form one compatibility boundary.
+Serialized. Action types, normalization, resolution ordering, hashing, persistence, emitted events, ambient types, and compatibility form one seam.
 
 ## Inputs / files to read
 
@@ -552,63 +672,67 @@ Serialized. Loop action types, normalization, hashing, persistence, runtime exec
 - `packages/workflows/src/loop.ts`
 - `packages/workflows/src/loop-store.ts`
 - `packages/workflows/src/workflow.ts`
+- execution resolution/tool-policy modules
 - `packages/workflows/types/workflow.d.ts`
 - all loop tests
 
 ## Outputs / files to change
 
 - The files above
-- `packages/workflows/tests/loop-runtime.test.ts`
-- `packages/workflows/tests/loop-store.test.ts`
-- `packages/workflows/tests/loop-schema.test.ts`
-- `packages/workflows/tests/loop-tool-modes.test.ts`
+- Loop runtime/store/schema/tool-mode tests
 - Dashboard/display tests if loop action metadata becomes visible there
+- Decision/documentation records for persisted compatibility
 
 ## Decision context
 
-Durable `AgentLoopAction` currently contains `kind`, `mode`, prompt, schema, and version but no model/thinking/profile fields. Completed actions are reused by action hash, and incomplete write actions block retry. New execution settings must affect identity so a stronger repair or changed thinking level cannot accidentally reuse a result from a different execution request.
+Completed durable actions are reused by action hash, while incomplete write actions block automatic retry. Changing a model, thinking level, profile, mode, catalog requirement, effective tools, or tool-policy/environment version must not reuse an incompatible result. Existing persisted records must not silently be reinterpreted or reused under an incompatible tool environment. Conversely, a resolution failure before any session starts must not create an ambiguous incomplete write action.
 
 ## Recommendation
 
-Reuse the direct-agent resolution primitive. Include declared execution settings in normalized actions and action hashes, and persist requested/effective provenance without weakening incomplete-write safeguards. Treat changed model/thinking/profile as a changed action contract; require a new action key/version where current loop-store semantics demand it.
+Reuse the exact direct-agent resolver and baseline mode policy—do not reimplement tool selection for loops. Include declared execution request, requested/effective tool data, and normalized effective execution identity in action records/hashes. Resolve before `writeActionStarted()` and before any session creation. Treat changed settings as a changed action contract requiring a new action key/version when current store semantics demand it. Preserve the existing block-on-unknown-write-side-effects rule for a session that actually started.
 
 ## Execution steps
 
-1. Extend `AgentLoopAction` and ambient declarations with `model`, `thinkingLevel`, and `executionProfile`.
-2. Validate thinking values and model reference shape during action normalization.
-3. Route loop execution through the shared resolver before `agentRunner.run()`.
-4. Pass effective settings through the agent runner/session creation seam.
-5. Include relevant declared/resolved settings in action hashing and records.
-6. Define resume behavior when a persisted action predates the new fields.
-7. Emit requested/effective metadata in loop events and dashboard snapshots.
-8. Preserve incomplete write-action blocking and stop-on-failure policy.
-9. Add tests for cache reuse with identical settings, hash mismatch with changed settings, legacy actions, failed resolution, and resumed loops.
+1. Extend `AgentLoopAction`, normalized loop actions, records, and ambient declarations with `model`, `thinkingLevel`, and `executionProfile`; make a newly declared action’s `mode` optional so omission invokes the same documented legacy-discovery semantics as a direct agent, while historical records with an explicit mode retain their exact meaning.
+2. Route action normalization and resolution through the exact shared direct-agent resolver, including catalog-backed required-tool entries, generic extension classification, schema `structured_output`, `workflow` exclusion, skill non-authority, and structured failure classes.
+3. Resolve model/thinking/profile/mode/tools before cache/action identity creation, session creation, and `writeActionStarted()`; a failed pre-start resolution must not create an incomplete write record.
+4. Pass the same effective model, thinking, and complete tool-name allowlist through the shared runner/session seam and prove the durable session’s actual tools match it.
+5. Include declared request, requested/effective tool names, effective provider/model/thinking/mode, sorted tool names, and tool-policy/environment identity in action hashes and persisted records.
+6. Define legacy persisted-action behavior and any action/store version bump: legacy explicit modes retain their historical meaning; an absent or changed tool environment is never silently treated as compatible.
+7. Ensure changed model/thinking/profile/mode/catalog requirement/tools/policy cannot reuse old completed results.
+8. Emit requested/effective metadata, fingerprint, and resolution failure state in loop events and dashboard state without leaking hidden reasoning.
+9. Preserve incomplete write-action blocking for sessions that actually started and may have side effects.
+10. Add tests for identical normalized reuse, changed-setting/tool-environment mismatch, explicit and omitted modes, legacy records, unavailable/unknown/unclassified/mode-denied requirements, failed resolution before start, interrupted write after start, and resumed loops.
+11. Add direct/durable metamorphic tests proving semantically equivalent requests resolve to the same identity/surface and differing requests do not.
 
 ## Acceptance criteria
 
-- Durable loop actions can request the same settings as direct agents.
-- Changed execution settings cannot reuse an incompatible completed action.
-- Resume behavior is deterministic and documented.
-- Incomplete write safety remains unchanged.
-- Loop events and dashboard records expose actual execution settings.
-- All targeted loop tests and package build pass.
+- Durable actions request and receive the same execution dimensions and baseline mode semantics as direct agents, through the exact shared resolver.
+- Actual durable subagent tools match the resolved allowlist across explicit/omitted/schema and classified/unclassified extension cases.
+- Changed model/thinking/profile/mode/catalog requirement/effective tools/policy cannot reuse an incompatible action, and an existing persisted action is never silently reused under an incompatible tool environment.
+- Resolution failure before action/session start does not create an incomplete write record; interrupted write after session start remains blocked from automatic retry.
+- Legacy/resume behavior, including explicit historical modes and any absent fields, is deterministic, versioned/migrated where required, and documented.
+- Loop events/dashboard expose requested/effective settings, names, fingerprints, and failures without false started state or hidden reasoning.
+- Direct/durable parity, runtime, store, schema, tool-mode, hash/resume, and actual-session tests pass.
 
 ## Stop conditions
 
-- Adding fields creates ambiguous compatibility with existing persisted loops.
-- Action hashing cannot distinguish effective settings deterministically.
-- A resolver failure could leave a write action recorded as started before any agent session exists; define ordering before proceeding.
-- Loop changes require parallel-action or approval features outside this milestone.
+- Existing persisted loops cannot be interpreted safely without an approved version/migration decision, or missing/changed tool environment would be silently treated as compatible.
+- Action identity cannot distinguish requested/effective execution and tool environment deterministically.
+- Resolution ordering cannot avoid false cache/session/action-start records or direct/durable mode semantics diverge.
+- Incomplete-write safeguards regress.
+- Work requires parallel loop actions, approval gates, or exactly-once effects.
 
 ## Validation evidence
 
-- [ ] Loop runtime/store/schema tests/result:
-- [ ] Action hash differentiation evidence:
-- [ ] Legacy/resume compatibility evidence:
+- [ ] Loop runtime/store/schema/tool-mode and actual durable-session tests:
+- [ ] Direct/durable resolver, omitted-mode, schema, and classification parity evidence:
+- [ ] Action hash differentiation for effective tool environment evidence:
+- [ ] Legacy/resume/version compatibility evidence:
+- [ ] Pre-cache/session/action-start resolution failure evidence:
 - [ ] Incomplete-write safety evidence:
-- [ ] Independent semantic review result:
-- [ ] Important diff summary:
-- [ ] `jj status` / ownership summary:
+- [ ] Independent semantic review:
+- [ ] Important diff and Jujutsu summary:
 
 ## Phase 3 — Adaptive command guidance
 
@@ -620,17 +744,17 @@ Reuse the direct-agent resolution primitive. Include declared execution settings
 
 ## Description
 
-Update plan generation, plan conversion, and phased implementation commands to classify objectives by role/risk, select configurable execution profiles, split mechanical validation from semantic review, and apply bounded escalation using only fields the runtime now enforces.
+Update plan generation, plan conversion, and phased implementation commands to classify objectives by role/risk, select configurable execution profiles, and request only mode/tool surfaces and catalog-backed extension requirements that the runtime can actually enforce. Keep mechanical validation separate from semantic review and apply bounded cause-aware escalation.
 
 ## Dependencies
 
 - Step 1 terminology and profile contract.
-- Steps 2–4 runtime and durable-loop support complete and documented.
-- Explicit ownership review of current uncommitted command changes.
+- Steps 2–4 direct/durable enforcement and public documentation sufficient for command authors.
+- Explicit ownership review of all command files.
 
 ## Parallelization and edit-safety
 
-Independent read-only reviews of the three commands may run in parallel. Actual edits must be serialized and reconciled as one command-chain contract, especially because two files have pre-existing changes.
+Independent read-only reviews of the three commands may parallelize. Actual command edits are serialized and reconciled as one contract, especially where pre-existing changes exist.
 
 ## Inputs / files to read
 
@@ -639,67 +763,67 @@ Independent read-only reviews of the three commands may run in parallel. Actual 
 - `commands/workflow-from-plan.md`
 - `packages/workflows/README.md`
 - `packages/workflows/types/workflow.d.ts`
-- This plan’s profile table and confirmed decisions
+- Runtime execution/tool-policy docs and this plan’s profile table
 
 ## Outputs / files to change
 
-- `commands/implementation-plan.md`
-- `commands/workflow-implement-plan.md`
-- `commands/workflow-from-plan.md`
-- Optional focused command fixture/example under `docs/workflows/` only if it improves deterministic validation and is not generated clutter
+- The three command files
+- Optional focused generated-script fixture/example only if it improves deterministic semantic validation
 
 ## Decision context
 
-The current command chain specifies phase-scoped workflows but lacks enforceable role-based model/thinking guidance. Existing generated examples omit these settings. The commands must remain adaptive per objective rather than assigning one model to an entire workflow indiscriminately.
+The command chain currently specifies phase-scoped workflows but lacks enforceable adaptive execution. Generated agents must not assume that a mode grants arbitrary extension tools. If a role requires an extension tool, the selected runtime configuration must classify it for that mode; otherwise generation stops or uses an approved alternative. Commands must not describe legacy mode omission as a safety boundary.
 
 ## Recommendation
 
-Add a shared vocabulary and a compact profile/risk manifest to generated plans. Require every generated agent to declare `mode`, `executionProfile`, and either explicit model/thinking settings or a deterministic profile mapping. Keep selection rationale visible. Use Sol for focused scouting, Terra for routine implementation/mechanical validation/synthesis, and Luna for high-risk implementation or semantic review, subject to configurable mapping and actual availability.
+Add a compact role/risk/profile/mode manifest. Require every generated agent to declare a unique label, `mode`, `executionProfile`, supported model/thinking request or deterministic profile mapping, and—only where needed—a catalog-backed extension requirement. Keep selection rationale and requested/effective results visible. Do not emit raw arbitrary tool allowlists, custom-tool definitions, or `workflow` authority. If an extension requirement cannot be classified/admitted by the implemented catalog/mode, generation stops or passes the needed context through approved args/artifacts rather than claiming tool access.
 
 ## Execution steps
 
-1. Add an “Adaptive workflow orchestration” contract to `commands/implementation-plan.md`.
-2. Require plans to classify each objective’s role, risk signals, recommended profile, escalation triggers, and validation/review split.
-3. Add bootstrap/plan-synthesis/phase role defaults to `workflow-implement-plan.md`.
-4. Require preflight classification before launching file-changing agents; do not let a subagent self-switch models after launch.
-5. Define bounded escalation: one routine repair and at most one stronger semantic repair; external failures stop rather than escalate.
-6. Require phase reports to include requested/effective model, thinking level, profile, selection rationale, escalation rationale, and skipped checks.
-7. Update `workflow-from-plan.md` schemas and examples to emit supported options and check null branches.
-8. Keep scouting reuse off by default and document the existing stale-workspace risk.
-9. Separate `test-validation` from `semantic-review` agents in generated phase workflows.
-10. Ensure high-risk signals include ambiguity, blast radius, reversibility, security, concurrency, persistence/protocol, validation weakness, and ownership—not merely file count.
-11. Add or run a deterministic parse smoke for representative generated scripts.
-12. Independently review all three commands for contradictions and unsupported runtime promises.
+1. Add an adaptive orchestration contract to `implementation-plan.md` covering role, risk, profile, mode, catalog-backed extension requirements, requested/effective provenance, escalation, and validation/review split.
+2. Require plans to identify extension-tool requirements separately from mode, distinguish them from raw tool names, and stop if the implemented runtime catalog cannot classify/admit them for the selected mode.
+3. Add bootstrap, plan-synthesis, phase, validation, review, repair, and synthesis defaults to `workflow-implement-plan.md`, including preflight extraction of supported profiles/modes/catalog requirements and an explicit failure/repair ceiling.
+4. Require preflight classification before launching file-changing agents; subagents do not self-switch models, widen tools, turn legacy omission into a safety claim, or request nested workflow authority.
+5. Define one routine repair and at most one stronger semantic repair; external/tool/auth/ownership/model-resolution failures stop rather than escalate.
+6. Require phase reports to include requested/effective model, thinking, profile, mode, catalog requirements, requested/effective tool names, tool-policy/environment identity, rationale, actual-session evidence where applicable, and skipped checks.
+7. Update `workflow-from-plan.md` globals, schemas, examples, null handling, and supported execution fields to match runtime exactly, without inventing a raw public `tools` interface.
+8. Keep scouting reuse off and document stale-workspace risk, legacy-mode compatibility, and verify/Bash non-sandbox limitations.
+9. Separate mechanical test validation from semantic review and ensure reviewers use only enforceable read/verify surfaces.
+10. Include ambiguity, blast radius, reversibility, security, concurrency, persistence/protocol, validation weakness, tool authority, and ownership in risk signals.
+11. Ensure generated agents never receive nested workflow authority; skills may inform instructions but cannot promise denied tools.
+12. Run representative generated-script parser/contract smokes for valid profiles/modes, rejected unsupported requirements, and actual runtime field parity.
+13. Independently review all three commands for contradictions, raw-tool leakage, unsupported runtime promises, and disagreement with the fifteen enforcement rules.
 
 ## Acceptance criteria
 
-- All three commands use the same role/profile/thinking terminology.
-- Generated scripts request only runtime-supported fields and valid Pi thinking levels.
-- Model/profile selection occurs per objective or agent role, not only per phase.
-- Mechanical validation and semantic review are distinct.
+- All commands share model/thinking/profile/mode/catalog-requirement/requested-effective-tool terminology.
+- Generated scripts use only supported six-level thinking values and implemented fields; they never invent a raw `tools` public API.
+- Selection occurs per objective/agent role, not only per phase, and a profile/mode never assumes arbitrary extension authority.
+- Explicit modes never assume unclassified extension-tool access; unavailable/unknown/unclassified/mode-denied catalog requirements stop/fail closed rather than disappear.
+- Mechanical validation and semantic review are separate, and their modes/profile choices respect the runtime surface (including verify/Bash caveats).
 - Escalation is bounded, cause-aware, and reported.
-- Commands do not hard-code semantic policy into the generic runtime.
-- Commands warn that profile mappings are defaults subject to availability and empirical calibration.
-- Read-cache reuse is conservative during changing-worktree implementation.
-- Representative generated scripts parse and satisfy workflow invariants.
+- Runtime remains generic; command policy does not leak task or Jujutsu semantics into prompt inference.
+- Read reuse remains conservative; omitted mode is described only as legacy compatibility; nested workflow is not requested; skills do not grant denied tools.
+- Representative scripts parse and satisfy runtime invariants for valid and rejected tool requirements.
 - Pre-existing command changes are preserved and attributed.
 
 ## Stop conditions
 
-- Command-file ownership cannot be established.
-- The implemented runtime differs materially from the Step 1 contract.
-- A command example requires unsupported profile metadata or thinking behavior.
-- Adaptive rules require unresolved product choices about fallback or cost limits.
+- Command ownership cannot be established.
+- Runtime differs materially from the accepted execution/tool contract.
+- An example requires unsupported thinking, raw-tool/capability metadata, catalog requirement, tool access, false legacy-mode safety, or recursion.
+- Adaptive rules require unresolved fallback/cost/product decisions.
 
 ## Validation evidence
 
-- [ ] Ownership/diff baseline for each command:
-- [ ] Cross-command contract review:
-- [ ] Generated-script parse smoke/result:
-- [ ] Valid model/thinking/profile examples checked:
+- [ ] Ownership baseline for each command:
+- [ ] Cross-command semantic review:
+- [ ] Generated-script parse/contract smoke:
+- [ ] Valid and rejected model/thinking/profile/mode/catalog-requirement examples:
+- [ ] Legacy-mode, verify/Bash, skill-non-authority, and nested-workflow exclusion review:
 - [ ] Important diff summary:
-- [ ] Skipped validation and reason:
-- [ ] `jj status` / ownership summary:
+- [ ] Skipped validation/reason:
+- [ ] Final command-phase Jujutsu status:
 
 ## Phase 4 — Documentation and acceptance
 
@@ -711,17 +835,17 @@ Add a shared vocabulary and a compact profile/risk manifest to generated plans. 
 
 ## Description
 
-Align README, ambient workflow types, tool prompt guidance, tests, artifacts, dashboard behavior, and command examples; then run package-local and repository-wide deterministic acceptance checks.
+Align README, ambient workflow types, tool prompt guidance, decision records, artifacts/dashboard behavior, tests, and command examples; then run package-local and repository-wide deterministic acceptance checks that prove the complete actual Pi session tool surface and direct/durable semantic parity.
 
 ## Dependencies
 
-- Steps 2–5 complete.
-- All phase-level repairs resolved.
-- No unresolved artifact/loop compatibility issue.
+- Steps 2–5 complete and committed.
+- All bounded repairs resolved.
+- No unresolved artifact, cache, tool-policy, or persisted-loop compatibility issue.
 
 ## Parallelization and edit-safety
 
-Documentation consistency review, test-gap analysis, and semantic audit may parallelize after production edits stop. Final fixes and validation are serialized. Do not run tests concurrently if they share workflow artifact or loop-store locations without isolated temporary roots.
+Documentation review, test-gap analysis, and semantic audit may parallelize after production edits stop. Final fixes and validation are serialized. Tests sharing artifact/loop roots must use isolated temporary locations.
 
 ## Inputs / files to read
 
@@ -732,138 +856,168 @@ Documentation consistency review, test-gap analysis, and semantic audit may para
 - `packages/workflows/package.json`
 - `TESTING.md`
 - Root `package.json`
+- Decision record and all command files
 
 ## Outputs / files to change
 
-- `packages/workflows/README.md`
-- `packages/workflows/types/workflow.d.ts`
-- `packages/workflows/src/workflow-tool.ts` prompt guidelines
+- README, ambient types, workflow tool guidance, and decision-record status
 - Missing deterministic tests under `packages/workflows/tests/`
-- Root/package scripts or testing docs only if required to expose an existing promised workflows gate, and only after ownership review
-- Decision record status and this plan’s evidence/status fields if project convention permits plan updates during execution
+- Root/package scripts or testing docs only when narrowly required and ownership-safe
+- This plan’s evidence/status fields if project convention permits closure updates
 
 ## Decision context
 
-The package README currently says `model` is guidance and documents verify-mode Bash mutability and stale read-cache behavior. Ambient types lack thinking/profile options. Root testing guidance names workflows scripts that may not exist in the current root package scripts, so package-local `npm test` remains the authoritative workflow gate unless script ownership is explicitly resolved.
+The public contract must distinguish exact tool allowlisting from an OS sandbox, explicit modes from legacy discovery, and `verify` from hard non-mutation. Root scripts currently omit workflows package validation, so `cd packages/workflows && npm test` remains mandatory. Required behavior must be proved with fake/SDK sessions, not real models.
 
 ## Recommendation
 
-Document exact requested/effective semantics, fallback behavior, mode limitations, profile ownership, cache caveats, loop parity, and examples. Use fake agents/dummy model for deterministic coverage. Treat real GPT calls as optional canaries only.
+Document the forward clarification exactly: requested/effective model/thinking/profile/mode/catalog requirements/tool names, complete session allowlisting, extension classification, legacy omission, verify/Bash limitation, structured output, nested-workflow exclusion, skill non-authority, cache/action identity limits, loop parity, and persisted compatibility. Add an end-to-end deterministic fake/SDK-session matrix for actual direct and durable tool state. Treat real-provider calls as optional canaries only.
 
 ## Execution steps
 
-1. Update README direct-agent and durable-loop examples.
-2. Update ambient types and comments to match runtime exactly.
-3. Update workflow tool prompt guidelines so generated scripts know when and how to request profiles/model/thinking.
-4. Verify dashboard/artifact documentation distinguishes requested and effective settings.
-5. Add any missing unit/SDK integration tests using fake sessions or dummy model.
-6. Run targeted tests while repairing failures.
+1. Update direct and durable examples in README, including omitted/read/verify/write/schema surfaces and the fact that verify/Bash is not sandboxed.
+2. Align ambient types/comments with the exact narrow public runtime; document catalog-backed requirements without exposing raw `ResourceLoader`/custom-tool/provider/Jujutsu internals.
+3. Update workflow tool prompt guidance for profiles, modes, catalog requirements, legacy behavior, skills, and nested-workflow exclusion.
+4. Document requested/effective artifact/dashboard fields, sorted names, policy/environment fingerprint, cache/action identity, same-name-tool limits, and persisted compatibility caveats.
+5. Add missing fake-registry/fake-extension/SDK-session tests for read/verify/write/omitted/schema, built-in/SDK/custom/startup/dynamic extensions, classification/failure cases, `workflow`/skills, direct/durable parity, and legacy persistence.
+6. Run targeted tests and bounded repairs.
 7. Run `cd packages/workflows && npm test`.
-8. Run `bun run typecheck` and `bun run test`; attribute unrelated failures rather than editing unrelated packages.
-9. Run generated-artifact hygiene and inspect `jj status`/diff.
-10. Have an independent Luna/high semantic reviewer inspect the final runtime/command contract for silent fallback, misleading telemetry, stale-cache hazards, and escalation contradictions.
-11. Produce the final phase report with actual settings used by validation/review agents when available.
+8. Run `bun run typecheck` and `bun run test`; precisely attribute unrelated failures.
+9. Run `bash scripts/check-generated-artifacts.sh` and inspect Jujutsu status/diff.
+10. Have an independent high-reasoning semantic reviewer attempt to disprove model/thinking enforcement, complete tool allowlisting, dynamic-registration filtering, structured-output retention, legacy-mode/verify/skill claims, cache/action identity, persisted compatibility, direct/durable parity, and command/runtime agreement.
+11. Produce final evidence and closure report.
 
 ## Acceptance criteria
 
-- Runtime, ambient types, README, tool guidance, and all three commands agree.
-- Direct and loop execution settings are enforced and observable.
-- Deterministic tests cover success, invalid/unavailable requests, inheritance, unsupported thinking, cache identity, durable hashing/resume, and dashboard provenance.
+- Runtime, types, README, tool guidance, decision records, and all commands agree with the fifteen enforcement rules and baseline mode policy.
+- Direct and durable model/thinking/profile/mode/catalog-requirement/tool settings are enforced, observable, and semantically identical where the same request is made.
+- Actual session tests cover built-in, SDK/custom, startup extension, dynamic extension, read/verify/write/omitted/schema, classified/unclassified, failure, skills, and nested-workflow cases.
+- Deterministic tests cover invalid/unavailable/unknown/mode-denied requests, inheritance, no fallback, resolution-before-side-effects, direct cache identity, durable action hashing/persistence/resume, and dashboard provenance.
 - No required test uses a live model.
-- Workflows package test/build passes.
-- Root typecheck/test pass or unrelated failures are precisely documented and accepted by the user.
-- No generated `.pi`, `.pdw`, artifact, or test fixture noise is included.
+- Package build/test passes.
+- Root checks pass or unrelated failures are precisely documented and accepted.
+- Generated `.pi`, `.pdw`, artifact, or fixture noise is absent.
 - Independent semantic review reports no unresolved critical/high issue.
 
 ## Stop conditions
 
 - Package-local tests fail after the bounded repair loop.
-- README or command promises cannot be implemented by the runtime.
-- Root failures appear caused by this change and cannot be repaired within scope.
-- Real-provider behavior becomes necessary for correctness rather than an optional canary.
-- Unrelated worktree changes cannot be separated for phase commit.
+- Documentation or commands promise behavior the runtime cannot prove.
+- A mutating/unclassified/dynamic extension tool bypasses an explicit mode, `structured_output` disappears for a schema agent, a skill widens authority, or nested workflow remains available to a workflow-created subagent.
+- A caused root failure cannot be repaired within scope.
+- Real-provider behavior becomes required for correctness.
+- Unrelated changes cannot be separated for final commits.
 
 ## Validation evidence
 
-- [ ] Targeted test commands/results:
-- [ ] `cd packages/workflows && npm test` result:
-- [ ] `bun run typecheck` result:
-- [ ] `bun run test` result:
-- [ ] `bash scripts/check-generated-artifacts.sh` result:
-- [ ] Independent semantic review result:
-- [ ] Skipped real-model canary and reason:
-- [ ] Final `jj status` / ownership summary:
+- [ ] Targeted direct/durable session/tool matrix tests:
+- [ ] `cd packages/workflows && npm test`:
+- [ ] `bun run typecheck`:
+- [ ] `bun run test`:
+- [ ] `bash scripts/check-generated-artifacts.sh`:
+- [ ] Independent semantic review against all fifteen rules and baseline policy:
+- [ ] Skipped real-provider canary/reason:
+- [ ] Final Jujutsu ownership/status:
 - [ ] Known risks/deferrals:
 
 ## Suggested implementation order summary
 
-1. Freeze the generic execution request/resolution/provenance contract and fallback semantics.
-2. Enforce direct-agent model and thinking selection through actual Pi subagent sessions.
-3. Make requested/effective settings observable and cache-safe.
-4. Extend the same contract to durable-loop actions and resume identity.
-5. Update the three implementation-plan commands to classify roles/risks and choose bounded adaptive profiles.
-6. Align docs/types/tool guidance, close deterministic test gaps, and run package/root acceptance.
+1. Reconcile and commit the accepted Phase 0 contract with its explicit fileset; preserve its accepted decisions/evidence.
+2. Independently validate this Phase 1 forward clarification, baseline mode policy, all fifteen rules, and workflow-ready plan metadata before code changes.
+3. Append the Phase 1 decision addendum and implement one deep direct `resolveExecution` seam for model/thinking/profile/mode/tool resolution.
+4. Enforce actual model/thinking settings and the complete session tool allowlist, including built-in/SDK-custom/startup-dynamic extension filtering, schema output, skills, and nested-workflow exclusion.
+5. Propagate requested/effective execution and tool provenance into artifacts, dashboard state, and direct cache identity.
+6. Extend the exact resolver semantics to durable-loop actions, hashes, persistence, compatibility, and resume behavior.
+7. Update all three commands only after runtime support is real; make them request only enforceable catalog-backed surfaces.
+8. Align docs/types/tests and run package/root acceptance.
 
-Do not reorder command changes ahead of runtime support: command examples must never promise options that remain prompt-only or unsupported.
+Do not move command guidance ahead of runtime support, call a mode enforceable before actual session-state tests prove it, or move tool-surface work into a Phase 3B.
 
 ## Agent prompt for phased execution
 
-Implement `docs/plans/adaptive-workflow-model-orchestration-plan.md` one phase at a time using `/workflow-implement-plan`. For each phase, first extract only that phase’s objectives and inspect current Jujutsu ownership. Use read-only Sol scouting for focused context, Terra for routine implementation/mechanical validation, and Luna for high-risk implementation or independent semantic review according to the plan’s configurable profiles. Keep file-changing work sequential, split mechanical validation from semantic review, run one bounded repair loop, and return a structured phase report. Workflow subagents must not commit. Stop on unclear ownership, unsupported Pi model resolution, schema/resume ambiguity, external failures, or repeated validation failure. After validation, the primary orchestrator must commit only the phase’s explicit filesets before continuing.
+Implement `docs/plans/adaptive-workflow-model-orchestration-plan.md` one phase at a time with `/workflow-implement-plan`. First close the Phase 0 ownership/commit gate, then have an independent read-only validator verify the forward clarification, baseline mode policy, all fifteen rules, and plan metadata. For each later phase, extract only that phase’s objectives, inspect Jujutsu ownership, and use role/risk-aware profiles. Keep file-changing work sequential, separate mechanical validation from semantic review, and run one bounded repair loop. Phase 1 must prove actual `createAgentSession` model/thinking settings and complete `session.agent.state.tools` surfaces for built-in/SDK-custom/startup-dynamic extensions, read/verify/write/omitted/schema cases, classification failures, skills, and nested-workflow exclusion. Phase 2 must prove identical direct/durable semantics and identity/persistence ordering. Workflow subagents must not commit. Stop on ownership, SDK/tool-allowlist, catalog, compatibility, external, or repeated-validation failures. The primary orchestrator commits only explicit validated filesets.
 
 ## Agent prompt for dynamic workflow execution
 
-Convert this plan with `/workflow-from-plan` into one workflow per phase. Start each workflow with a structured manifest-extraction agent. Parallelize only read-only research and independent review. Execute current-phase objectives in dependency order. Every direct agent should declare a unique label, `mode`, `executionProfile`, and the model/thinking request resolved from the command-layer profile mapping; use `reuse: "off"` unless inputs are demonstrably immutable. Use separate test-validation and semantic-review agents. Record requested/effective execution settings and selection/escalation rationale in the phase report. Permit one ordinary repair and one explicitly justified stronger-model repair, then stop. Never commit inside the workflow.
+Convert this plan with `/workflow-from-plan` into one workflow per phase. Start with structured current-phase extraction and, before Phase 1, an independent forward-clarification validator. Parallelize only read-only SDK/tool research and independent review; execute writes in dependency order. Every direct agent declares a unique label, `mode`, `executionProfile`, and supported model/thinking request, with `reuse: "off"` unless inputs are immutable. It may use only catalog-backed extension requirements that the implemented runtime can enforce—never raw tools, unclassified extensions, skill-granted authority, or nested workflow access. Use separate mechanical-validation and semantic-review agents. Record requested/effective model, thinking, profile, mode, catalog requirements, requested/effective tool names/policy/environment identity, selection/escalation rationale, actual-session evidence, and compatibility evidence. Permit one ordinary and one explicitly justified semantic repair, then stop. Never commit inside a workflow.
 
 ## Non-goals
 
-- Learning an optimal model policy automatically from historical runs.
-- Guaranteeing a universal quality ranking among Sol, Terra, and Luna without benchmarks.
-- Automatically minimizing dollar cost at the expense of review/implementation correctness.
-- Persisting chain-of-thought or hidden reasoning content.
-- Replacing Pi’s model registry, provider configuration, authentication, or thinking-level maps.
-- Making Bash-backed verification a hard read-only sandbox.
-- Adding worktree isolation, approval dashboards, parallel durable actions, or PAM orchestration.
-- Refactoring unrelated workflow UI/runtime code.
-- Resolving or committing unrelated current-worktree changes.
+- A public arbitrary tool/capability configuration language, raw script-supplied tool allow/deny lists, or public `ResourceLoader`/custom-tool/provider/Jujutsu plumbing.
+- Automatically exposing every installed extension tool under explicit modes.
+- Skill filtering or skill-based authority.
+- Hard filesystem/process sandboxing or a guarantee that Bash cannot mutate.
+- Nested workflow recursion or recursion budgets.
+- Jujutsu workspace isolation, approval dashboards, or parallel durable actions.
+- Automatic learned profile optimization or universal Sol/Terra/Luna quality claims.
+- Silent cost optimization, hidden reasoning persistence, or replacement of Pi model/auth/provider configuration.
+- Broad PAM integration or unrelated workflow/UI refactors.
+- Resolving or committing unrelated current-working-copy changes.
 
 ## Risks and gates
 
 | Risk | Impact | Gate / mitigation |
 |---|---|---|
-| Model string resolves ambiguously or lacks auth | Agent runs on wrong model or fails late | Use Pi resolver plus availability check; record provider/id; fail explicit requests clearly |
-| Unsupported thinking level is silently clamped | Misleading quality/cost assumptions | Validate against Pi capability mapping; record requested/effective values; no silent clamp |
-| Runtime hard-codes command semantics | Generic package becomes brittle | Keep profiles declarative/configurable; commands own task classification |
-| Parent metadata displayed as subagent reality | False observability | Resolve before events or update with an explicit resolution event; test overrides |
-| Cache reuses stale repository research | Incorrect implementation context | Default implementation scouting to reuse off; require context fingerprint/immutability for reuse |
-| New settings omitted from durable action hash | Wrong result reused after escalation | Include execution request/effective identity in hash and resume tests |
-| Persisted loop compatibility breaks | Existing workflows cannot resume safely | Define version/backward-compat behavior in Phase 0; test legacy records |
-| Verify agent mutates files via Bash | Validation contaminates implementation | Document mode limitation, prompt explicitly, inspect diff before/after validation |
-| Escalation retries external failures | Wasted cost and no progress | Classify failure cause; only semantic ambiguity/quality failures escalate |
-| Approximate budget causes silent downgrade | Correctness regression | No automatic quality downgrade in this milestone; gather telemetry first |
-| Real-model tests are flaky/costly | Unreliable gate | Fake-agent/dummy-model deterministic tests; canaries optional |
-| Pre-existing command edits are overwritten | User work lost | Path ownership inspection, exact edits, explicit filesets, hard stop if unclear |
-| Root tests omit workflows package | False green result | Require `cd packages/workflows && npm test` independently of root gate |
+| Phase 0 files remain mixed with unrelated changes | Invalid checkpoint or lost work | Ownership review and explicit-fileset commit before Phase 1 |
+| Forward clarification omits a rule or moves work late | Phase 1 implements an incomplete/incorrect contract | Independent plan validator checks all fifteen rules, baseline policy, Phase 1/2 placement, metadata, and no Phase 3B before code edits |
+| Model string resolves ambiguously or lacks auth | Wrong model or late failure | Pi resolver/registry checks; explicit actionable failure |
+| Unsupported thinking is clamped | Misleading quality assumptions | Validate six-level package contract; no silent clamp |
+| `replaceTools` is mistaken for session confinement | Mutating extension tool reaches read agent | Resolve complete names and pass Pi `tools` allowlist; assert actual session state |
+| Resolution occurs after cache/session/start side effects | False cache hit or false started action/session | Make `resolveExecution` side-effect-free and resolve before direct cache/session/start and durable action-start persistence; test ordering |
+| Dynamic extension registration bypasses startup filtering | Capability escalation during a run | Verify persistent `allowedToolNames` behavior with an SDK-session fixture |
+| Extension tool is unclassified or a required tool is silently dropped | Unknown side effects or misleading success | Exclude unclassified tools under explicit modes; use catalog-backed structured fail-closed errors |
+| `structured_output` is omitted by allowlisting | Schema agent cannot terminate correctly | Include only for schema agents and test actual state |
+| Nested workflow remains available | Unbounded recursive orchestration | Exclude `workflow` from every workflow-created subagent |
+| Skill discovery widens authority | A prompt instruction bypasses the mode | Preserve skills as instructions only; enforce names at the actual session and test denial |
+| Legacy mode is described as safe | False security claim | Preserve compatibility but label it unconfined/legacy |
+| Same-name tool changes evade identity | Stale cache/action reuse | Include deterministic policy/environment fingerprint where honest; document limits |
+| Parent metadata appears as child reality | False observability | Resolve before start and display effective session values |
+| Direct/durable resolvers drift | The same request executes with different authority | Reuse the exact resolver and add direct/durable metamorphic/actual-session tests |
+| Durable resolver failure records a started write | False unknown-side-effect state | Resolve before `writeActionStarted()`; test ordering |
+| Persisted loop compatibility breaks | Unsafe or impossible resume | Version/hash compatibility decision, tool-environment identity, and legacy fixtures; never silently reuse incompatible records |
+| Verify Bash mutates files | Validation contaminates implementation | Document limitation, prompt explicitly, inspect before/after diff |
+| Cache reuses stale repository research | Wrong implementation context | Keep reuse off; workspace fingerprint deferred |
+| External failure triggers stronger-model retry | Wasted cost/no progress | Cause-aware escalation; external/tool/auth failures stop |
+| Real-model tests are flaky/costly | Unreliable gate | Fake registry/session/extensions and dummy model; canaries optional |
+| Command edits overwrite existing work | User work lost | Serialized exact edits and hard ownership stop |
+| Root checks omit workflows package | False green | Mandatory `cd packages/workflows && npm test` |
 
 ## Acceptance matrix
 
 | Requirement | Evidence | Status |
 |---|---|---|
-| Direct agents enforce requested model | Fake-session assertion of resolved model passed to `createAgentSession` | pending |
-| Direct agents enforce requested thinking level | Fake-session assertion plus invalid/unsupported-level tests | pending |
-| Legacy calls inherit parent/default settings | Regression tests | pending |
-| Explicit resolution failures are actionable and not silently downgraded | Unknown/unavailable/auth/fallback tests | pending |
-| Runtime remains semantically generic | Decision record and review of profile resolution | pending |
-| Requested/effective settings are distinguishable | Event/artifact/dashboard tests | pending |
-| Cache identity includes effective model/thinking | Cache collision/differentiation tests | pending |
-| Scouting reuse remains conservative | Command guidance and README caveat | pending |
-| Durable loop actions have setting parity | Loop runtime/type tests | pending |
-| Changed loop settings change action identity | Hash/resume tests | pending |
-| Incomplete write safety remains intact | Existing and new loop tests | pending |
-| Mechanical validation and semantic review are separate | Command schemas/examples and phase workflow review | pending |
-| Objective-level adaptive profiles are documented | All three command files agree | pending |
-| Escalation is bounded and cause-aware | Command guidance and representative workflow parse/test | pending |
-| Ambient types and README match runtime | Independent documentation review | pending |
-| Package deterministic gate passes | `cd packages/workflows && npm test` | pending |
+| Phase 0 contract/evidence is preserved and isolated | Accepted decision record, explicit fileset, validation report, commit ID | pending commit gate |
+| Forward clarification is complete before Phase 1 | Independent planning-validator report covers baseline policy, all fifteen rules, Phases 1–2 placement, metadata, and no Phase 3B | pending |
+| Direct agents enforce requested model | Actual session/fake-session assertion of resolved model object | pending |
+| Direct agents enforce requested thinking | Actual session input plus invalid/unsupported tests | pending |
+| Six-level thinking contract is authoritative | Type/runtime fixtures reject `max` | implemented; commit pending |
+| Legacy calls remain compatible | Regression fixture and runtime test | implemented; commit pending |
+| Tool rule 1: explicit modes are complete surfaces | Actual `session.agent.state.tools` read/verify/write matrix, not `customTools`/helper-only tests | pending |
+| Tool rule 2: resolution precedes side effects | Direct cache/session/start and durable cache/session/action-start ordering tests | pending |
+| Tool rule 3: Pi allowlist covers every source | Fake/SDK-session tests for built-in, SDK/custom, startup-extension, and dynamic-extension tools | pending |
+| Tool rule 4: schema preserves `structured_output` | Actual schema-session assertion and structured-result regression test | pending |
+| Tool rule 5: nested `workflow` is excluded | Actual direct and durable negative assertions | pending |
+| Tool rule 6: unclassified tools are excluded | Negative read/verify/write actual-session cases | pending |
+| Tool rule 7: omitted mode preserves legacy discovery | Legacy direct/durable compatibility cases, documented recursion exclusion, and no false safety claim | pending |
+| Tool rule 8: verify is non-sandboxed | README/command wording and verify-with-Bash behavior review | pending |
+| Tool rule 9: direct/durable semantics match | Shared resolver evidence plus direct/durable metamorphic and actual-session tests | pending |
+| Tool rule 10: requested/effective tools are distinct | Resolution/event/artifact/dashboard/display tests for requirements/names | pending |
+| Tool rule 11: tool environment affects identity | Direct-cache collision/differentiation and durable hash tests for sorted names/fingerprint | pending |
+| Tool rule 12: tests inspect actual session tools | Integration-style assertions against `session.agent.state.tools` or equivalent | pending |
+| Tool rule 13: durable persistence is compatible | Legacy/resume/version tests prove incompatible environments are not silently reused | pending |
+| Tool rule 14: explicit required-tool failures are actionable | Unknown/unavailable/unclassified/mode-denied catalog requirement tests and structured errors | pending |
+| Tool rule 15: skills cannot grant denied tools | Discovery/skill fixture plus actual denied-tool assertion | pending |
+| Classified safe extension tool may be admitted | Injected generic catalog positive test without repository/Jujutsu semantics | pending |
+| Model/profile/mode error behavior has no silent fallback | Invalid/conflicting/unknown/unavailable/unauthenticated/unsupported test matrix | pending |
+| Requested/effective execution provenance is observable | Event/artifact/summary/dashboard tests; no hidden reasoning retained | pending |
+| Cache/action identity normalization is stable | Equivalent sorted/normalized setting tests | pending |
+| Resolver failure precedes durable write start | Store/event ordering test | pending |
+| Incomplete write safety remains intact | Existing and new interruption tests | pending |
+| Mechanical validation and semantic review are separate | Command schemas/examples, Phase 1 review, and phase reports | pending |
+| Objective-level adaptive profiles use only enforceable surfaces | All three commands agree; parser/contract smoke rejects raw/unsupported requirements | pending |
+| Escalation is bounded and cause-aware | Command guidance and generated workflow smoke | pending |
+| Runtime/types/docs/commands agree | Independent final contract review | pending |
+| Package deterministic gate passes | `cd packages/workflows && npm run build`, targeted tests, and `cd packages/workflows && npm test` | pending |
 | Repository-wide checks pass or are attributed | `bun run typecheck`, `bun run test` | pending |
-| Generated artifact hygiene passes | `bash scripts/check-generated-artifacts.sh` and `jj status` | pending |
-| Unrelated worktree changes remain untouched | Path-scoped diff and explicit fileset reports | pending |
+| Generated artifact hygiene passes | Hygiene script and Jujutsu status | pending |
+| Unrelated working-copy changes remain untouched | Path-scoped diff and ownership reports | pending |

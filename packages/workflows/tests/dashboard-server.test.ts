@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { ensureWorkflowDashboardServer } from "../src/dashboard-server.js";
-import { workflowRunRegistry } from "../src/run-registry.js";
 import type { WorkflowSnapshot } from "../src/display.js";
+import { workflowRunRegistry } from "../src/run-registry.js";
 
 let opened: Awaited<ReturnType<typeof ensureWorkflowDashboardServer>> | undefined;
 after(async () => {
@@ -20,7 +20,16 @@ function snapshot(name = "dashboard_test", value: unknown = "ok"): WorkflowSnaps
     description: "dashboard test",
     phases: [],
     logs: [String(value)],
-    agents: [{ id: 1, label: "agent", prompt: "secret prompt".repeat(100), status: "done", result: value, resultPreview: "preview" }],
+    agents: [
+      {
+        id: 1,
+        label: "agent",
+        prompt: "secret prompt".repeat(100),
+        status: "done",
+        result: value,
+        resultPreview: "preview",
+      },
+    ],
     loops: [],
     agentCount: 1,
     runningCount: 0,
@@ -104,9 +113,11 @@ test("dashboard API preserves bounded semantic trace fields for renderer consump
   const app = await server();
   const run = workflowRunRegistry.start(traceSnapshot());
 
-  const res = await fetch(`http://127.0.0.1:${app.port}/api/runs/${encodeURIComponent(run.runId)}?token=${encodeURIComponent(app.token)}`);
+  const res = await fetch(
+    `http://127.0.0.1:${app.port}/api/runs/${encodeURIComponent(run.runId)}?token=${encodeURIComponent(app.token)}`,
+  );
   assert.equal(res.status, 200);
-  const body = await res.json() as any;
+  const body = (await res.json()) as any;
   const agent = body.run.snapshot.agents[0];
 
   assert.equal(agent.model, "dummy-rule-stream");
@@ -115,7 +126,10 @@ test("dashboard API preserves bounded semantic trace fields for renderer consump
   assert.equal(agent.sessionText, "Reading the file.");
   assert.equal(agent.thinkingText, "Need to inspect first.");
   assert.equal(agent.activeTools[0].argsPreview, JSON.stringify({ path: "README.md", offset: 0, limit: 20 }));
-  assert.equal(agent.completedTools[0].resultPreview, JSON.stringify({ content: [{ type: "text", text: "Readable file body" }] }));
+  assert.equal(
+    agent.completedTools[0].resultPreview,
+    JSON.stringify({ content: [{ type: "text", text: "Readable file body" }] }),
+  );
   assert.equal(agent.notices[0].type, "turn_start");
 });
 
@@ -125,12 +139,14 @@ test("dashboard API returns sanitized runs and single-run 404", async () => {
 
   const list = await fetch(`http://127.0.0.1:${app.port}/api/runs?token=${encodeURIComponent(app.token)}`);
   assert.equal(list.status, 200);
-  const body = await list.json() as any;
+  const body = (await list.json()) as any;
   assert.ok(body.runs.some((item: any) => item.runId === run.runId && item.snapshot.name === "dashboard_api"));
 
-  const one = await fetch(`http://127.0.0.1:${app.port}/api/runs/${encodeURIComponent(run.runId)}?token=${encodeURIComponent(app.token)}`);
+  const one = await fetch(
+    `http://127.0.0.1:${app.port}/api/runs/${encodeURIComponent(run.runId)}?token=${encodeURIComponent(app.token)}`,
+  );
   assert.equal(one.status, 200);
-  const oneBody = await one.json() as any;
+  const oneBody = (await one.json()) as any;
   assert.equal(oneBody.run.runId, run.runId);
   assert.match(oneBody.run.snapshot.agents[0].prompt, /preview truncated/);
 
@@ -141,10 +157,14 @@ test("dashboard API returns sanitized runs and single-run 404", async () => {
 test("dashboard API caps large and deep values", async () => {
   const app = await server();
   const deep = { a: { b: { c: { d: { e: "too deep" } } } } };
-  const run = workflowRunRegistry.start(snapshot("dashboard_limits", { text: "x".repeat(25000), deep, many: Array.from({ length: 250 }, (_, i) => i) }));
-  const res = await fetch(`http://127.0.0.1:${app.port}/api/runs/${encodeURIComponent(run.runId)}?token=${encodeURIComponent(app.token)}`);
+  const run = workflowRunRegistry.start(
+    snapshot("dashboard_limits", { text: "x".repeat(25000), deep, many: Array.from({ length: 250 }, (_, i) => i) }),
+  );
+  const res = await fetch(
+    `http://127.0.0.1:${app.port}/api/runs/${encodeURIComponent(run.runId)}?token=${encodeURIComponent(app.token)}`,
+  );
   assert.equal(res.status, 200);
-  const body = await res.json() as any;
+  const body = (await res.json()) as any;
   assert.match(body.run.snapshot.result.text, /preview truncated|truncated/);
   assert.equal(body.run.snapshot.result.many.length, 200);
   assert.deepEqual(body.run.snapshot.result.deep.a.b.c.d, { e: "too deep" });
