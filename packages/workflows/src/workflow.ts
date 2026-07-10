@@ -27,6 +27,13 @@ export interface WorkflowMetaPhase {
   model?: string;
 }
 
+/**
+ * The thinking-level vocabulary supported by this package's resolved Pi SDK dependency.
+ * Keep this in sync with the dependency before accepting additional levels.
+ */
+export const WORKFLOW_THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh"] as const;
+export type WorkflowThinkingLevel = (typeof WORKFLOW_THINKING_LEVELS)[number];
+
 export interface WorkflowDurableLoopMeta {
   stateVersion: string;
   stateSchema: unknown;
@@ -123,7 +130,12 @@ export interface AgentOptions<TSchemaDef extends TSchema | undefined = TSchema |
   phase?: string;
   key?: string;
   schema?: TSchemaDef;
+  /** Requested Pi/CLI-compatible model reference. Session enforcement begins in Phase 1. */
   model?: string;
+  /** Optional descriptive orchestration label; the generic runtime does not infer profile semantics. */
+  executionProfile?: string;
+  /** Requested Pi thinking level. Session enforcement begins in Phase 1. */
+  thinkingLevel?: WorkflowThinkingLevel;
   mode?: AgentToolMode;
   reuse?: AgentReuseMode;
   isolation?: "worktree";
@@ -811,6 +823,20 @@ function optionalString(value: unknown, name: string): string | undefined {
   return requireString(value, name);
 }
 
+function optionalNonEmptyString(value: unknown, name: string): string | undefined {
+  const text = optionalString(value, name);
+  if (text !== undefined && !text.trim()) throw new TypeError(`${name} must be a non-empty string`);
+  return text;
+}
+
+function normalizeWorkflowThinkingLevel(value: unknown): WorkflowThinkingLevel | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value === "string" && (WORKFLOW_THINKING_LEVELS as readonly string[]).includes(value)) {
+    return value as WorkflowThinkingLevel;
+  }
+  throw new TypeError(`agent thinkingLevel must be one of: ${WORKFLOW_THINKING_LEVELS.join(", ")}`);
+}
+
 function normalizeAgentOptions(value: unknown): AgentOptions {
   if (!value || typeof value !== "object") throw new TypeError("agent options must be an object");
   const options = value as AgentOptions;
@@ -820,6 +846,8 @@ function normalizeAgentOptions(value: unknown): AgentOptions {
     phase: optionalString(options.phase, "agent phase"),
     key: optionalString(options.key, "agent key"),
     model: optionalString(options.model, "agent model"),
+    executionProfile: optionalNonEmptyString(options.executionProfile, "agent executionProfile"),
+    thinkingLevel: normalizeWorkflowThinkingLevel(options.thinkingLevel),
     mode: normalizeAgentMode(options.mode),
     reuse: normalizeAgentReuse(options.reuse),
     isolation: options.isolation,

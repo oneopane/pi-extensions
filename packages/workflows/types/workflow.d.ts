@@ -50,8 +50,12 @@ declare global {
     reuse?: AgentReuseMode;
     /** JSON Schema for structured output. When present, the returned value is typed as unknown unless you provide a generic. */
     schema?: TSchema;
-    /** Requested model name. Currently passed as subagent guidance. */
+    /** Requested Pi/CLI-compatible model reference. It remains guidance until Phase 1 session enforcement. */
     model?: string;
+    /** Optional descriptive orchestration label. The generic runtime does not infer profile semantics. */
+    executionProfile?: string;
+    /** Requested Pi thinking level supported by the package-resolved SDK. Session enforcement begins in Phase 1. */
+    thinkingLevel?: WorkflowThinkingLevel;
     /** Requested isolation mode. */
     isolation?: "worktree";
     /** Requested subagent role/type. */
@@ -126,6 +130,8 @@ declare global {
 
   type AgentToolMode = "read" | "verify" | "write";
   type AgentReuseMode = "off" | "auto" | "required";
+  /** Pi SDK 0.78.0 vocabulary; `max` is unsupported until the peer dependency is upgraded. */
+  type WorkflowThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh";
   type LoopStatus = "running" | "complete" | "blocked" | "failed";
 
   interface LoopPolicy {

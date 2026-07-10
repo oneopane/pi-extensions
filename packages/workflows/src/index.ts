@@ -61,7 +61,8 @@ export type {
   WorkflowMetaPhase,
   WorkflowRunOptions,
   WorkflowRunResult,
+  WorkflowThinkingLevel,
 } from "./workflow.js";
-export { parseWorkflowScript, runWorkflow } from "./workflow.js";
+export { parseWorkflowScript, runWorkflow, WORKFLOW_THINKING_LEVELS } from "./workflow.js";
 export type { WorkflowToolInput, WorkflowToolOptions } from "./workflow-tool.js";
 export { createWorkflowTool } from "./workflow-tool.js";

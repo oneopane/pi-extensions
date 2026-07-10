@@ -3,7 +3,7 @@ import { mkdtemp } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
-import { runWorkflow } from "../src/workflow.js";
+import { runWorkflow, WORKFLOW_THINKING_LEVELS } from "../src/workflow.js";
 
 const fakeAgent = {
   async run(prompt: string): Promise<string> {
@@ -341,6 +341,67 @@ return { ok: true }
       ),
     /requires mode: 'read'/,
   );
+});
+
+test("runWorkflow validates the staged thinking-level contract and preserves legacy calls", async () => {
+  const accepted: string[] = [];
+  for (const thinkingLevel of WORKFLOW_THINKING_LEVELS) {
+    const result = await runWorkflow(
+      `export const meta = { name: 'thinking_${thinkingLevel}', description: 'validate thinking' }
+const value = await agent('scan', { label: 'scan', thinkingLevel: '${thinkingLevel}' })
+return { value }
+`,
+      {
+        agent: {
+          async run(): Promise<string> {
+            accepted.push(thinkingLevel);
+            return "ok";
+          },
+        },
+      },
+    );
+    assert.equal((result.result as { value: string }).value, "ok");
+  }
+  assert.deepEqual(accepted, [...WORKFLOW_THINKING_LEVELS]);
+
+  let legacyInstructions = "";
+  const legacy = await runWorkflow(
+    `export const meta = { name: 'legacy_execution_options', description: 'keep old scripts valid' }
+const value = await agent('scan', { label: 'scan', model: 'openai/gpt-5.6-sol' })
+return { value }
+`,
+    {
+      agent: {
+        async run(_prompt: string, options: { instructions?: string }): Promise<string> {
+          legacyInstructions = options.instructions ?? "";
+          return "legacy";
+        },
+      },
+    },
+  );
+  assert.equal((legacy.result as { value: string }).value, "legacy");
+  assert.match(legacyInstructions, /Requested model: openai\/gpt-5\.6-sol/);
+
+  let invalidCalls = 0;
+  await assert.rejects(
+    () =>
+      runWorkflow(
+        `export const meta = { name: 'invalid_thinking', description: 'reject unsupported thinking' }
+await agent('scan', { label: 'scan', thinkingLevel: 'max' })
+return { ok: true }
+`,
+        {
+          agent: {
+            async run(): Promise<string> {
+              invalidCalls++;
+              return "unexpected";
+            },
+          },
+        },
+      ),
+    /agent thinkingLevel must be one of: off, minimal, low, medium, high, xhigh/,
+  );
+  assert.equal(invalidCalls, 0);
 });
 
 test("runWorkflow passes read-mode tools when direct agent mode is specified", async () => {
