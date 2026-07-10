@@ -35,15 +35,19 @@ Do not start implementation work. Your job is to create or update the requested 
 4. Include a "Before starting" reading list of required docs, spike records, source files, or plans.
 5. State the architectural/product claim the plan is meant to prove, using a block quote when helpful.
 6. Include an "Agent execution rules" section. At minimum:
-   - execute file-changing implementation steps in dependency order unless dependencies explicitly allow parallel work;
+   - state that implementation should be run through phase-scoped workflows when the plan will be consumed by `/workflow-implement-plan`;
+   - state that the primary agent/session is the orchestrator: it launches workflows, reviews phase reports, asks for approvals, performs phase-level Jujutsu commits after validation, and decides whether to continue or stop;
+   - state that substantive work happens inside workflows: research, file edits, validation, review, failure analysis, repair loops, and synthesis;
+   - execute file-changing implementation steps in dependency order within each phase unless dependencies explicitly allow parallel work;
    - parallelize only read-only research, review, validation analysis, or implementation steps with explicitly disjoint edit scopes;
-   - do not begin a dependent step until prerequisite acceptance criteria pass or are explicitly deferred;
+   - do not begin a dependent step or phase until prerequisite acceptance criteria pass or are explicitly deferred;
    - after each step, run validation, update relevant docs when status/risk/milestone distance changes, add spike/decision records for architectural decisions, and inspect `jj status`;
-   - do not commit unless explicitly asked;
-   - stop if validation fails and report the failure before continuing.
-7. Include a "Ground rule for every step" section with validation commands and documentation-update expectations appropriate for this repo.
+   - after each phase passes validation, have the primary orchestrator inspect `jj status`, review the diff, commit the phase with Jujutsu, and start the next phase from a clean/fresh working change;
+   - do not let workflow subagents commit, do not commit mid-phase, and do not move to the next phase before the current phase is validated and committed;
+   - stop if validation fails after the planned repair loop and report the failure before continuing.
+7. Include a "Ground rule for every step and phase" section with validation commands, documentation-update expectations, independent validation-agent expectations, repair-loop expectations, phase report expectations, and Jujutsu phase-commit expectations appropriate for this repo.
 8. Include a "Confirmed implementation decisions" section when decisions are known; otherwise include a short "Open decisions to resolve first" section.
-9. Include a "Forbidden shortcuts" section listing specific shortcuts agents must not take.
+9. Include a "Forbidden shortcuts" section listing specific shortcuts agents must not take, including workflow subagents committing, skipping independent validation, or collapsing all phases into one unreviewable implementation run.
 10. Include a resumable "Step checklist" table with columns:
     - `Step`
     - `Objective ID`
@@ -52,13 +56,20 @@ Do not start implementation work. Your job is to create or update the requested 
     - `Parallel safe?`
     - `Edit scope`
     - `Primary outputs`
-11. Group steps under phase headings when useful, for example:
+11. Include a mandatory `## Phase execution groups` section designed for `/workflow-implement-plan`. It must contain a table with columns:
+    - `Phase`
+    - `Steps`
+    - `Workflow role`
+    - `Commit gate`
+    - `Suggested commit message`
+    Each phase should group related dependent steps into one workflow-sized unit. The phase description must state that the phase workflow implements the phase, invokes an independent validation agent, loops through repair if validation fails, and returns a phase report. The primary orchestrator then performs the Jujutsu commit before launching the next phase.
+12. Group numbered steps under phase headings. Use explicit phase headings even for small plans, for example:
     - `## Phase 0 — Baseline and decisions`
     - `## Phase 1 — Contracts and storage`
     - `## Phase 2 — Services`
     - `## Phase 3 — Client/UI`
     - `## Phase 4 — E2E and acceptance`
-12. Use numbered implementation steps with this exact structure:
+13. Use numbered implementation steps with this exact structure:
     - `# Step N — Title`
     - `## Objective ID`
     - `## Description`
@@ -72,9 +83,9 @@ Do not start implementation work. Your job is to create or update the requested 
     - `## Acceptance criteria`
     - `## Stop conditions`
     - `## Validation evidence`
-13. Make each step independently reviewable and ordered so earlier steps de-risk later steps.
-14. For each step, name concrete files/modules/docs to read or edit when known.
-15. Include validation expectations in acceptance criteria and validation evidence, usually `bun run typecheck` and `bun run test` unless the repo context says otherwise.
+14. Make each step independently reviewable and ordered so earlier steps de-risk later steps.
+15. For each step, name concrete files/modules/docs to read or edit when known.
+16. Include validation expectations in acceptance criteria and validation evidence, usually `bun run typecheck` and `bun run test` unless the repo context says otherwise.
 
 ## Dynamic workflow metadata
 
@@ -83,6 +94,8 @@ Include a top-level `## Dynamic workflow metadata` section designed for conversi
 - `execution-mode`: choose one of `sequential-implementation`, `sequential-implementation-with-parallel-research`, `parallel-readonly-analysis`, or `parallel-disjoint-implementation`.
 - `recommended-workflow-name`: snake_case workflow name.
 - `requires-approval-before-execution`: `true` unless the user explicitly authorized implementation.
+- `phase-execution-model`: describe the intended `/workflow-implement-plan` runtime model, normally `one workflow per phase, with implementation agent(s), independent validation agent(s), repair loop, phase report, and primary-orchestrator Jujutsu commit before the next phase`.
+- `phase-groups`: bullet list mapping each phase to objective IDs or step numbers.
 - `parallel-safe-work`: bullet list of work categories or objective IDs that may run concurrently.
 - `parallel-unsafe-work`: bullet list of work categories or objective IDs that must be serialized.
 - `global-validation`: commands to run at the end.
@@ -103,16 +116,20 @@ Include `### Workflow objective manifest` under `## Dynamic workflow metadata` a
 Include `### Workflow conversion notes` with guidance for `/workflow-from-plan`:
 
 - what should become the initial manifest-extraction subagent;
+- how to split the plan into phase workflow runs for `/workflow-implement-plan`;
 - what can be researched with `parallel(...)`;
-- what must be implemented with a sequential `for ... of` loop;
+- what must be implemented with a sequential `for ... of` loop inside each phase workflow;
+- what the independent validation subagent must check for each phase;
+- when the repair loop should run and when it should stop;
 - what final synthesis/validation agent must check;
+- that workflow subagents must not commit and that Jujutsu commits are performed only by the primary orchestrator after successful phase validation;
 - whether the resulting workflow should write files or only produce a script for review.
 
 ## Ralph workflow metadata
 
 Include a top-level `## Ralph workflow metadata` section for plans that may be processed by Ralph Wiggum v3. This section is a human-readable export aid; Ralph v3 canonical state is structured JSON under `.ralph/<work-id>/`, not parsed Markdown.
 
-Include `### Suggested workflow config` with `mode: research-plan-execute`, approval policy, fresh-session execution expectation, and max-iteration/checkpoint guidance when useful.
+Include `### Suggested workflow config` with `mode: research-plan-execute`, approval policy, fresh-session execution expectation, phase checkpoint guidance, phase commit policy, and max-iteration/checkpoint guidance when useful.
 
 Assign stable unique objective IDs for every implementation step/subtask. Prefer lowercase kebab-case IDs such as `step-3-storage-schema` that will not change if wording is lightly edited.
 
