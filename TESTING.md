@@ -66,6 +66,7 @@ bun run test:fs-axi
 bun run test:lsp-axi
 bun run test:zigdoc-axi
 bun run test:process-axi
+bun run test:python-axi
 bun run test:web-axi
 bun run test:literature-axi
 bun run test:workspace-axi
@@ -98,6 +99,8 @@ bun run typecheck:zigdoc-axi
 bun run typecheck:test:zigdoc-axi
 bun run typecheck:process-axi
 bun run typecheck:test:process-axi
+bun run typecheck:python-axi
+bun run typecheck:test:python-axi
 bun run typecheck:web-axi
 bun run typecheck:test:web-axi
 bun run typecheck:literature-axi
@@ -243,6 +246,7 @@ bash scripts/check-generated-artifacts.sh
 | LSP AXI tool | lsp-axi tests + shared lsp-axi typecheck + `typecheck:lsp-axi` + `typecheck:shared` |
 | Zigdoc AXI tool | zigdoc-axi tests + shared zigdoc-axi typecheck + `typecheck:zigdoc-axi` + `typecheck:shared` |
 | Process AXI tool | process-axi tests + shared process-axi test + `typecheck:process-axi` + `typecheck:shared` |
+| Python AXI tool | python-axi tests + `typecheck:python-axi` + `typecheck:test:python-axi` + `typecheck:shared` |
 | Web AXI tool | web-axi tests + shared web-axi test + `typecheck:web-axi` + `typecheck:shared` |
 | Literature AXI tool | literature-axi tests + shared literature-axi typecheck + `typecheck:literature-axi` + `typecheck:shared` |
 | Workspace AXI tool | workspace-axi tests + shared workspace-axi test + `typecheck:workspace-axi` + `typecheck:shared` |

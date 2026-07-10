@@ -20,6 +20,7 @@
   - `packages/lsp-axi/index.ts`
   - `packages/zigdoc-axi/index.ts`
   - `packages/process-axi/index.ts`
+  - `packages/python-axi/index.ts`
   - `packages/web-axi/index.ts`
   - `packages/literature-axi/index.ts`
   - `packages/workspace-axi/index.ts`
@@ -59,6 +60,7 @@ Before editing:
 | `lsp-axi` | Safe bounded read-only Language Server Protocol semantic inspection tools | `packages/lsp-axi/AGENTS.md` |
 | `zigdoc-axi` | Safe bounded read-only Zig documentation lookup tools | `packages/zigdoc-axi/AGENTS.md` |
 | `process-axi` | Safe local process checks and managed detached jobs | `packages/process-axi/AGENTS.md` |
+| `python-axi` | Ergonomic uv-backed one-off Python execution and failure recovery | `packages/python-axi/AGENTS.md` |
 | `web-axi` | Safe bounded public web read/search/crawl AXI tools | `packages/web-axi/AGENTS.md` |
 | `literature-axi` | Safe scholarly search, paper lookup, arXiv HTML reading, and source download AXI tools | `packages/literature-axi/AGENTS.md` |
 | `workspace-axi` | Safe workspace detection, check recipes, and package plans | `packages/workspace-axi/AGENTS.md` |

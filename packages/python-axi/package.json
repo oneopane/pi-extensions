@@ -1,0 +1,28 @@
+{
+  "name": "@oneopane/pi-python-axi",
+  "version": "0.1.0",
+  "description": "Ergonomic uv-backed one-off Python execution for Pi agents.",
+  "type": "module",
+  "keywords": ["pi-package", "pi-extension", "python", "uv", "axi"],
+  "license": "MIT",
+  "private": true,
+  "files": ["index.ts", "README.md", "LICENSE"],
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "bun test test"
+  },
+  "dependencies": {
+    "@earendil-works/pi-ai": "0.74.1",
+    "@earendil-works/pi-coding-agent": "0.74.1",
+    "@oneopane/shared": "workspace:*",
+    "typebox": "^1.1.24"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-ai": "*",
+    "@earendil-works/pi-coding-agent": "*",
+    "typebox": "*"
+  },
+  "pi": {
+    "extensions": ["./index.ts"]
+  }
+}
