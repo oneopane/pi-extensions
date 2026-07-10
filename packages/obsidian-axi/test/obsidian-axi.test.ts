@@ -38,6 +38,17 @@ describe("vault-relative and heading refs", () => {
 });
 
 describe("repo-local vault resolution", () => {
+	test("does not infer a vault from a .obsidian marker or application config", () => {
+		const project = mkdtempSync(join(tmpdir(), "obsidian-axi-unconfigured-"));
+		try {
+			mkdirSync(join(project, ".obsidian"));
+			expect(__testing.findActiveVault(project, {})).toBeUndefined();
+			expect(__testing.findActiveVault(project, { PI_OBSIDIAN_VAULT_ID: "configured", PI_OBSIDIAN_VAULT_PATH: root })).toEqual({ id: "configured", path: realpathSync(root) });
+		} finally {
+			rmSync(project, { recursive: true, force: true });
+		}
+	});
+
 	test("resolves .agent/project.json docs symlink to canonical vault realpath", () => {
 		const project = mkdtempSync(join(tmpdir(), "obsidian-axi-project-"));
 		try {

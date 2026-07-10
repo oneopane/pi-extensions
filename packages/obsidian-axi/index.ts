@@ -2,7 +2,7 @@ import { spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import { basename, dirname, join, relative, resolve } from "node:path";
 
 import { keyHint, type ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { average, compactValue, countBy, formatCounts, isRecord, lineCount, numericValues, percentile, readJsonlRecords, recordNumber, recordString, rotateJsonlIfNeeded as rotateJsonlFileIfNeeded, shortHash, stringStats, wordCount } from "@oneopane/shared/metrics";
@@ -35,13 +35,6 @@ const USAGE_MAX_PENDING_SUGGESTIONS = 100;
 const USAGE_SUGGESTION_EXPIRE_CALLS = 20;
 const USAGE_SUGGESTION_EXPIRE_MS = 30 * 60 * 1000;
 const USAGE_MAX_RECENT_CALLS = 80;
-
-function obsidianConfigPath(): string {
-	const home = homedir();
-	if (process.platform === "darwin") return join(home, "Library/Application Support/obsidian/obsidian.json");
-	if (process.platform === "win32") return join(process.env.APPDATA ?? join(home, "AppData/Roaming"), "obsidian/obsidian.json");
-	return join(home, ".config/obsidian/obsidian.json");
-}
 
 function expandHome(path: string): string {
 	return path.replace(/^~(?=$|\/)/, homedir());
@@ -76,24 +69,12 @@ function findRepoLocalVault(cwd = process.cwd()): VaultInfo | undefined {
 	return undefined;
 }
 
-function findActiveVault(cwd = process.cwd()): VaultInfo | undefined {
+function findActiveVault(cwd = process.cwd(), env: NodeJS.ProcessEnv = process.env): VaultInfo | undefined {
 	const repoVault = findRepoLocalVault(cwd);
 	if (repoVault) return repoVault;
-	const override = process.env.PI_OBSIDIAN_VAULT_ID;
-	if (override) {
-		const overridePath = process.env.PI_OBSIDIAN_VAULT_PATH;
-		if (overridePath) return normalizeVaultInfo({ id: override, path: overridePath });
-	}
-	const cfg = obsidianConfigPath();
-	if (!existsSync(cfg)) return undefined;
-	try {
-		const data = JSON.parse(readFileSync(cfg, "utf-8"));
-		const vaults: Record<string, { path: string; ts?: number; open?: boolean }> = data.vaults ?? {};
-		for (const [id, v] of Object.entries(vaults)) if (v.open) return normalizeVaultInfo({ id, path: v.path });
-		const entries = Object.entries(vaults).sort((a, b) => (b[1].ts ?? 0) - (a[1].ts ?? 0));
-		if (entries.length > 0) return normalizeVaultInfo({ id: entries[0][0], path: entries[0][1].path });
-	} catch {}
-	return undefined;
+	const id = env.PI_OBSIDIAN_VAULT_ID;
+	const path = env.PI_OBSIDIAN_VAULT_PATH;
+	return id && path ? normalizeVaultInfo({ id, path }) : undefined;
 }
 
 function obsidianBin(): string {
@@ -935,6 +916,11 @@ function suggestDocsCommitMessage(files: string[], topic?: string): string {
 	if (files.length === 1) return `docs: update ${files[0].replace(/\.md$/i, "").split("/").at(-1)?.toLowerCase() ?? "note"}`;
 	return "docs: update vault notes";
 }
+function obsidianStatusText(vault: VaultInfo): string {
+	const name = basename(vault.path) || vault.id;
+	return vault.id && vault.id !== name ? `Obsidian: ${name} (${vault.id})` : `Obsidian: ${name}`;
+}
+
 function formatDocsVcsReport(vault: VaultInfo, kind: "docs_vcs_status" | "docs_commit_plan", topic?: string, limit = DEFAULT_LIMIT): { text: string; details: Record<string, unknown> } {
 	const info = docsVcsInfo(vault);
 	if (info.vcs !== "jj") return { text: [`docs_vcs:`, `  repo: ${info.repo}`, `  vcs: ${info.vcs}`, `  supported: false`, `  note: docs commit planning currently supports jj vault repos`].join("\n"), details: { ...info, supported: false } };
@@ -947,12 +933,21 @@ function formatDocsVcsReport(vault: VaultInfo, kind: "docs_vcs_status" | "docs_c
 	return { text: [...base, `commit_plan:`, `  suggested_message: ${message}`, `commands:`, `  jj --repository ${JSON.stringify(info.repo)} diff`, `  jj --repository ${JSON.stringify(info.repo)} describe -m ${JSON.stringify(message)}`, `  jj --repository ${JSON.stringify(info.repo)} new`].join("\n"), details: { ...info, supported: true, statusOk: status.ok, current: log.text, changedFiles: files, suggestedMessage: message } };
 }
 
-export const __testing = { isVaultRelative, parseNoteRef, splitHeadingPath, findActiveVault, isInsideVault, isMutatingBash, invokesScriptInterpreter, isProtectedMutatingBash, commandTouchesVault, wikilinkRefs, headingLinkIssuesFromPage, headingPathFor, findHeadingPath, headingCandidates, resolveHeadingLink, expandHeadingLinkPlaceholders, pathTouchesForToolCall, formatPathTrajectoryStats, parseJjChangedFiles, suggestDocsCommitMessage, formatDocsVcsReport };
+export const __testing = { isVaultRelative, parseNoteRef, splitHeadingPath, findActiveVault, isInsideVault, isMutatingBash, invokesScriptInterpreter, isProtectedMutatingBash, commandTouchesVault, wikilinkRefs, headingLinkIssuesFromPage, headingPathFor, findHeadingPath, headingCandidates, resolveHeadingLink, expandHeadingLinkPlaceholders, pathTouchesForToolCall, formatPathTrajectoryStats, parseJjChangedFiles, suggestDocsCommitMessage, obsidianStatusText, formatDocsVcsReport };
 
 export default function obsidianAxiExtension(pi: ExtensionAPI) {
+	// Do not expose an Obsidian surface unless the user explicitly configured one.
+	// This prevents a nearby .obsidian directory or the desktop app's last-opened
+	// vault from silently changing the tools available to an unrelated project.
+	if (!findActiveVault()) return;
+
 	pi.on("session_start", (_event, ctx) => {
 		const vault = findActiveVault(ctx?.cwd ?? process.cwd());
-		if (!vault) return;
+		if (!vault) {
+			ctx.ui.setStatus("obsidian", undefined);
+			return;
+		}
+		ctx.ui.setStatus("obsidian", obsidianStatusText(vault));
 		let dashboard = "";
 		let dashboardStats: Record<string, unknown> = {};
 		try {
