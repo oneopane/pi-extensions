@@ -15,7 +15,8 @@ export type FsSearchMode = "content" | "path";
 export type FsInventoryMode = "list" | "tree" | "counts";
 export type FsInspectMode = "metadata" | "head" | "tail" | "range";
 export type FsEntryType = "file" | "dir" | "symlink" | "other";
-export type FsSearchEngine = "rg" | "fallback";
+export type FsSearchEngine = "fff" | "rg" | "fallback";
+export type FsSearchTotalRelation = "exact" | "lower-bound";
 export type FsMutateAction = "mkdir" | "remove" | "move" | "copy" | "touch";
 
 export interface FsContentMatch {
@@ -51,6 +52,8 @@ export interface FsSearchParams {
   includeHidden?: boolean;
   includeGenerated?: boolean;
   markdownOnly?: boolean;
+  /** Opaque continuation token understood only by the Pi-facing indexed backend. */
+  cursor?: string;
 }
 
 export interface FsSearchResult {
@@ -65,6 +68,16 @@ export interface FsSearchResult {
   items: Array<FsContentMatch | FsPathMatch>;
   truncated: boolean;
   engine: FsSearchEngine;
+  /** Number of rows returned in this page. Legacy direct callers may omit it. */
+  returned?: number;
+  /** Exact for rg/fallback corpus scans; lower-bound for bounded FFF pages. */
+  totalRelation?: FsSearchTotalRelation;
+  /** Whether a process-local continuation cursor is available. */
+  hasMore?: boolean;
+  /** Opaque process-local continuation token supplied by the lifecycle adapter. */
+  nextCursor?: string;
+  /** Why the Pi-facing adapter selected the deterministic fallback backend. */
+  fallbackReason?: string;
 }
 
 export interface FsInventoryParams {
@@ -523,6 +536,11 @@ function runPathSearch(params: FsSearchParams): FsSearchResult {
   };
 }
 
+/** Resolves and realpath-checks a content-search scope before a native backend sees it. */
+export function resolveFsSearchScope(root: string, path?: string): ReturnType<typeof resolveScopedRoot> {
+  return resolveExistingScope(root, path);
+}
+
 export function runFsSearch(params: FsSearchParams): FsSearchResult {
   const mode = params.mode ?? "content";
   if (mode === "path") return runPathSearch(params);
@@ -675,7 +693,9 @@ export function formatFsSearchResult(result: FsSearchResult, nextSteps: string[]
     `  mode: ${result.mode}`,
     ...(result.query !== undefined ? [`  query: ${result.query}`] : []),
     `  scope: ${result.scope}`,
-    `  total: ${result.total}`,
+    `  total: ${result.totalRelation === "lower-bound" ? `>=${result.total}` : result.total}`,
+    ...(result.returned !== undefined ? [`  returned: ${result.returned}`] : []),
+    ...(result.hasMore !== undefined ? [`  has_more: ${result.hasMore}`] : []),
     `  files: ${result.files}`,
     ...(result.mode === "path" ? [`  dirs: ${result.dirs}`] : []),
     `  engine: ${result.engine}`,
@@ -746,6 +766,8 @@ export function formatFsMutateResult(result: FsMutateResult, nextSteps: string[]
     ...result.notes.map((note) => `  ${note}`),
   ].join("\n") + formatNextSteps(nextSteps);
 }
+
+export { adaptFffContentPage, planFffContentSearch, type FsFffGrepMatch, type FsFffPageInput, type FsFffQueryPlan, type FsFffValidatedScope } from "./fff.js";
 
 export function classifyFsBashCommand(command: string): FsBashCommandClassification | undefined {
   const trimmed = command.trim();

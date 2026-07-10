@@ -4,10 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
+  adaptFffContentPage,
   classifyFsBashCommand,
   formatFsInventoryResult,
   formatFsSearchResult,
   isSafeRelativePath,
+  planFffContentSearch,
   resolveScopedRoot,
   runFsInspect,
   runFsInventory,
@@ -41,6 +43,32 @@ describe("fs-axi shared core", () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  test("plans only FFF-compatible content queries", () => {
+    expect(planFffContentSearch({ query: "needle", markdownOnly: true }, { relativePath: "src", kind: "dir" })).toMatchObject({
+      supported: true,
+      query: expect.stringContaining("src/ *.md"),
+      smartCase: true,
+    });
+    expect(planFffContentSearch({ query: "NEEDLE" }, { relativePath: "." })).toEqual({ supported: false, fallbackReason: "case-insensitive-uppercase-query" });
+    expect(planFffContentSearch({ query: "needle", includeHidden: true }, { relativePath: "." })).toEqual({ supported: false, fallbackReason: "hidden-files" });
+    expect(planFffContentSearch({ query: "needle" }, { relativePath: "src/space dir", kind: "dir" })).toEqual({ supported: false, fallbackReason: "scope-with-whitespace" });
+  });
+
+  test("adapts a bounded FFF page without claiming an exact total", () => {
+    const result = adaptFffContentPage({
+      root: "/tmp/root",
+      scope: "src",
+      query: "needle",
+      hasMore: true,
+      nextCursor: "opaque-token",
+      params: { maxChars: 200 },
+      matches: [{ relativePath: "src/main.ts", lineNumber: 8, lineContent: "needle()", contextBefore: ["before"], contextAfter: ["after"] }],
+    });
+    expect(result).toMatchObject({ engine: "fff", total: 1, totalRelation: "lower-bound", returned: 1, hasMore: true, nextCursor: "opaque-token", truncated: true });
+    expect(result.items[0]).toMatchObject({ path: "src/main.ts", line: 8, startLine: 7, endLine: 9, context: "7: before\n8: needle()\n9: after" });
+    expect(formatFsSearchResult(result)).toContain("total: >=1");
   });
 
   test("searches paths and inventories while ignoring generated dirs", () => {

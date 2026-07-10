@@ -1,5 +1,8 @@
+import { createHash } from "node:crypto";
+import { lstatSync } from "node:fs";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import {
+  adaptFffContentPage,
   classifyFsBashCommand,
   formatFsInspectResult,
   formatFsInventoryResult,
@@ -7,6 +10,8 @@ import {
   formatFsSearchResult,
   runFsInspect,
   runFsInventory,
+  planFffContentSearch,
+  resolveFsSearchScope,
   runFsMutate,
   runFsSearch,
   type FsInspectParams,
@@ -16,6 +21,7 @@ import {
 } from "@oneopane/shared/fs-axi";
 import { okText } from "@oneopane/shared/axi";
 import { Type } from "typebox";
+import { FffSearchError, FffSearchManager, type FffFinder, type FffFinderFactory, type FffResult } from "./fff-search.js";
 
 type ToolCtx = { cwd?: string } | undefined;
 type FsSearchToolParams = Omit<FsSearchParams, "root">;
@@ -39,6 +45,21 @@ function quote(value: string): string {
 function searchNext(result: ReturnType<typeof runFsSearch>, p: FsSearchToolParams): string[] {
   const first = result.items[0];
   const steps: string[] = [];
+  if (result.hasMore && result.nextCursor && p.query) {
+    const optional = [
+      p.path ? `path:"${quote(p.path)}"` : undefined,
+      p.regex ? "regex:true" : undefined,
+      p.caseSensitive !== undefined ? `caseSensitive:${p.caseSensitive}` : undefined,
+      p.fileGlob ? `fileGlob:"${quote(p.fileGlob)}"` : undefined,
+      p.markdownOnly ? "markdownOnly:true" : undefined,
+      p.includeHidden !== undefined ? `includeHidden:${p.includeHidden}` : undefined,
+      p.includeGenerated !== undefined ? `includeGenerated:${p.includeGenerated}` : undefined,
+      p.before !== undefined ? `before:${p.before}` : undefined,
+      p.after !== undefined ? `after:${p.after}` : undefined,
+      `limit:${p.limit ?? 50}`,
+    ].filter(Boolean).join(",");
+    steps.push(`fs_search({query:"${quote(p.query)}",mode:"content",cursor:"${quote(result.nextCursor)}",${optional}})`);
+  }
   if (first && "line" in first) steps.push(`fs_inspect({path:"${quote(first.path)}",mode:"range",startLine:${Math.max(1, first.line - 5)},lines:20})`);
   if (first && !("line" in first)) {
     if (first.type === "dir") steps.push(`fs_inventory({path:"${quote(first.path)}",mode:"list",depth:2})`);
@@ -46,6 +67,25 @@ function searchNext(result: ReturnType<typeof runFsSearch>, p: FsSearchToolParam
   }
   if (p.mode !== "path" && p.query && !p.regex) steps.push(`fs_search({query:"${quote(p.query)}",mode:"content",regex:true,limit:${p.limit ?? 50}})`);
   return steps.slice(0, 3);
+}
+
+function fallbackContentSearch(root: string, p: FsSearchToolParams, fallbackReason: string) {
+  if (p.cursor) throw new Error("FFF cursor continuation is unavailable; rerun fs_search without cursor to start a new search.");
+  return { ...runFsSearch({ root, ...p, includeHidden: p.includeHidden ?? false }), fallbackReason };
+}
+
+function pageLimit(value: number | undefined): number {
+  if (value === undefined) return 50;
+  if (!Number.isFinite(value) || value < 1) throw new Error("limit must be a positive finite number for indexed content search.");
+  return Math.min(Math.floor(value), 500);
+}
+
+function scopeKind(path: string): "file" | "dir" | undefined {
+  try { return lstatSync(path).isFile() ? "file" : "dir"; } catch { return undefined; }
+}
+
+function queryFingerprint(root: string, query: string, p: FsSearchToolParams): string {
+  return createHash("sha256").update(JSON.stringify({ root, query, regex: p.regex === true, caseSensitive: p.caseSensitive, path: p.path ?? ".", fileGlob: p.fileGlob, markdownOnly: p.markdownOnly === true, includeHidden: p.includeHidden === true, includeGenerated: p.includeGenerated === true, before: p.before ?? 0, after: p.after ?? 0 })).digest("hex");
 }
 
 function inventoryNext(result: ReturnType<typeof runFsInventory>): string[] {
@@ -59,6 +99,49 @@ function inventoryNext(result: ReturnType<typeof runFsInventory>): string[] {
 }
 
 export default function registerFsAxi(pi: ExtensionAPI) {
+  let manager: FffSearchManager | undefined;
+  let managerPromise: Promise<FffSearchManager> | undefined;
+
+  async function getManager(): Promise<FffSearchManager> {
+    if (manager) return manager;
+    if (!managerPromise) {
+      managerPromise = import("@ff-labs/fff-node").then((sdk) => {
+        const factory: FffFinderFactory = {
+          create: (options) => sdk.FileFinder.create(options) as FffResult<FffFinder>,
+        };
+        manager = new FffSearchManager(factory);
+        return manager;
+      }).finally(() => { managerPromise = undefined; });
+    }
+    return managerPromise;
+  }
+
+  async function runIndexedContentSearch(root: string, p: FsSearchToolParams, signal?: AbortSignal) {
+    const scoped = resolveFsSearchScope(root, p.path);
+    const plan = planFffContentSearch(p, { relativePath: scoped.scopeRel, kind: scopeKind(scoped.scopeAbs) });
+    if (!plan.supported || !plan.query) return fallbackContentSearch(root, p, plan.fallbackReason ?? "unsupported-fff-query");
+    const fingerprint = queryFingerprint(scoped.root, plan.query, p);
+    try {
+      const page = await (await getManager()).search({
+        root: scoped.root,
+        fingerprint,
+        query: plan.query,
+        options: { mode: p.regex ? "regex" : "plain", smartCase: plan.smartCase!, beforeContext: plan.beforeContext!, afterContext: plan.afterContext!, pageSize: pageLimit(p.limit) },
+        cursor: p.cursor,
+      }, signal);
+      return adaptFffContentPage({ root: scoped.root, scope: scoped.scopeRel, query: p.query?.trim() ?? "", matches: page.items, hasMore: page.hasMore, nextCursor: page.nextCursor, params: p });
+    } catch (error) {
+      if (p.cursor) throw error;
+      const reason = error instanceof FffSearchError ? error.code : "native-unavailable";
+      return fallbackContentSearch(root, p, reason);
+    }
+  }
+
+  pi.on("session_start", (_event, ctx) => {
+    void getManager().then((instance) => instance.warm(rootFrom(ctx))).catch(() => undefined);
+  });
+  pi.on("session_shutdown", () => { manager?.destroy(); manager = undefined; managerPromise = undefined; });
+
   pi.on("tool_call", (event, ctx) => {
     if (event.toolName !== "bash") return undefined;
     const command = typeof event.input?.command === "string" ? event.input.command : "";
@@ -93,11 +176,15 @@ export default function registerFsAxi(pi: ExtensionAPI) {
       maxChars: MaxChars,
       full: Full,
       depth: Type.Optional(Type.Number()),
-      includeHidden: Type.Optional(Type.Boolean()),
+      includeHidden: Type.Optional(Type.Boolean({ description: "Defaults to false so indexed FFF content search can be primary. Pass true for exact hidden-file fallback search." })),
       includeGenerated: Type.Optional(Type.Boolean()),
+      cursor: Type.Optional(Type.String({ description: "Opaque continuation token from a prior FFF-backed content-search page." })),
     }),
-    execute: async (_id: string, p: FsSearchToolParams, _signal, _onUpdate, ctx) => {
-      const result = runFsSearch({ root: rootFrom(ctx), ...p });
+    execute: async (_id: string, p: FsSearchToolParams, signal, _onUpdate, ctx) => {
+      const root = rootFrom(ctx);
+      const result = (p.mode ?? "content") === "path"
+        ? runFsSearch({ root, ...p })
+        : await runIndexedContentSearch(root, p, signal);
       return okText(formatFsSearchResult(result, searchNext(result, p)), { ...result });
     },
   });

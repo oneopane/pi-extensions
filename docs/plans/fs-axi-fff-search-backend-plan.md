@@ -1,6 +1,6 @@
 ---
 plan: FFF-backed content search for fs-axi
-status: proposed
+status: implemented-with-known-validation-exceptions
 owner: unassigned
 last-updated: 2026-07-10
 validation: deterministic shared/fs-axi contract tests, fake-finder lifecycle tests, opt-in native FFF fixture smoke and repeated-search benchmark, package typechecks/tests, root typecheck/test, and generated-artifact hygiene
@@ -115,7 +115,7 @@ Remains a direct consumer of the existing shared `runFsSearch()` implementation 
 7. **Cursor pagination replaces fake exact totals.** FFF pages expose `hasMore` and an opaque cursor. Existing numeric totals must be labeled exact or lower-bound; output must not present the returned page size as an exact corpus total.
 8. **Cursors are process/session-local and bounded.** Tokens bind to the workspace root and normalized query parameters, expire through bounded eviction/teardown, and cannot be mixed across queries or roots.
 9. **Fallback remains first-class.** Native absence, init failure, timeout, or unsupported semantics fall back only when doing so preserves the requested operation; cursor continuation fails clearly rather than silently restarting with `rg`.
-10. **Preserve current public search semantics by default.** Safe scoped paths, explicit regex mode, default case-insensitive behavior, `caseSensitive:true`, context, `fileGlob`, limits, clipping, hidden/generated policy, and definitive empty states remain unless Phase 0 proves an exact behavior impossible. Unsupported combinations use fallback rather than an undocumented semantic change.
+10. **FFF-compatible hidden-file default approved.** `fs_search mode="content"` now defaults `includeHidden` to `false` so FFF can be primary. Callers that explicitly request `includeHidden:true` use the exact existing `rg`/TypeScript backend and disclose the fallback. Safe scoped paths, explicit regex mode, default case-insensitive behavior, `caseSensitive:true`, context, `fileGlob`, limits, clipping, generated policy, and definitive empty states remain unchanged; other unsupported combinations use fallback.
 11. **FFF ordering is accepted and disclosed.** FFF may order files by its native modification/frecency logic while preserving source-line order within each file. No TypeScript-side resort should erase the engine's relevance order.
 12. **No persistent frecency/history in milestone one.** Do not configure database paths. This limits statefulness while preserving FFF's index and modification-based ordering.
 13. **Supported roots remain conservative.** Do not opt into filesystem-root or home-directory indexing by default. Use fallback or an explicit future configuration for those roots.
