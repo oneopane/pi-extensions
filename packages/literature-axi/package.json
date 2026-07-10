@@ -1,0 +1,21 @@
+{
+  "name": "@oneopane/pi-literature-axi",
+  "version": "0.1.0",
+  "description": "AXI-style Pi tools for scholarly literature search, arXiv reading, and source inspection.",
+  "type": "module",
+  "keywords": ["pi-package", "pi-extension", "literature", "scholar", "arxiv", "semantic-scholar", "openalex", "crossref", "axi"],
+  "license": "MIT",
+  "private": true,
+  "files": ["index.ts", "README.md", "LICENSE"],
+  "scripts": { "typecheck": "tsc -p tsconfig.json --noEmit", "test": "bun test test" },
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "0.74.1",
+    "@oneopane/shared": "workspace:*",
+    "typebox": "^1.1.24"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-coding-agent": "*",
+    "typebox": "*"
+  },
+  "pi": { "extensions": ["./index.ts"] }
+}

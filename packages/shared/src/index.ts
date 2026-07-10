@@ -9,5 +9,6 @@ export * as metrics from "./metrics/index";
 export * as fsAxi from "./fs-axi/index";
 export * as processAxi from "./process-axi/index";
 export * as webAxi from "./web-axi/index";
+export * as literatureAxi from "./literature-axi/index";
 export * as workspaceAxi from "./workspace-axi/index";
 export * as sessionAxi from "./session-axi/index";

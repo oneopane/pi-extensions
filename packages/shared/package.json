@@ -23,6 +23,7 @@
     "./lsp-axi": "./src/lsp-axi/index.ts",
     "./process-axi": "./src/process-axi/index.ts",
     "./web-axi": "./src/web-axi/index.ts",
+    "./literature-axi": "./src/literature-axi/index.ts",
     "./workspace-axi": "./src/workspace-axi/index.ts",
     "./session-axi": "./src/session-axi/index.ts",
     "./zigdoc-axi": "./src/zigdoc-axi/index.ts"
