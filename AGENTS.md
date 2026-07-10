@@ -21,10 +21,13 @@
   - `packages/zigdoc-axi/index.ts`
   - `packages/process-axi/index.ts`
   - `packages/web-axi/index.ts`
+  - `packages/literature-axi/index.ts`
   - `packages/workspace-axi/index.ts`
   - `packages/session-axi/index.ts`
   - `packages/session-transcript/index.ts`
   - `packages/workflows/extensions/workflow.ts`
+  - `packages/clipboard-axi/index.ts`
+  - `packages/pi-resource-control/index.ts`
 - Non-loaded support packages:
   - `packages/shared`
   - `packages/dummy-model`
@@ -57,11 +60,14 @@ Before editing:
 | `zigdoc-axi` | Safe bounded read-only Zig documentation lookup tools | `packages/zigdoc-axi/AGENTS.md` |
 | `process-axi` | Safe local process checks and managed detached jobs | `packages/process-axi/AGENTS.md` |
 | `web-axi` | Safe bounded public web read/search/crawl AXI tools | `packages/web-axi/AGENTS.md` |
+| `literature-axi` | Safe scholarly search, paper lookup, arXiv HTML reading, and source download AXI tools | `packages/literature-axi/AGENTS.md` |
 | `workspace-axi` | Safe workspace detection, check recipes, and package plans | `packages/workspace-axi/AGENTS.md` |
 | `session-axi` | Safe Pi session discovery, reading, and usage reports | `packages/session-axi/AGENTS.md` |
 | `session-transcript` | Session transcript export command | package has no local AGENTS.md |
 | `jujutsu-axi` | Session-aware non-interactive Jujutsu workflows | `packages/jujutsu-axi/AGENTS.md` |
 | `workflows` | Dynamic workflow orchestration tool/runtime | `packages/workflows/AGENTS.md` |
+| `clipboard-axi` | Write-only local clipboard tool | `packages/clipboard-axi/AGENTS.md` |
+| `pi-resource-control` | In-Pi resource/settings toggles and reload command | `packages/pi-resource-control/AGENTS.md` |
 
 ### 4. Architectural boundaries
 

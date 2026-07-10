@@ -5,6 +5,19 @@
     "": {
       "name": "@oneopane/pi-extensions",
     },
+    "packages/clipboard-axi": {
+      "name": "@oneopane/pi-clipboard-axi",
+      "version": "0.1.0",
+      "dependencies": {
+        "@earendil-works/pi-coding-agent": "0.74.1",
+        "@oneopane/shared": "workspace:*",
+        "typebox": "^1.1.24",
+      },
+      "peerDependencies": {
+        "@earendil-works/pi-coding-agent": "*",
+        "typebox": "*",
+      },
+    },
     "packages/dummy-model": {
       "name": "@oneopane/pi-dummy-model",
       "version": "0.0.0",
@@ -68,6 +81,19 @@
         "typebox": "^1.1.24",
       },
     },
+    "packages/literature-axi": {
+      "name": "@oneopane/pi-literature-axi",
+      "version": "0.1.0",
+      "dependencies": {
+        "@earendil-works/pi-coding-agent": "0.74.1",
+        "@oneopane/shared": "workspace:*",
+        "typebox": "^1.1.24",
+      },
+      "peerDependencies": {
+        "@earendil-works/pi-coding-agent": "*",
+        "typebox": "*",
+      },
+    },
     "packages/logseq": {
       "name": "@oneopane/logseq",
       "version": "0.0.0",
@@ -80,6 +106,19 @@
         "@earendil-works/pi-ai": "*",
         "@earendil-works/pi-coding-agent": "*",
         "diff": "*",
+      },
+    },
+    "packages/lsp-axi": {
+      "name": "@oneopane/pi-lsp-axi",
+      "version": "0.1.0",
+      "dependencies": {
+        "@earendil-works/pi-coding-agent": "0.74.1",
+        "@oneopane/shared": "workspace:*",
+        "typebox": "^1.1.24",
+      },
+      "peerDependencies": {
+        "@earendil-works/pi-coding-agent": "*",
+        "typebox": "*",
       },
     },
     "packages/obsidian": {
@@ -123,6 +162,16 @@
         "typebox": "^1.1.24",
         "typescript": "^5.8.3",
         "zod": "^4.4.3",
+      },
+    },
+    "packages/pi-resource-control": {
+      "name": "@oneopane/pi-resource-control",
+      "version": "0.1.0",
+      "dependencies": {
+        "@earendil-works/pi-coding-agent": "0.74.1",
+      },
+      "peerDependencies": {
+        "@earendil-works/pi-coding-agent": "*",
       },
     },
     "packages/process-axi": {
@@ -217,6 +266,19 @@
     },
     "packages/workspace-axi": {
       "name": "@oneopane/pi-workspace-axi",
+      "version": "0.1.0",
+      "dependencies": {
+        "@earendil-works/pi-coding-agent": "0.74.1",
+        "@oneopane/shared": "workspace:*",
+        "typebox": "^1.1.24",
+      },
+      "peerDependencies": {
+        "@earendil-works/pi-coding-agent": "*",
+        "typebox": "*",
+      },
+    },
+    "packages/zigdoc-axi": {
+      "name": "@oneopane/pi-zigdoc-axi",
       "version": "0.1.0",
       "dependencies": {
         "@earendil-works/pi-coding-agent": "0.74.1",
@@ -460,21 +522,31 @@
 
     "@oneopane/persistent-agent-mesh": ["@oneopane/persistent-agent-mesh@workspace:packages/pam"],
 
+    "@oneopane/pi-clipboard-axi": ["@oneopane/pi-clipboard-axi@workspace:packages/clipboard-axi"],
+
     "@oneopane/pi-dummy-model": ["@oneopane/pi-dummy-model@workspace:packages/dummy-model"],
 
     "@oneopane/pi-fs-axi": ["@oneopane/pi-fs-axi@workspace:packages/fs-axi"],
 
     "@oneopane/pi-jujutsu-axi": ["@oneopane/pi-jujutsu-axi@workspace:packages/jujutsu-axi"],
 
+    "@oneopane/pi-literature-axi": ["@oneopane/pi-literature-axi@workspace:packages/literature-axi"],
+
+    "@oneopane/pi-lsp-axi": ["@oneopane/pi-lsp-axi@workspace:packages/lsp-axi"],
+
     "@oneopane/pi-obsidian-axi": ["@oneopane/pi-obsidian-axi@workspace:packages/obsidian-axi"],
 
     "@oneopane/pi-process-axi": ["@oneopane/pi-process-axi@workspace:packages/process-axi"],
+
+    "@oneopane/pi-resource-control": ["@oneopane/pi-resource-control@workspace:packages/pi-resource-control"],
 
     "@oneopane/pi-session-axi": ["@oneopane/pi-session-axi@workspace:packages/session-axi"],
 
     "@oneopane/pi-web-axi": ["@oneopane/pi-web-axi@workspace:packages/web-axi"],
 
     "@oneopane/pi-workspace-axi": ["@oneopane/pi-workspace-axi@workspace:packages/workspace-axi"],
+
+    "@oneopane/pi-zigdoc-axi": ["@oneopane/pi-zigdoc-axi@workspace:packages/zigdoc-axi"],
 
     "@oneopane/prompt-workbench": ["@oneopane/prompt-workbench@workspace:packages/prompt-workbench"],
 

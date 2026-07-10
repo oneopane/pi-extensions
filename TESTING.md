@@ -67,9 +67,12 @@ bun run test:lsp-axi
 bun run test:zigdoc-axi
 bun run test:process-axi
 bun run test:web-axi
+bun run test:literature-axi
 bun run test:workspace-axi
 bun run test:session-axi
 bun run test:workflows
+bun run test:pi-resource-control
+# clipboard-axi has typecheck-only validation
 
 # Process-level deterministic smokes that require pi on PATH
 bun run test:pi-rpc
@@ -97,12 +100,17 @@ bun run typecheck:process-axi
 bun run typecheck:test:process-axi
 bun run typecheck:web-axi
 bun run typecheck:test:web-axi
+bun run typecheck:literature-axi
+bun run typecheck:test:literature-axi
 bun run typecheck:workspace-axi
 bun run typecheck:test:workspace-axi
 bun run typecheck:session-axi
 bun run typecheck:test:session-axi
 bun run typecheck:workflows
 bun run typecheck:session-transcript
+bun run typecheck:pi-resource-control
+bun run typecheck:test:pi-resource-control
+bun run typecheck:clipboard-axi
 ```
 
 ### 5. Targeted test workflow
@@ -236,6 +244,7 @@ bash scripts/check-generated-artifacts.sh
 | Zigdoc AXI tool | zigdoc-axi tests + shared zigdoc-axi typecheck + `typecheck:zigdoc-axi` + `typecheck:shared` |
 | Process AXI tool | process-axi tests + shared process-axi test + `typecheck:process-axi` + `typecheck:shared` |
 | Web AXI tool | web-axi tests + shared web-axi test + `typecheck:web-axi` + `typecheck:shared` |
+| Literature AXI tool | literature-axi tests + shared literature-axi typecheck + `typecheck:literature-axi` + `typecheck:shared` |
 | Workspace AXI tool | workspace-axi tests + shared workspace-axi test + `typecheck:workspace-axi` + `typecheck:shared` |
 | Session AXI tool | session-axi tests + shared session-axi test + `typecheck:session-axi` + `typecheck:shared` |
 | Session transcript command | `typecheck:session-transcript` |
