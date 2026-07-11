@@ -1,5 +1,6 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import type { WorkflowAgentCacheMetadata, WorkflowAgentReuseMode, WorkflowArtifactSummary } from "./artifacts.js";
+import type { WorkflowExecutionProvenance } from "./execution-resolution.js";
 import type { AgentToolMode } from "./loop-types.js";
 import type { WorkflowMeta } from "./workflow.js";
 
@@ -38,6 +39,8 @@ export interface WorkflowAgentSnapshot {
   reuse?: WorkflowAgentReuseMode;
   source?: "direct" | "loop";
   thinkingLevel?: string;
+  toolNames?: string[];
+  execution?: WorkflowExecutionProvenance;
   cwd?: string;
   result?: unknown;
   resultPreview?: string;
@@ -52,7 +55,6 @@ export interface WorkflowAgentSnapshot {
   endedAt?: number;
   durationMs?: number;
   sessionText?: string;
-  thinkingText?: string;
   activeTools?: WorkflowAgentToolTraceSnapshot[];
   completedTools?: WorkflowAgentToolTraceSnapshot[];
   notices?: WorkflowAgentNoticeSnapshot[];
@@ -65,6 +67,7 @@ export interface WorkflowLoopActionSnapshot {
   kind?: string;
   mode?: string;
   status: WorkflowLoopActionStatus;
+  execution?: WorkflowExecutionProvenance;
   resultPreview?: string;
   error?: string;
 }
@@ -324,6 +327,19 @@ function agentStatusSuffix(agent: WorkflowAgentSnapshot): string {
   const parts: string[] = [];
   if (agent.cached) parts.push("cached");
   if (agent.mode) parts.push(agent.mode);
+  if (agent.execution) {
+    const requested = agent.execution.requested;
+    if (Object.keys(requested).length) parts.push(`requested ${shorten(JSON.stringify(requested), 72)}`);
+    parts.push(`selected ${shorten(JSON.stringify(agent.execution.selected), 72)}`);
+    parts.push(
+      agent.execution.effective
+        ? `actual ${shorten(JSON.stringify(agent.execution.effective), 72)}`
+        : "actual unresolved",
+    );
+    parts.push(`policy ${agent.execution.toolPolicy}`);
+    parts.push(`fp ${agent.execution.toolEnvironmentFingerprint.slice(0, 12)}`);
+    if (agent.execution.failure) parts.push(`failure ${shorten(agent.execution.failure.message, 60)}`);
+  }
   if (agent.resultRef) parts.push(shorten(agent.resultRef, 60));
   if (agent.errorRef) parts.push(`error: ${shorten(agent.errorRef, 50)}`);
   return parts.length ? ` · ${parts.join(" · ")}` : "";

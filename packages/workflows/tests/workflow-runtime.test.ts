@@ -1,11 +1,29 @@
 import assert from "node:assert/strict";
-import { mkdtemp } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { resolveExecution } from "../src/execution-resolution.js";
+import { safeKey } from "../src/stable-json.js";
 import { runWorkflow, WORKFLOW_THINKING_LEVELS } from "../src/workflow.js";
 
+function prepareExecution(options: any) {
+  return {
+    resolution: resolveExecution(
+      {
+        executionProfile: options.executionProfile,
+        model: options.model,
+        thinkingLevel: options.thinkingLevel,
+        mode: options.mode,
+      },
+      { schemaPresent: options.schema !== undefined, phaseDefaults: options.phaseExecutionDefaults },
+    ),
+    modelRegistry: {} as any,
+  };
+}
+
 const fakeAgent = {
+  prepareExecution,
   async run(prompt: string): Promise<string> {
     return `result:${prompt}`;
   },
@@ -32,6 +50,40 @@ return { scan }
   assert.deepEqual(result.phases, ["Scan"]);
   assert.equal(result.agentCount, 1);
   assert.equal((result.result as { scan: string }).scan, "result:scan");
+});
+
+test("runWorkflow injects explicit phase defaults separately from workflow and parent defaults", async () => {
+  const root = await tempLoopRoot();
+  const artifactRoot = path.join(root, "artifacts");
+  let capturedOptions: any;
+  await runWorkflow(
+    `export const meta = { name: 'phase_defaults', description: 'explicit phase defaults' }
+phase('Review')
+await agent('review', { label: 'review' })
+return { ok: true }
+`,
+    {
+      cwd: root,
+      artifactRoot,
+      runId: "phase-defaults",
+      agent: {
+        async run(_prompt: string, options: any): Promise<string> {
+          capturedOptions = options;
+          return "reviewed";
+        },
+      },
+      phaseExecutionDefaults: { Review: { thinkingLevel: "medium", mode: "read" } },
+      workflowExecutionDefaults: { thinkingLevel: "high", mode: "verify" },
+      session: { thinkingLevel: "low" },
+    },
+  );
+
+  assert.deepEqual(capturedOptions.phaseExecutionDefaults, { thinkingLevel: "medium", mode: "read" });
+  const manifest = JSON.parse(
+    await readFile(path.join(artifactRoot, "runs", "phase-defaults", "manifest.json"), "utf8"),
+  );
+  assert.equal(manifest.agents[0].execution.selected.thinkingLevel, "medium");
+  assert.equal(manifest.agents[0].execution.selected.mode, "read");
 });
 
 test("runWorkflow records loop-created phases without skipped conditional phases", async () => {
@@ -64,8 +116,60 @@ return { ok: true }
   assert.equal(result.agentCount, 2);
 });
 
-test("runWorkflow injects loop and accepts loop-only workflows", async () => {
+test("runWorkflow emits one truthful provenance object across direct events and summaries", async () => {
   const root = await tempLoopRoot();
+  const starts: any[] = [];
+  const resolved: any[] = [];
+  const ends: any[] = [];
+  const actual = {
+    model: "test-provider/test-model",
+    thinkingLevel: "medium",
+    toolNames: ["find", "grep", "ls", "read"],
+    tools: ["find", "grep", "ls", "read"].map((name) => ({ name, source: "builtin" })),
+  };
+  const result = await runWorkflow(
+    `export const meta = { name: 'direct_provenance', description: 'direct provenance surfaces' }
+await agent('inspect', { label: 'inspect', mode: 'read' })
+return { ok: true }
+`,
+    {
+      cwd: root,
+      artifactRoot: path.join(root, "artifacts"),
+      runId: "direct-provenance",
+      agent: {
+        async run(_prompt: string, options: any): Promise<string> {
+          options.onSessionResolved?.(actual);
+          return "done";
+        },
+      },
+      onAgentStart: (event) => starts.push(event),
+      onAgentResolved: (event) => resolved.push(event),
+      onAgentEnd: (event) => ends.push(event),
+    },
+  );
+
+  assert.equal(starts[0].execution.version, 1);
+  assert.equal(starts[0].execution.effective, null);
+  assert.deepEqual(resolved[0].execution.effective, actual);
+  assert.deepEqual(ends[0].execution, resolved[0].execution);
+  assert.deepEqual(result.artifactSummary?.agents[0].execution, resolved[0].execution);
+});
+
+test("runWorkflow injects loop and records durable actual execution provenance", async () => {
+  const root = await tempLoopRoot();
+  const resolvedEvents: any[] = [];
+  const resolvingAgent = {
+    prepareExecution,
+    async run(prompt: string, options: any): Promise<string> {
+      options.onSessionResolved?.({
+        model: "test-provider/test-model",
+        thinkingLevel: "medium",
+        toolNames: ["find", "grep", "ls", "read"],
+        tools: ["find", "grep", "ls", "read"].map((name) => ({ name, source: "builtin" })),
+      });
+      return `result:${prompt}`;
+    },
+  };
   const result = await runWorkflow(
     `export const meta = {
   name: 'loop_only_demo',
@@ -99,7 +203,16 @@ return await loop({
   }
 })
 `,
-    { agent: fakeAgent, cwd: root, loopStoreRoot: path.join(root, ".pdw", "loops") },
+    {
+      agent: resolvingAgent,
+      cwd: root,
+      loopStoreRoot: path.join(root, ".pdw", "loops"),
+      artifactRoot: path.join(root, ".pdw", "runs"),
+      runId: "durable-resolution",
+      onAgentResolved(event) {
+        resolvedEvents.push(event);
+      },
+    },
   );
 
   assert.equal(result.agentCount, 1);
@@ -117,6 +230,35 @@ return await loop({
     cachedActionCount: 0,
     iterationCount: 2,
   });
+  assert.deepEqual(
+    resolvedEvents.map((event) => event.execution.effective),
+    [
+      {
+        model: "test-provider/test-model",
+        thinkingLevel: "medium",
+        toolNames: ["find", "grep", "ls", "read"],
+        tools: ["find", "grep", "ls", "read"].map((name) => ({ name, source: "builtin" })),
+      },
+    ],
+  );
+  assert.ok(result.artifactManifestPath);
+  const manifest = JSON.parse(await readFile(result.artifactManifestPath, "utf8"));
+  assert.deepEqual(manifest.agents[0].execution.effective, resolvedEvents[0].execution.effective);
+
+  const persisted = (
+    await readFile(path.join(root, ".pdw", "loops", safeKey("workflow-loop-only"), "events.jsonl"), "utf8")
+  )
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line).event)
+    .filter((event) => event.type.startsWith("agent."));
+  assert.deepEqual(
+    persisted.map((event) => event.type),
+    ["agent.started", "agent.resolved", "agent.completed"],
+  );
+  assert.equal(persisted[0].execution.effective, null);
+  assert.deepEqual(persisted[1].execution.effective, resolvedEvents[0].execution.effective);
+  assert.deepEqual(persisted[2].execution, persisted[1].execution);
 });
 
 test("runWorkflow accepts loop-only resumes without launching a new subagent", async () => {
@@ -343,6 +485,29 @@ return { ok: true }
   );
 });
 
+test("runWorkflow rejects generated raw-tool and recursive-workflow option bypasses", async () => {
+  const invalidOptions = [
+    { requiredTools: ["safe_search"] },
+    { tools: ["read"] },
+    { tools: ["workflow"] },
+    { replaceTools: true },
+    { isolation: "worktree" },
+    { agentType: "reviewer" },
+  ];
+  for (const options of invalidOptions) {
+    await assert.rejects(
+      () =>
+        runWorkflow(
+          `export const meta = { name: 'raw_option_rejection', description: 'reject raw tools' }
+await agent('inspect', ${JSON.stringify(options)})
+return { ok: true }`,
+          { agent: fakeAgent },
+        ),
+      /agent options contains unsupported field/,
+    );
+  }
+});
+
 test("runWorkflow validates the staged thinking-level contract and preserves legacy calls", async () => {
   const accepted: string[] = [];
   for (const thinkingLevel of WORKFLOW_THINKING_LEVELS) {
@@ -463,6 +628,144 @@ return { scan }
 
   assert.equal((second.result as any).scan, "fresh:scan repo");
   assert.equal(second.artifactSummary?.agents[0]?.status, "cached");
+});
+
+test("runWorkflow cache identity includes declared execution and tool environment", async () => {
+  const root = await tempLoopRoot();
+  const artifactRoot = path.join(root, "artifacts");
+  let calls = 0;
+  const run = (thinkingLevel: string) =>
+    runWorkflow(
+      `export const meta = { name: 'execution_cache_identity', description: 'cache execution identity' }
+const scan = await agent('scan repo', { key: 'scan', label: 'scan', mode: 'read', reuse: 'auto', executionProfile: 'scout', thinkingLevel: '${thinkingLevel}' })
+return { scan }
+`,
+      {
+        cwd: root,
+        artifactRoot,
+        runId: `execution-cache-${thinkingLevel}`,
+        agent: {
+          async run(): Promise<string> {
+            calls++;
+            return `run-${calls}`;
+          },
+        },
+        executionProfiles: { scout: {} },
+      },
+    );
+
+  const low = await run("low");
+  const high = await run("high");
+  assert.equal((low.result as any).scan, "run-1");
+  assert.equal((high.result as any).scan, "run-2");
+  assert.equal(calls, 2);
+
+  const manifest = JSON.parse(
+    await readFile(path.join(artifactRoot, "runs", "execution-cache-high", "manifest.json"), "utf8"),
+  );
+  assert.equal(manifest.agents[0].execution.requested.executionProfile, "scout");
+  assert.equal(manifest.agents[0].execution.requested.thinkingLevel, "high");
+  assert.deepEqual(manifest.agents[0].execution.effectiveToolNames, ["find", "grep", "ls", "read"]);
+  assert.match(manifest.agents[0].execution.toolEnvironmentFingerprint, /^[a-f0-9]{64}$/);
+});
+
+test("runWorkflow cache identity normalizes equivalent reordered catalog requirements", async () => {
+  const root = await tempLoopRoot();
+  const artifactRoot = path.join(root, "artifacts");
+  let calls = 0;
+  const catalog = {
+    version: "cache-normalization-v1",
+    entries: {
+      alpha_search: { modes: ["read" as const] },
+      beta_search: { modes: ["read" as const] },
+    },
+  };
+  const makeAgent = (requiredTools: string[]) => ({
+    prepareExecution(options: any) {
+      return {
+        resolution: resolveExecution(
+          { executionProfile: options.executionProfile, mode: options.mode },
+          {
+            profiles: { scout: { requiredTools } },
+            catalog,
+            availableTools: [
+              { name: "alpha_search", source: "sdk" },
+              { name: "beta_search", source: "sdk" },
+            ],
+          },
+        ),
+        modelRegistry: {} as any,
+      };
+    },
+    async run(): Promise<string> {
+      calls++;
+      return `run-${calls}`;
+    },
+  });
+  const script = `export const meta = { name: 'normalized_execution_cache', description: 'normalize execution identity' }
+return await agent('scan repo', { key: 'scan', label: 'scan', mode: 'read', reuse: 'auto', executionProfile: 'scout' })`;
+
+  const first = await runWorkflow(script, {
+    cwd: root,
+    artifactRoot,
+    runId: "normalized-cache-first",
+    agent: makeAgent(["beta_search", "alpha_search"]),
+    executionProfiles: { scout: {} },
+  });
+  const second = await runWorkflow(script, {
+    cwd: root,
+    artifactRoot,
+    runId: "normalized-cache-second",
+    agent: makeAgent(["alpha_search", "beta_search"]),
+    executionProfiles: { scout: {} },
+  });
+
+  assert.equal(first.result, "run-1");
+  assert.equal(second.result, "run-1");
+  assert.equal(calls, 1);
+  assert.equal(second.artifactSummary?.agents[0]?.status, "cached");
+});
+
+test("runWorkflow resolves execution before artifact reservation, cache lookup, and start events", async () => {
+  const root = await tempLoopRoot();
+  const artifactRoot = path.join(root, "artifacts");
+  let starts = 0;
+  let runs = 0;
+
+  await assert.rejects(
+    () =>
+      runWorkflow(
+        `export const meta = { name: 'preflight_ordering', description: 'resolve before side effects' }
+await agent('scan', { key: 'scan', label: 'scan', mode: 'read', reuse: 'auto' })
+return { ok: true }
+`,
+        {
+          cwd: root,
+          artifactRoot,
+          runId: "preflight-ordering",
+          agent: {
+            prepareExecution() {
+              throw new Error("preflight failed");
+            },
+            async run(): Promise<string> {
+              runs++;
+              return "unexpected";
+            },
+          },
+          onAgentStart() {
+            starts++;
+          },
+        },
+      ),
+    /preflight failed/,
+  );
+
+  assert.equal(starts, 0);
+  assert.equal(runs, 0);
+  const manifest = JSON.parse(
+    await readFile(path.join(artifactRoot, "runs", "preflight-ordering", "manifest.json"), "utf8"),
+  );
+  assert.deepEqual(manifest.agents, []);
 });
 
 test("runWorkflow returns null for required read reuse cache misses", async () => {

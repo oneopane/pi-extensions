@@ -1,9 +1,12 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { ensureWorkflowDashboardServer } from "../src/dashboard-server.js";
-import { createWorkflowTool } from "../src/index.js";
+import { createWorkflowTool, WORKFLOW_EXECUTION_PROFILES } from "../src/index.js";
 
 export default function extension(pi: ExtensionAPI) {
-  const workflowTool = createWorkflowTool();
+  const workflowTool = createWorkflowTool({
+    executionProfiles: WORKFLOW_EXECUTION_PROFILES,
+    getParentThinkingLevel: () => pi.getThinkingLevel(),
+  });
   pi.registerTool(workflowTool);
 
   pi.registerCommand("workflows:dashboard", {

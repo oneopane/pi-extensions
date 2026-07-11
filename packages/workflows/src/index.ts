@@ -32,6 +32,21 @@ export {
   renderWorkflowLines,
   renderWorkflowText,
 } from "./display.js";
+export {
+  WORKFLOW_EXECUTION_PROFILES,
+  WORKFLOW_EXECUTION_PROFILES_VERSION,
+} from "./execution-profiles.js";
+export type {
+  WorkflowEffectiveExecution,
+  WorkflowExecutionDefaults,
+  WorkflowExecutionFailure,
+  WorkflowExecutionProfileDefinition,
+  WorkflowExecutionProvenance,
+  WorkflowExecutionRequest,
+  WorkflowExecutionResolutionError,
+  WorkflowSelectedExecution,
+  WorkflowToolIdentity,
+} from "./execution-resolution.js";
 export type { LoopRuntimeEvent, LoopRuntimeOptions, LoopRuntimeResult } from "./loop.js";
 export { createLoopRuntime } from "./loop.js";
 export type { LoopStoreLoadOptions } from "./loop-store.js";
@@ -56,6 +71,7 @@ export type {
   AgentOptions,
   AgentReuseMode,
   WorkflowAgentEndEvent,
+  WorkflowAgentResolvedEvent,
   WorkflowAgentStartEvent,
   WorkflowMeta,
   WorkflowMetaPhase,

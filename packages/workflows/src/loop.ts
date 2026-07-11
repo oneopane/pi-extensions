@@ -1,6 +1,7 @@
 import type { ToolDefinition } from "@earendil-works/pi-coding-agent";
 import type { TSchema } from "typebox";
 import type { AgentRunOptions, WorkflowAgent, WorkflowAgentSessionEvent } from "./agent.js";
+import type { WorkflowExecutionDefaults } from "./execution-resolution.js";
 import { hashLoopAction, isIncompleteWriteAction, LoopStore } from "./loop-store.js";
 import type {
   AgentLoopAction,
@@ -20,7 +21,8 @@ import type { WorkflowMeta } from "./workflow.js";
 const DEFAULT_MAX_ACTIONS = 100;
 const DEFAULT_MAX_ITERATIONS = 100;
 
-export type LoopAgentRunner = Pick<WorkflowAgent, "run">;
+/** Durable execution must share WorkflowAgent's resolver preflight with direct agents. */
+export type LoopAgentRunner = Pick<WorkflowAgent, "run" | "prepareExecution">;
 
 export interface LoopRuntimeOptions {
   meta: Pick<WorkflowMeta, "name" | "durable">;
@@ -28,9 +30,17 @@ export interface LoopRuntimeOptions {
   cwd: string;
   agentRunner: LoopAgentRunner;
   storeRoot?: string;
+  getPhaseExecutionDefaults?: () => WorkflowExecutionDefaults | undefined;
   signal?: AbortSignal;
   now?: () => string;
   onAgentStart?: (event: { label: string; prompt: string; action: AgentLoopAction }) => void;
+  onAgentResolved?: (event: {
+    label: string;
+    execution: NonNullable<AgentLoopAction["execution"]> & {
+      effective: NonNullable<NonNullable<AgentLoopAction["execution"]>["effective"]>;
+    };
+    action: AgentLoopAction;
+  }) => void;
   onAgentEnd?: (event: { label: string; result: unknown; action: AgentLoopAction }) => void;
   onAgentSessionEvent?: (event: { label: string; event: WorkflowAgentSessionEvent; action: AgentLoopAction }) => void;
   onLoopEvent?: (event: LoopRuntimeEvent) => void;
@@ -42,6 +52,7 @@ export interface LoopRuntimeEvent {
     | "loop.started"
     | "state.committed"
     | "action.started"
+    | "action.resolved"
     | "action.completed"
     | "action.cached"
     | "action.failed"
@@ -59,6 +70,7 @@ export interface LoopRuntimeEvent {
   reason?: string;
   result?: unknown;
   error?: string;
+  execution?: NonNullable<AgentLoopAction["execution"]>;
 }
 
 export interface LoopRuntimeResult<TResult = unknown> {
@@ -168,8 +180,46 @@ async function executeAgentAction<TState>(
   policy: Required<LoopPolicy>,
   options: LoopRuntimeOptions,
 ): Promise<AgentActionOutcome> {
-  const actionHash = hashLoopAction(action);
-  const record = await store.getCompatibleActionRecord(action);
+  const label = action.label?.trim() || action.key;
+  const phaseExecutionDefaults = options.getPhaseExecutionDefaults?.();
+  const runOptions: AgentRunOptions<any> = {
+    label,
+    schema: action.schema as TSchema | undefined,
+    mode: action.mode,
+    model: action.model,
+    executionProfile: action.executionProfile,
+    thinkingLevel: action.thinkingLevel,
+    requiredTools: action.requiredTools,
+    phaseExecutionDefaults,
+    signal: options.signal,
+  };
+  if (action.mode) {
+    runOptions.tools = createToolsForMode(options.cwd, action.mode);
+    runOptions.replaceTools = true;
+    runOptions.trustedBuiltinTools = true;
+  }
+  // Mandatory before hash, compatibility lookup, persistence, callbacks, or session creation.
+  const prepareExecution = options.agentRunner.prepareExecution;
+  if (!prepareExecution) {
+    throw new TypeError("durable agent runner must implement prepareExecution() for shared execution preflight");
+  }
+  const preparedExecution = prepareExecution.call(options.agentRunner, runOptions);
+  let execution = preparedExecution.resolution.provenance;
+  runOptions.preparedExecution = preparedExecution;
+  const resolvedAction: AgentLoopAction = { ...action, execution };
+  if (execution.selected.mode !== undefined) resolvedAction.mode = execution.selected.mode;
+  const actionHash = hashLoopAction(resolvedAction);
+  const existingRecord = await store.getActionRecord(action.key);
+  if (existingRecord && isIncompleteWriteAction(existingRecord)) {
+    throw new Error(`write action ${action.key} is incomplete and cannot be retried automatically`);
+  }
+  // A completed record predating mandatory resolver provenance cannot establish
+  // the source-aware policy identity required for safe result reuse.
+  if (existingRecord?.status === "completed" && existingRecord.action.execution?.version !== 1) {
+    throw new Error(`completed action ${action.key} lacks execution provenance and cannot be reused`);
+  }
+  const record =
+    existingRecord?.status === "started" ? undefined : await store.getCompatibleActionRecord(resolvedAction);
 
   if (record?.status === "completed") {
     const resultRecord = await store.readActionResult(action.key);
@@ -181,25 +231,23 @@ async function executeAgentAction<TState>(
       revision: store.manifest.revision,
       actionKey: action.key,
       kind: action.kind,
-      mode: action.mode,
+      mode: resolvedAction.mode,
       cached: true,
       result: resultRecord.result,
+      execution: resolvedAction.execution,
     });
     options.log?.(`loop ${loopKey} reused cached action ${action.key}`);
-    return { event: agentCompletedEvent(action, actionHash, resultRecord.result, true) };
+    return { event: agentCompletedEvent(resolvedAction, actionHash, resultRecord.result, true) };
   }
 
-  if (record && isIncompleteWriteAction(record)) {
-    throw new Error(`write action ${action.key} is incomplete and cannot be retried automatically`);
-  }
-
-  await store.writeActionStarted(action);
+  await store.writeActionStarted(resolvedAction, { replaceIncompleteNonWrite: true });
   await store.appendEvent({
     type: "agent.started",
     actionKey: action.key,
     actionHash,
     kind: action.kind,
-    mode: action.mode,
+    ...(resolvedAction.mode === undefined ? {} : { mode: resolvedAction.mode }),
+    execution,
   });
   counters.executedActionCount++;
   emit(options, {
@@ -208,42 +256,72 @@ async function executeAgentAction<TState>(
     revision: store.manifest.revision,
     actionKey: action.key,
     kind: action.kind,
-    mode: action.mode,
+    mode: resolvedAction.mode,
+    execution: resolvedAction.execution,
   });
 
-  const label = action.label?.trim() || action.key;
   try {
     throwIfAborted(options.signal);
-    options.onAgentStart?.({ label, prompt: action.prompt, action });
-    const result = await options.agentRunner.run(action.prompt, {
-      label,
-      schema: action.schema as TSchema | undefined,
-      signal: options.signal,
-      tools: createToolsForMode(options.cwd, action.mode),
-      replaceTools: true,
-      onSessionEvent(event) {
-        options.onAgentSessionEvent?.({ label, event, action });
-      },
-    } satisfies AgentRunOptions<any>);
+    options.onAgentStart?.({ label, prompt: action.prompt, action: structuredClone(resolvedAction) });
+    runOptions.onSessionResolved = (effective) => {
+      execution = { ...execution, effective };
+      resolvedAction.execution = execution;
+      options.onAgentResolved?.({
+        label,
+        execution: execution as NonNullable<AgentLoopAction["execution"]> & {
+          effective: NonNullable<NonNullable<AgentLoopAction["execution"]>["effective"]>;
+        },
+        action: resolvedAction,
+      });
+      emit(options, {
+        type: "action.resolved",
+        loopKey,
+        revision: store.manifest.revision,
+        actionKey: action.key,
+        kind: action.kind,
+        mode: resolvedAction.mode,
+        execution,
+      });
+    };
+    runOptions.onSessionEvent = (event) => {
+      options.onAgentSessionEvent?.({ label, event, action: resolvedAction });
+    };
+    const result = await options.agentRunner.run(action.prompt, runOptions);
     throwIfAborted(options.signal);
-    await store.writeActionResult(action, result);
-    options.onAgentEnd?.({ label, result, action });
+    if (execution.effective) {
+      await store.appendEvent({
+        type: "agent.resolved",
+        actionKey: action.key,
+        actionHash,
+        kind: action.kind,
+        ...(resolvedAction.mode === undefined ? {} : { mode: resolvedAction.mode }),
+        execution,
+      });
+    }
+    await store.writeActionResult(resolvedAction, result);
+    options.onAgentEnd?.({ label, result, action: resolvedAction });
     emit(options, {
       type: "action.completed",
       loopKey,
       revision: store.manifest.revision,
       actionKey: action.key,
       kind: action.kind,
-      mode: action.mode,
+      mode: resolvedAction.mode,
       result,
+      execution: resolvedAction.execution,
     });
-    return { event: agentCompletedEvent(action, actionHash, result, false) };
+    return { event: agentCompletedEvent(resolvedAction, actionHash, result, false) };
   } catch (error) {
     if (options.signal?.aborted) throw error;
     const message = error instanceof Error ? error.message : String(error);
-    await store.writeActionFailed(action, message);
-    options.onAgentEnd?.({ label, result: null, action });
-    const failedEvent = agentFailedEvent(action, actionHash, message);
+    execution = {
+      ...execution,
+      failure: { stage: execution.effective ? "execution" : "session", message },
+    };
+    resolvedAction.execution = execution;
+    await store.writeActionFailed(resolvedAction, message);
+    options.onAgentEnd?.({ label, result: null, action: resolvedAction });
+    const failedEvent = agentFailedEvent(resolvedAction, actionHash, message);
     await store.appendEvent(failedEvent);
     emit(options, {
       type: "action.failed",
@@ -251,8 +329,9 @@ async function executeAgentAction<TState>(
       revision: store.manifest.revision,
       actionKey: action.key,
       kind: action.kind,
-      mode: action.mode,
+      mode: resolvedAction.mode,
       error: message,
+      execution: resolvedAction.execution,
     });
     options.log?.(`loop ${loopKey} action ${action.key} failed: ${message}`);
     if (policy.stopOnAgentFailure) {
@@ -390,18 +469,37 @@ function normalizeAgentAction(action: Record<string, unknown>): AgentLoopAction 
     type: "agent",
     key: requireNonEmptyString(action.key, "agent action key"),
     kind: requireNonEmptyString(action.kind, "agent action kind"),
-    mode: normalizeAgentToolMode(action.mode),
     prompt: requireNonEmptyString(action.prompt, "agent action prompt"),
   };
+  if (action.mode !== undefined) normalized.mode = normalizeAgentToolMode(action.mode);
   if (action.label !== undefined) normalized.label = requireNonEmptyString(action.label, "agent action label");
   if (action.schema !== undefined) normalized.schema = action.schema;
   if (action.version !== undefined) normalized.version = requireNonEmptyString(action.version, "agent action version");
+  if (action.model !== undefined) normalized.model = requireNonEmptyString(action.model, "agent action model");
+  if (action.executionProfile !== undefined) {
+    normalized.executionProfile = requireNonEmptyString(action.executionProfile, "agent action executionProfile");
+  }
+  if (action.thinkingLevel !== undefined) normalized.thinkingLevel = normalizeThinkingLevel(action.thinkingLevel);
   return normalized;
 }
 
 function normalizeAgentToolMode(value: unknown): AgentToolMode {
   if (value === "read" || value === "verify" || value === "write") return value;
   throw new TypeError("agent action mode must be read, verify, or write");
+}
+
+function normalizeThinkingLevel(value: unknown): AgentLoopAction["thinkingLevel"] {
+  if (
+    value === "off" ||
+    value === "minimal" ||
+    value === "low" ||
+    value === "medium" ||
+    value === "high" ||
+    value === "xhigh"
+  ) {
+    return value;
+  }
+  throw new TypeError("agent action thinkingLevel must be one of: off, minimal, low, medium, high, xhigh");
 }
 
 function requireNonEmptyString(value: unknown, label: string): string {
@@ -463,9 +561,10 @@ function agentCompletedEvent(action: AgentLoopAction, actionHash: string, result
     actionKey: action.key,
     actionHash,
     kind: action.kind,
-    mode: action.mode,
+    ...(action.mode === undefined ? {} : { mode: action.mode }),
     result,
     cached,
+    execution: action.execution,
   };
 }
 
@@ -475,8 +574,9 @@ function agentFailedEvent(action: AgentLoopAction, actionHash: string, error: st
     actionKey: action.key,
     actionHash,
     kind: action.kind,
-    mode: action.mode,
+    ...(action.mode === undefined ? {} : { mode: action.mode }),
     error,
+    execution: action.execution,
   };
 }
 

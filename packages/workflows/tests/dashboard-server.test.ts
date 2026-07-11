@@ -57,6 +57,21 @@ function traceSnapshot(): WorkflowSnapshot {
         cwd: "/repo",
         sessionText: "Reading the file.",
         thinkingText: "Need to inspect first.",
+        execution: {
+          version: 1,
+          requested: { executionProfile: "fast-scout" },
+          selected: { model: "openai/gpt-5.6-sol", thinkingLevel: "low", mode: "read", requiredTools: [] },
+          selectionReason: "test",
+          toolPolicy: "explicit-mode-v1",
+          expectedTools: [{ name: "read", source: "builtin" }],
+          effective: {
+            model: "openai/gpt-5.6-sol",
+            thinkingLevel: "low",
+            toolNames: ["read"],
+            tools: [{ name: "read", source: "builtin" }],
+          },
+          toolEnvironmentFingerprint: "abc123",
+        },
         activeTools: [
           {
             id: 1,
@@ -97,6 +112,10 @@ test("dashboard serves tokenized HTML and rejects missing/wrong API tokens", asy
   assert.match(html.headers.get("content-type") ?? "", /text\/html/);
   const body = await html.text();
   assert.match(body, /Pi Workflow Dashboard/);
+  assert.match(body, /requested:/);
+  assert.match(body, /selected:/);
+  assert.match(body, /actual: unresolved/);
+  assert.match(body, /fingerprint:/);
   assert.match(body, /function renderToolPreview/);
   assert.match(body, /function toolCards/);
   assert.match(body, /content\[0\]\.type==='text'/);
@@ -124,7 +143,12 @@ test("dashboard API preserves bounded semantic trace fields for renderer consump
   assert.equal(agent.thinkingLevel, "medium");
   assert.equal(agent.cwd, "/repo");
   assert.equal(agent.sessionText, "Reading the file.");
-  assert.equal(agent.thinkingText, "Need to inspect first.");
+  assert.equal(agent.thinkingText, undefined);
+  assert.equal(JSON.stringify(body).includes("Need to inspect first."), false);
+  assert.equal(agent.execution.requested.executionProfile, "fast-scout");
+  assert.equal(agent.execution.selected.model, "openai/gpt-5.6-sol");
+  assert.equal(agent.execution.effective.tools[0].source, "builtin");
+  assert.equal(agent.execution.toolEnvironmentFingerprint, "abc123");
   assert.equal(agent.activeTools[0].argsPreview, JSON.stringify({ path: "README.md", offset: 0, limit: 20 }));
   assert.equal(
     agent.completedTools[0].resultPreview,

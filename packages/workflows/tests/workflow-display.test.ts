@@ -212,6 +212,15 @@ test("renderWorkflowLines renders direct agent artifact refs and cached status",
           cached: true,
           mode: "read",
           resultRef: "agents/001-scan/result.md",
+          execution: {
+            version: 1,
+            requested: { executionProfile: "fast-scout" },
+            selected: { model: "openai/gpt-5.6-sol", thinkingLevel: "low", mode: "read", requiredTools: [] },
+            selectionReason: "test precedence",
+            toolPolicy: "explicit-mode-v1",
+            effective: null,
+            toolEnvironmentFingerprint: "1234567890abcdef",
+          },
         }),
       ],
     }),
@@ -219,4 +228,8 @@ test("renderWorkflowLines renders direct agent artifact refs and cached status",
 
   assert.ok(lines.some((line) => line.includes("cached")));
   assert.ok(lines.some((line) => line.includes("agents/001-scan/result.md")));
+  assert.ok(lines.some((line) => line.includes("requested")));
+  assert.ok(lines.some((line) => line.includes("selected")));
+  assert.ok(lines.some((line) => line.includes("actual unresolved")));
+  assert.ok(lines.some((line) => line.includes("fp 1234567890ab")));
 });

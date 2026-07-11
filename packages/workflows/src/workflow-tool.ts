@@ -1,4 +1,4 @@
-import { defineTool, type ToolDefinition } from "@earendil-works/pi-coding-agent";
+import { type CreateAgentSessionOptions, defineTool, type ToolDefinition } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { Type } from "typebox";
 import { WorkflowArtifactStore } from "./artifacts.js";
@@ -17,6 +17,7 @@ import {
   type WorkflowLoopStatus,
   type WorkflowSnapshot,
 } from "./display.js";
+import type { WorkflowExecutionDefaults, WorkflowExecutionProfileDefinition } from "./execution-resolution.js";
 import type { LoopRuntimeEvent } from "./loop.js";
 import { workflowRunRegistry } from "./run-registry.js";
 import { sha256Json } from "./stable-json.js";
@@ -53,6 +54,9 @@ export interface WorkflowToolOptions {
   cwd?: string;
   concurrency?: number;
   agent?: WorkflowRunOptions["agent"];
+  executionProfiles?: Readonly<Record<string, WorkflowExecutionProfileDefinition>>;
+  workflowExecutionDefaults?: WorkflowExecutionDefaults;
+  getParentThinkingLevel?: () => CreateAgentSessionOptions["thinkingLevel"];
   loopStoreRoot?: string;
   artifactRoot?: string;
 }
@@ -78,6 +82,8 @@ export function createWorkflowTool(options: WorkflowToolOptions = {}): ToolDefin
       "For workflow, parallel() takes functions, not promises: use `await parallel(items.map(item => () => agent('...', { label: '...' })))`, never `await parallel(items.map(item => agent(...)))`. Results are returned in input order.",
       "For workflow, pipeline(items, ...stages) runs each item through stages sequentially, while different items may run concurrently. Each stage receives (previousValue, originalItem, index).",
       "For workflow durable loops, declare meta.durable.loop.stateVersion and meta.durable.loop.stateSchema, then await loop({ key, initialState, route, reduce, policy }); route and reduce must be synchronous, and agent actions use mode: 'read' | 'verify' | 'write'.",
+      "For workflow agents, explicit mode is the complete session surface: read is bounded to read tools, verify adds Bash and is not a non-mutating sandbox, and write uses coding tools. Omitted mode is legacy discovery only. Recursive workflow is always denied, and skills cannot grant denied tools.",
+      "For workflow agents, emit only model, thinkingLevel, executionProfile, and mode execution selectors. Never pass tools, requiredTools, raw extension names, or catalog requirement IDs; catalog admission is internal host/profile preflight and unknown, unavailable, unclassified, or mode-denied requirements must stop rather than disappear.",
       "For workflow, every agent() call should include a unique short label option, 2-5 words, such as { label: 'repo inventory' } or { label: 'source modules' }; unique labels make live status and error reporting readable.",
       "For workflow, use { key, mode: 'read', reuse: 'auto' } only for repeatable read-only fan-out where stale-cache risk is acceptable; write/verify agents are persisted but not auto-reused.",
       "For workflow, failed agent(), parallel(), or pipeline() branches return null and log the failure unless the workflow is aborted. Check for nulls before synthesizing conclusions.",
@@ -129,11 +135,14 @@ export function createWorkflowTool(options: WorkflowToolOptions = {}): ToolDefin
           signal,
           concurrency: options.concurrency,
           agent: options.agent,
+          executionProfiles: options.executionProfiles,
+          workflowExecutionDefaults: options.workflowExecutionDefaults,
           loopStoreRoot: options.loopStoreRoot,
           artifactStore,
           session: {
             modelRegistry: ctx.modelRegistry,
             model: ctx.model,
+            thinkingLevel: options.getParentThinkingLevel?.(),
           },
           onLog(message) {
             snapshot.logs.push(message);
@@ -154,8 +163,8 @@ export function createWorkflowTool(options: WorkflowToolOptions = {}): ToolDefin
               phase: event.phase,
               prompt: event.prompt,
               status: "running",
-              model: event.model ?? modelLabel(ctx),
-              thinkingLevel: thinkingLevelLabel(ctx),
+              model: event.execution.selected.model,
+              thinkingLevel: event.execution.selected.thinkingLevel,
               cwd: workflowCwd,
               mode: event.mode,
               reuse: event.reuse,
@@ -163,8 +172,20 @@ export function createWorkflowTool(options: WorkflowToolOptions = {}): ToolDefin
               artifactRef: event.artifactRef,
               promptRef: event.promptRef,
               cache: event.cache,
+              execution: event.execution,
               startedAt: Date.now(),
             });
+            update();
+          },
+          onAgentResolved(event) {
+            const agent = findSnapshotAgent(snapshot, event.agentId, event.label);
+            if (agent) {
+              const effective = event.execution.effective;
+              agent.execution = event.execution;
+              agent.model = effective.model;
+              agent.thinkingLevel = effective.thinkingLevel;
+              agent.toolNames = [...effective.toolNames];
+            }
             update();
           },
           onAgentEnd(event) {
@@ -173,6 +194,7 @@ export function createWorkflowTool(options: WorkflowToolOptions = {}): ToolDefin
               agent.status = event.result === null ? "error" : "done";
               agent.cached = event.cached ?? event.cache?.status === "hit";
               agent.cache = event.cache;
+              agent.execution = event.execution;
               agent.resultRef = event.resultRef;
               agent.errorRef = event.errorRef;
               agent.artifactRef = event.artifactRef ?? agent.artifactRef;
@@ -263,16 +285,6 @@ export function createWorkflowTool(options: WorkflowToolOptions = {}): ToolDefin
   });
 }
 
-function modelLabel(ctx: any): string | undefined {
-  const model = ctx?.model;
-  return typeof model === "string" ? model : (model?.id ?? model?.name ?? model?.model ?? model?.label);
-}
-
-function thinkingLevelLabel(ctx: any): string | undefined {
-  const level = ctx?.thinkingLevel ?? ctx?.session?.thinkingLevel ?? ctx?.model?.thinkingLevel;
-  return level === undefined ? undefined : String(level);
-}
-
 function findSnapshotAgent(snapshot: WorkflowSnapshot, agentId: number | undefined, label: string) {
   if (agentId !== undefined) {
     const byId = snapshot.agents.find((item) => item.id === agentId);
@@ -306,10 +318,7 @@ export function appendAgentSessionEvent(
     agent.sessionText = truncateLiveText(`${agent.sessionText ?? ""}${event.text}`);
     return;
   }
-  if (event.type === "thinking_delta" && event.text) {
-    agent.thinkingText = truncateLiveText(`${agent.thinkingText ?? ""}${event.text}`);
-    return;
-  }
+  if (event.type === "thinking_delta") return;
   if (event.type === "tool_start" && event.toolCallId && event.toolName) {
     const active = agent.activeTools ?? [];
     if (!active.some((tool) => tool.toolCallId === event.toolCallId)) {
@@ -398,6 +407,7 @@ function applyLoopEvent(snapshot: WorkflowSnapshot, event: LoopRuntimeEvent): vo
     if (nextActionStatus) action.status = nextActionStatus;
     if (event.kind) action.kind = event.kind;
     if (event.mode) action.mode = event.mode;
+    if (event.execution) action.execution = event.execution;
     if (event.result !== undefined) action.resultPreview = preview(event.result);
     if (event.error) action.error = event.error;
     if (event.reason && nextActionStatus === "blocked") action.error = event.reason;
@@ -482,7 +492,6 @@ function compactWorkflowDetails(snapshot: WorkflowSnapshot, result: WorkflowRunR
         result: _result,
         prompt: _prompt,
         sessionText: _sessionText,
-        thinkingText: _thinkingText,
         activeTools: _activeTools,
         completedTools: _completedTools,
         notices: _notices,

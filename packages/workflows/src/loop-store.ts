@@ -186,10 +186,26 @@ export class LoopStore<TState = unknown> {
     return record;
   }
 
-  async writeActionStarted(action: AgentLoopAction): Promise<LoopActionRecord> {
+  async writeActionStarted(
+    action: AgentLoopAction,
+    options: { replaceIncompleteNonWrite?: boolean } = {},
+  ): Promise<LoopActionRecord> {
     const actionHash = hashLoopAction(action);
     const existing = await this.getActionRecord(action.key);
     if (existing) {
+      if (options.replaceIncompleteNonWrite && existing.status === "started" && existing.mode !== "write") {
+        const replacement: LoopActionRecord = {
+          ...existing,
+          kind: action.kind,
+          actionHash,
+          action,
+          updatedAt: this.now(),
+        };
+        if (action.mode === undefined) delete replacement.mode;
+        else replacement.mode = action.mode;
+        await writeJsonAtomic(this.actionPath(existing.safeActionKey), replacement);
+        return replacement;
+      }
       assertActionHashCompatible(existing, actionHash);
       return existing;
     }
@@ -201,7 +217,7 @@ export class LoopStore<TState = unknown> {
       key: action.key,
       safeActionKey,
       kind: action.kind,
-      mode: action.mode,
+      ...(action.mode === undefined ? {} : { mode: action.mode }),
       status: "started",
       actionHash,
       action,
@@ -237,7 +253,7 @@ export class LoopStore<TState = unknown> {
         key: action.key,
         safeActionKey,
         kind: action.kind,
-        mode: action.mode,
+        ...(action.mode === undefined ? {} : { mode: action.mode }),
         status: "started" as const,
         actionHash,
         action,
@@ -268,7 +284,7 @@ export class LoopStore<TState = unknown> {
         key: action.key,
         safeActionKey,
         kind: action.kind,
-        mode: action.mode,
+        ...(action.mode === undefined ? {} : { mode: action.mode }),
         status: "started" as const,
         actionHash,
         action,
@@ -335,7 +351,12 @@ export class LoopStore<TState = unknown> {
 }
 
 export function hashLoopAction(action: AgentLoopAction): string {
-  return sha256Json(action);
+  if (!action.execution) return sha256Json(action);
+  const { failure: _failure, ...executionIdentity } = action.execution;
+  return sha256Json({
+    ...action,
+    execution: { ...executionIdentity, effective: null },
+  });
 }
 
 export function isIncompleteWriteAction(record: LoopActionRecord): boolean {

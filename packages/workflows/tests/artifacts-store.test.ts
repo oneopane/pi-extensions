@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -121,7 +121,14 @@ test("WorkflowArtifactStore writes and validates cache records", async () => {
 
   assert.deepEqual(read, written);
   assert.equal(written.resultKind, "json");
-  assert.match(store.cacheRef({ workflowName: "cache_demo", agentKey: "inventory", cacheHash }), /^cache\//);
+  const cacheRef = store.cacheRef({ workflowName: "cache_demo", agentKey: "inventory", cacheHash });
+  assert.match(cacheRef, /^cache\//);
+
+  // Version-1 records use additive compatibility: readers validate required
+  // identity fields and tolerate fields written by a newer version-1 producer.
+  await writeFile(path.join(root, cacheRef), `${JSON.stringify({ ...written, futureProvenance: { version: 2 } })}\n`);
+  const additive = await store.readCache({ workflowName: "cache_demo", agentKey: "inventory", cacheHash });
+  assert.deepEqual((additive as any).futureProvenance, { version: 2 });
   await assert.rejects(
     () => store.readCache({ workflowName: "cache_demo", agentKey: "inventory", cacheHash: "../escape" }),
     /SHA-256 hex/,

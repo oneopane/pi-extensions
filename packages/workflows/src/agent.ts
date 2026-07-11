@@ -1,4 +1,4 @@
-import { type AssistantMessage, getSupportedThinkingLevels, type TextContent } from "@earendil-works/pi-ai";
+import type { AssistantMessage, TextContent } from "@earendil-works/pi-ai";
 import {
   type AgentSession,
   type AgentSessionEvent,
@@ -13,9 +13,21 @@ import {
   type ToolDefinition,
 } from "@earendil-works/pi-coding-agent";
 import type { Static, TSchema } from "typebox";
-import { resolveToolSurface } from "./execution-resolution.js";
+import {
+  type ResolvedExecution,
+  resolveToolSurface,
+  resolveExecution as resolveWorkflowExecution,
+  type WorkflowExecutionDefaults,
+  type WorkflowExecutionProfileDefinition,
+  type WorkflowExecutionProvenance,
+  type WorkflowExecutionResolutionError,
+  type WorkflowToolCatalog,
+  type WorkflowToolIdentity,
+} from "./execution-resolution.js";
 import type { AgentToolMode } from "./loop-types.js";
 import { createStructuredOutputTool, type StructuredOutputCapture } from "./structured-output.js";
+
+const RESERVED_BUILTIN_TOOL_NAMES = new Set(["read", "bash", "edit", "write", "grep", "find", "ls"]);
 
 export interface WorkflowAgentOptions {
   cwd?: string;
@@ -25,6 +37,16 @@ export interface WorkflowAgentOptions {
   session?: Partial<CreateAgentSessionOptions>;
   /** Extra system guidance prepended to every subagent task. */
   instructions?: string;
+  /** Internal deterministic session seam for adversarial integration tests. */
+  sessionFactory?: typeof createAgentSession;
+  /** Internal versioned classification for extension/custom tools. */
+  toolCatalog?: WorkflowToolCatalog;
+  /** Optional command-layer mappings; the runtime never infers these from prompt text. */
+  executionProfiles?: Readonly<Record<string, WorkflowExecutionProfileDefinition>>;
+  /** Workflow-wide defaults, below profile and phase/role defaults in precedence. */
+  workflowExecutionDefaults?: WorkflowExecutionDefaults;
+  /** @deprecated Use workflowExecutionDefaults. */
+  executionDefaults?: WorkflowExecutionDefaults;
 }
 
 export interface WorkflowAgentSessionEvent {
@@ -48,11 +70,23 @@ export interface AgentRunOptions<TSchemaDef extends TSchema | undefined = undefi
   mode?: AgentToolMode;
   /** Pi CLI-compatible model reference resolved before session creation. */
   model?: string;
+  /** Descriptive profile optionally mapped by internal command-layer configuration. */
+  executionProfile?: string;
   /** Requested Pi thinking level forwarded to the subagent session. */
   thinkingLevel?: NonNullable<CreateAgentSessionOptions["thinkingLevel"]>;
+  /** Internal catalog-backed requirements; not exposed as a raw workflow-script tool list. */
+  requiredTools?: readonly string[];
+  /** Internal explicit phase/role defaults; never inferred from prompt text. */
+  phaseExecutionDefaults?: WorkflowExecutionDefaults;
+  /** Internal marker for canonical mode tools assembled by the workflow runtime. */
+  trustedBuiltinTools?: boolean;
+  /** Preflight result reused so cache/start ordering and session construction cannot drift. */
+  preparedExecution?: PreparedAgentExecution;
   instructions?: string;
   signal?: AbortSignal;
   onSessionEvent?: (event: WorkflowAgentSessionEvent) => void;
+  /** Called once the actual Pi session model, thinking level, and tools are available. */
+  onSessionResolved?: (effective: NonNullable<WorkflowExecutionProvenance["effective"]>) => void;
 }
 
 export type AgentRunResult<TSchemaDef extends TSchema | undefined> = TSchemaDef extends TSchema
@@ -62,6 +96,11 @@ export type AgentRunResult<TSchemaDef extends TSchema | undefined> = TSchemaDef 
 export interface WorkflowAgentSession<TSchemaDef extends TSchema | undefined = undefined> {
   session: AgentSession;
   capture: StructuredOutputCapture<TSchemaDef extends TSchema ? Static<TSchemaDef> : undefined>;
+}
+
+export interface PreparedAgentExecution {
+  resolution: ResolvedExecution;
+  modelRegistry: ModelRegistry;
 }
 
 export function composeAgentTools(
@@ -147,60 +186,85 @@ function previewValue(value: unknown, max = 1000): string {
   return text.length > max ? `${text.slice(0, max)}… [truncated]` : text;
 }
 
-const SESSION_THINKING_LEVELS = ["off", "minimal", "low", "medium", "high", "xhigh"] as const;
+function extensionToolIdentities(resourceLoader: CreateAgentSessionOptions["resourceLoader"]): WorkflowToolIdentity[] {
+  if (!resourceLoader) return [];
+  return resourceLoader.getExtensions().extensions.flatMap((extension) =>
+    [...extension.tools.values()].map((tool) => ({
+      name: tool.definition.name,
+      source: tool.sourceInfo?.source ?? extension.sourceInfo?.source ?? "extension",
+    })),
+  );
+}
 
-/**
- * Resolve an exact Pi CLI-compatible reference without allowing the CLI's
- * custom-model fallback. Exact provider/model references win; bare IDs must be
- * unambiguous. This preserves model IDs that themselves contain colons.
- */
-function resolveWorkflowModelReference(reference: string, modelRegistry: ModelRegistry) {
-  const models = modelRegistry.getAll();
-  const exact = (candidate: string) => {
-    const canonicalMatches = models.filter(
-      (model) => `${model.provider}/${model.id}`.toLowerCase() === candidate.toLowerCase(),
-    );
-    if (canonicalMatches.length === 1) return canonicalMatches[0];
-    if (canonicalMatches.length > 1) throw new Error(`ambiguous workflow agent model: ${reference}`);
+function availableToolIdentities(
+  resourceLoader: CreateAgentSessionOptions["resourceLoader"],
+  customTools: readonly ToolDefinition[],
+): WorkflowToolIdentity[] {
+  const byName = new Map(extensionToolIdentities(resourceLoader).map((tool) => [tool.name, tool]));
+  for (const tool of customTools) byName.set(tool.name, { name: tool.name, source: "sdk" });
+  return [...byName.values()];
+}
 
-    const bareMatches = models.filter((model) => model.id.toLowerCase() === candidate.toLowerCase());
-    if (bareMatches.length === 1) return bareMatches[0];
-    if (bareMatches.length > 1) throw new Error(`ambiguous workflow agent model: ${reference}`);
-    return undefined;
-  };
-
-  const wholeReference = exact(reference);
-  if (wholeReference) return { model: wholeReference, thinkingLevel: undefined };
-
-  const separator = reference.lastIndexOf(":");
-  if (separator !== -1) {
-    const modelReference = reference.slice(0, separator);
-    const thinkingLevel = reference.slice(separator + 1);
-    if ((SESSION_THINKING_LEVELS as readonly string[]).includes(thinkingLevel)) {
-      const model = exact(modelReference);
-      if (model) {
-        return {
-          model,
-          thinkingLevel: thinkingLevel as NonNullable<CreateAgentSessionOptions["thinkingLevel"]>,
-        };
-      }
-    }
+function discoverAvailableTools(
+  resourceLoader: CreateAgentSessionOptions["resourceLoader"],
+  customTools: readonly ToolDefinition[],
+): WorkflowToolIdentity[] {
+  try {
+    return availableToolIdentities(resourceLoader, customTools);
+  } catch (cause) {
+    const detail = cause instanceof Error ? cause.message : String(cause);
+    const error = new Error(`tool_discovery_failed: ${detail}`) as Error & {
+      resolution: WorkflowExecutionResolutionError;
+    };
+    error.resolution = { code: "tool_discovery_failed", message: error.message };
+    throw error;
   }
+}
 
-  throw new Error(`invalid workflow agent model ${reference}: unknown or ambiguous model reference`);
+function activeToolIdentities(session: AgentSession): WorkflowToolIdentity[] {
+  const activeNames = new Set(session.getActiveToolNames());
+  return session
+    .getAllTools()
+    .filter((tool) => activeNames.has(tool.name))
+    .map((tool) => ({ name: tool.name, source: tool.sourceInfo.source }))
+    .sort((left, right) => left.name.localeCompare(right.name));
+}
+
+function sameStrings(expected: readonly string[], actual: readonly string[]): boolean {
+  return expected.length === actual.length && expected.every((value, index) => value === actual[index]);
+}
+
+function sameToolIdentities(
+  expected: readonly WorkflowToolIdentity[],
+  actual: readonly WorkflowToolIdentity[],
+): boolean {
+  return (
+    expected.length === actual.length &&
+    expected.every((tool, index) => tool.name === actual[index]?.name && tool.source === actual[index]?.source)
+  );
 }
 
 export class WorkflowAgent {
   private readonly cwd: string;
   private readonly baseTools: ToolDefinition[];
+  private readonly baseToolsAreBuiltins: boolean;
   private readonly sessionOptions: Partial<CreateAgentSessionOptions>;
   private readonly instructions?: string;
+  private readonly sessionFactory: typeof createAgentSession;
+  private readonly toolCatalog?: WorkflowToolCatalog;
+  private readonly executionProfiles?: Readonly<Record<string, WorkflowExecutionProfileDefinition>>;
+  private readonly workflowExecutionDefaults?: WorkflowExecutionDefaults;
 
   constructor(options: WorkflowAgentOptions = {}) {
     this.cwd = options.cwd ?? process.cwd();
+    this.baseToolsAreBuiltins = options.tools === undefined;
     this.baseTools = options.tools ?? createCodingTools(this.cwd);
     this.sessionOptions = options.session ?? {};
     this.instructions = options.instructions;
+    this.sessionFactory = options.sessionFactory ?? createAgentSession;
+    this.toolCatalog = options.toolCatalog;
+    this.executionProfiles = options.executionProfiles;
+    this.workflowExecutionDefaults = options.workflowExecutionDefaults ?? options.executionDefaults;
   }
 
   async run<TSchemaDef extends TSchema | undefined = undefined>(
@@ -240,6 +304,42 @@ export class WorkflowAgent {
     }
   }
 
+  /** Resolve every execution dimension before cache/artifact/start side effects. */
+  prepareExecution(options: AgentRunOptions<any> = {}): PreparedAgentExecution {
+    const agentDir = getAgentDir();
+    const modelRegistry =
+      this.sessionOptions.modelRegistry ??
+      ModelRegistry.create(this.sessionOptions.authStorage ?? AuthStorage.create(), `${agentDir}/models.json`);
+    const candidateTools = composeAgentTools(this.baseTools, options);
+    const availableTools = discoverAvailableTools(
+      this.sessionOptions.resourceLoader,
+      this.sourceRelevantCustomTools(candidateTools, options),
+    );
+    if (options.schema) availableTools.push({ name: "structured_output", source: "sdk" });
+    const resolution = resolveWorkflowExecution(
+      {
+        executionProfile: options.executionProfile,
+        model: options.model,
+        thinkingLevel: options.thinkingLevel,
+        mode: options.mode,
+        requiredTools: options.requiredTools,
+      },
+      {
+        schemaPresent: options.schema !== undefined,
+        availableToolNames: availableTools.map((tool) => tool.name),
+        availableTools,
+        catalog: this.toolCatalog,
+        profiles: this.executionProfiles,
+        phaseDefaults: options.phaseExecutionDefaults,
+        workflowDefaults: this.workflowExecutionDefaults,
+        parent: { thinkingLevel: this.sessionOptions.thinkingLevel },
+        modelRegistry,
+        parentModel: this.sessionOptions.model,
+      },
+    );
+    return { resolution, modelRegistry };
+  }
+
   /**
    * Create a configured subagent session without prompting it. This is public so
    * deterministic integration tests can inspect Pi's actual tool/model state.
@@ -253,51 +353,85 @@ export class WorkflowAgent {
       candidateTools.push(createStructuredOutputTool({ schema: options.schema, capture }) as unknown as ToolDefinition);
     }
 
-    const surface = resolveToolSurface(this.cwd, options.mode, candidateTools);
+    const prepared = options.preparedExecution ?? this.prepareExecution(options);
+    const { modelRegistry, resolution } = prepared;
+    const availableTools = discoverAvailableTools(
+      this.sessionOptions.resourceLoader,
+      this.sourceRelevantCustomTools(candidateTools, options),
+    );
+    const availableToolNames = availableTools.map((tool) => tool.name);
     const agentDir = getAgentDir();
-    const sessionOptions = await this.resolveSessionOptions(options, agentDir);
-    const { session } = await createAgentSession({
+    const surface = resolveToolSurface(this.cwd, resolution.provenance.selected.mode, candidateTools, {
+      availableToolNames,
+      catalog: this.toolCatalog,
+      resolution,
+    });
+    const expectedModel = resolution.model ?? this.sessionOptions.model;
+    const expectedThinkingLevel = resolution.thinkingLevel ?? this.sessionOptions.thinkingLevel;
+    const { session } = await this.sessionFactory({
       cwd: this.cwd,
       agentDir,
       sessionManager: SessionManager.inMemory(this.cwd),
       settingsManager: SettingsManager.create(this.cwd, agentDir),
       ...this.sessionOptions,
-      ...sessionOptions,
+      modelRegistry,
+      model: resolution.model ?? this.sessionOptions.model,
+      thinkingLevel: resolution.thinkingLevel ?? this.sessionOptions.thinkingLevel,
       customTools: surface.customTools,
       tools: surface.allowlist,
+      excludeTools: surface.excludeTools,
+    });
+    if (
+      expectedModel &&
+      (!session.model || session.model.provider !== expectedModel.provider || session.model.id !== expectedModel.id)
+    ) {
+      const actual = session.model ? `${session.model.provider}/${session.model.id}` : undefined;
+      session.dispose();
+      throw sessionConfigurationMismatch(
+        `model mismatch: expected ${expectedModel.provider}/${expectedModel.id}, actual ${actual ?? "none"}`,
+        resolution.provenance,
+      );
+    }
+    if (expectedThinkingLevel !== undefined && session.thinkingLevel !== expectedThinkingLevel) {
+      const actual = session.thinkingLevel;
+      session.dispose();
+      throw sessionConfigurationMismatch(
+        `thinking level mismatch: expected ${expectedThinkingLevel}, actual ${actual ?? "none"}`,
+        resolution.provenance,
+      );
+    }
+    const actualTools = activeToolIdentities(session);
+    const actualToolNames = actualTools.map((tool) => tool.name);
+    const expectedTools = resolution.expectedTools ?? [];
+    if (
+      surface.allowlist &&
+      (!sameStrings(surface.allowlist, actualToolNames) || !sameToolIdentities(expectedTools, actualTools))
+    ) {
+      session.dispose();
+      const message = `expected ${JSON.stringify(expectedTools)}, actual ${JSON.stringify(actualTools)}`;
+      throw sessionConfigurationMismatch(message, resolution.provenance, "tool_surface_mismatch", {
+        expectedTools,
+        actualTools,
+      });
+    }
+    options.onSessionResolved?.({
+      model: session.model ? `${session.model.provider}/${session.model.id}` : undefined,
+      thinkingLevel: session.thinkingLevel,
+      toolNames: actualToolNames,
+      tools: actualTools,
     });
     return { session, capture } as WorkflowAgentSession<TSchemaDef>;
   }
 
-  private async resolveSessionOptions(
-    options: Pick<AgentRunOptions, "model" | "thinkingLevel">,
-    agentDir: string,
-  ): Promise<Pick<CreateAgentSessionOptions, "model" | "thinkingLevel" | "modelRegistry">> {
-    let model = this.sessionOptions.model;
-    let modelRegistry = this.sessionOptions.modelRegistry;
-    let thinkingLevel = options.thinkingLevel;
-
-    if (options.model) {
-      modelRegistry ??= ModelRegistry.create(
-        this.sessionOptions.authStorage ?? AuthStorage.create(),
-        `${agentDir}/models.json`,
-      );
-      const resolved = resolveWorkflowModelReference(options.model, modelRegistry);
-      if (options.thinkingLevel !== undefined && resolved.thinkingLevel !== undefined) {
-        throw new Error("agent model thinking suffix conflicts with agent thinkingLevel");
-      }
-      if (!modelRegistry.hasConfiguredAuth(resolved.model)) {
-        throw new Error(`workflow agent model is unavailable or unauthenticated: ${options.model}`);
-      }
-      model = resolved.model;
-      thinkingLevel ??= resolved.thinkingLevel;
-    }
-
-    if (thinkingLevel !== undefined && model && !getSupportedThinkingLevels(model).includes(thinkingLevel)) {
-      throw new Error(`unsupported thinking level ${thinkingLevel} for ${model.provider}/${model.id}`);
-    }
-
-    return { model, thinkingLevel, modelRegistry };
+  private sourceRelevantCustomTools(
+    candidateTools: readonly ToolDefinition[],
+    options: Pick<AgentRunOptions<any>, "trustedBuiltinTools">,
+  ): ToolDefinition[] {
+    return candidateTools.filter((tool) => {
+      if (!RESERVED_BUILTIN_TOOL_NAMES.has(tool.name)) return true;
+      if (options.trustedBuiltinTools) return false;
+      return !(this.baseToolsAreBuiltins && this.baseTools.includes(tool));
+    });
   }
 
   private buildPrompt(prompt: string, options: AgentRunOptions<any>, structured: boolean): string {
@@ -335,4 +469,21 @@ export class WorkflowAgent {
     }
     return "";
   }
+}
+
+function sessionConfigurationMismatch(
+  message: string,
+  provenance: WorkflowExecutionProvenance,
+  code: WorkflowExecutionResolutionError["code"] = "session_configuration_mismatch",
+  details: Pick<WorkflowExecutionResolutionError, "expectedTools" | "actualTools"> = {},
+): Error {
+  const error = new Error(`${code}: ${message}`) as Error & {
+    resolution: WorkflowExecutionResolutionError;
+  };
+  const failedProvenance: WorkflowExecutionProvenance = {
+    ...provenance,
+    failure: { stage: "session", code, message: error.message },
+  };
+  error.resolution = { code, message: error.message, ...details, provenance: failedProvenance };
+  return error;
 }

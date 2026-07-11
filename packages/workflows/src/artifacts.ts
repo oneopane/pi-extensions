@@ -1,6 +1,7 @@
 import { appendFile, lstat, mkdir, readFile, realpath, rename, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import path from "node:path";
+import type { WorkflowExecutionProvenance } from "./execution-resolution.js";
 import type { AgentToolMode } from "./loop-types.js";
 import { safeKey, sha256Json, stableStringify } from "./stable-json.js";
 
@@ -35,6 +36,7 @@ export interface WorkflowAgentArtifactHandle {
   eventsRef: string;
   toolEventsRef: string;
   cacheHash?: string;
+  execution?: WorkflowExecutionProvenance;
 }
 
 export interface WorkflowAgentCacheMetadata {
@@ -61,6 +63,7 @@ export interface WorkflowAgentArtifactRecord {
   model?: string;
   promptHash: string;
   cacheHash?: string;
+  execution?: WorkflowExecutionProvenance;
   cache?: WorkflowAgentCacheMetadata;
   resultHash?: string;
   resultPreview?: string;
@@ -108,6 +111,7 @@ export interface WorkflowArtifactSummaryAgent {
   resultRef?: string;
   errorRef?: string;
   resultPreview?: string;
+  execution?: WorkflowExecutionProvenance;
 }
 
 export interface WorkflowArtifactSummary {
@@ -175,6 +179,7 @@ interface ReserveAgentOptions {
   reuse?: WorkflowAgentReuseMode;
   model?: string;
   cacheHash?: string;
+  execution?: WorkflowExecutionProvenance;
 }
 
 interface StartAgentOptions {
@@ -263,6 +268,7 @@ export class WorkflowArtifactStore {
       model: options.model,
       promptHash: sha256Json(options.prompt),
       cacheHash: options.cacheHash,
+      execution: options.execution,
       promptRef: path.posix.join(dirRef, "prompt.md"),
       manifestRef: path.posix.join(dirRef, "manifest.json"),
       eventsRef: path.posix.join(dirRef, "events.jsonl"),
@@ -288,6 +294,7 @@ export class WorkflowArtifactStore {
       eventsRef: record.eventsRef,
       toolEventsRef: record.toolEventsRef,
       cacheHash: record.cacheHash,
+      execution: record.execution,
     };
   }
 
@@ -316,6 +323,20 @@ export class WorkflowArtifactStore {
         key: record.key,
         source: record.source,
       });
+      await this.writeManifest();
+      return structuredClone(record);
+    });
+  }
+
+  async updateAgentExecution(
+    handle: WorkflowAgentArtifactHandle,
+    execution: WorkflowExecutionProvenance,
+  ): Promise<WorkflowAgentArtifactRecord> {
+    return this.enqueue(async () => {
+      const record = this.requireAgent(handle.id);
+      record.execution = execution;
+      record.updatedAt = this.now();
+      await this.writeAgentManifest(record);
       await this.writeManifest();
       return structuredClone(record);
     });
@@ -661,6 +682,7 @@ function compactAgentSummary(agent: WorkflowAgentArtifactRecord): WorkflowArtifa
     resultRef: agent.resultRef,
     errorRef: agent.errorRef,
     resultPreview: agent.resultPreview,
+    execution: agent.execution,
   }) as WorkflowArtifactSummaryAgent;
 }
 

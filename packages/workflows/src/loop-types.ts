@@ -1,3 +1,5 @@
+import type { WorkflowExecutionProvenance } from "./execution-resolution.js";
+
 export type AgentToolMode = "read" | "verify" | "write";
 
 export interface LoopPolicy {
@@ -19,11 +21,23 @@ export interface AgentLoopAction {
   type: "agent";
   key: string;
   kind: string;
-  mode: AgentToolMode;
+  /** Omitted preserves legacy Pi discovery while still excluding recursive workflow. */
+  mode?: AgentToolMode;
   label?: string;
   prompt: string;
   schema?: unknown;
   version?: string;
+  /** Pi/CLI-compatible model reference resolved for this durable action. */
+  model?: string;
+  /** Optional descriptive orchestration label; no runtime role inference occurs. */
+  executionProfile?: string;
+  /** Requested Pi thinking level forwarded to the action session. */
+  thinkingLevel?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh";
+  /** Internal catalog-backed requirements; raw tools are never exposed to workflow scripts. */
+  /** Internal catalog requirement IDs; never a raw tool allowlist or authority grant. */
+  requiredTools?: readonly string[];
+  /** Internal resolved identity persisted by the runtime; route output cannot set this field. */
+  execution?: WorkflowExecutionProvenance;
 }
 
 export interface CompleteLoopAction<TResult = unknown> {
@@ -99,7 +113,7 @@ export interface LoopActionRecord {
   key: string;
   safeActionKey: string;
   kind: string;
-  mode: AgentToolMode;
+  mode?: AgentToolMode;
   status: LoopActionRecordStatus;
   actionHash: string;
   action: AgentLoopAction;

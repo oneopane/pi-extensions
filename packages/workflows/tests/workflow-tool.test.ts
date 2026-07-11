@@ -5,6 +5,7 @@ import path from "node:path";
 import { after, test } from "node:test";
 import { ensureWorkflowDashboardServer } from "../src/dashboard-server.js";
 import type { WorkflowSnapshot } from "../src/display.js";
+import { resolveExecution } from "../src/execution-resolution.js";
 import { workflowRunRegistry } from "../src/run-registry.js";
 import { appendAgentSessionEvent, createWorkflowTool } from "../src/workflow-tool.js";
 
@@ -12,6 +13,16 @@ after(async () => {
   const dashboard = await ensureWorkflowDashboardServer();
   await dashboard.close();
 });
+
+function prepareExecution(options: any) {
+  return {
+    resolution: resolveExecution(
+      { model: options.model, thinkingLevel: options.thinkingLevel, mode: options.mode },
+      { schemaPresent: options.schema !== undefined, phaseDefaults: options.phaseExecutionDefaults },
+    ),
+    modelRegistry: {} as any,
+  };
+}
 
 test("createWorkflowTool describes phases as optional and dynamic", () => {
   const tool = createWorkflowTool();
@@ -32,6 +43,7 @@ test("createWorkflowTool accepts a loop-only workflow with no direct agent calls
     loopStoreRoot: path.join(root, ".pdw", "loops"),
     artifactRoot: path.join(root, "artifacts"),
     agent: {
+      prepareExecution,
       async run(prompt: string): Promise<string> {
         return `result:${prompt}`;
       },
@@ -66,6 +78,7 @@ test("createWorkflowTool accepts a cached loop-only resume with zero agent launc
     loopStoreRoot,
     artifactRoot: path.join(root, "artifacts"),
     agent: {
+      prepareExecution,
       async run(prompt: string): Promise<string> {
         return `result:${prompt}`;
       },
@@ -148,7 +161,7 @@ return { ok: true, scan }
   assert.equal(details.agents[0].result, undefined);
   assert.equal(JSON.stringify(details).includes(large), false);
 });
-test("appendAgentSessionEvent coalesces text and thinking into bounded fields", () => {
+test("appendAgentSessionEvent coalesces visible text and excludes hidden thinking", () => {
   const value = traceSnapshot();
 
   appendAgentSessionEvent(value, "trace agent", { at: 1, type: "text_delta", text: "hello " });
@@ -157,7 +170,8 @@ test("appendAgentSessionEvent coalesces text and thinking into bounded fields", 
   appendAgentSessionEvent(value, "trace agent", { at: 4, type: "thinking_delta", text: " files" });
 
   assert.equal(value.agents[0]?.sessionText, "hello world");
-  assert.equal(value.agents[0]?.thinkingText, "checking files");
+  assert.equal(value.agents[0]?.thinkingText, undefined);
+  assert.equal(JSON.stringify(value).includes("checking files"), false);
 
   appendAgentSessionEvent(value, "trace agent", { at: 5, type: "text_delta", text: "x".repeat(21000) });
   assert.ok((value.agents[0]?.sessionText?.length ?? 0) < 21050);

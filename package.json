@@ -43,7 +43,7 @@
       "./packages/jujutsu-axi/skills"
     ],
     "prompts": [
-      "./commands"
+      "./packages/workflows/prompts"
     ]
   },
   "scripts": {

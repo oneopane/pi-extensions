@@ -3,6 +3,7 @@ import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
+import { resolveExecution } from "../src/execution-resolution.js";
 import { LoopStore } from "../src/loop-store.js";
 import type { AgentLoopAction } from "../src/loop-types.js";
 import { safeKey } from "../src/stable-json.js";
@@ -27,6 +28,17 @@ class InspectingAgent {
   calls: Array<{ prompt: string; options: any }> = [];
 
   constructor(private readonly responses: unknown[] = []) {}
+
+  /** Deterministic adapter for mandatory durable preflight. */
+  prepareExecution(options: any) {
+    return {
+      resolution: resolveExecution(
+        { model: options.model, thinkingLevel: options.thinkingLevel, mode: options.mode },
+        { schemaPresent: options.schema !== undefined, phaseDefaults: options.phaseExecutionDefaults },
+      ),
+      modelRegistry: {} as any,
+    };
+  }
 
   async run(prompt: string, options: any = {}): Promise<unknown> {
     this.calls.push({ prompt, options });

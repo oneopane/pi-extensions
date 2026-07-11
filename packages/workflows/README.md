@@ -24,6 +24,8 @@ Then in Pi:
 
 That's it. The extension registers a `workflow` tool and activates it on session start.
 
+The package also ships the workflow lifecycle prompts: `/implementation-plan`, `/workflow-from-plan`, and `/workflow-implement-plan`. They are installed and versioned with the runtime so generated plans/scripts use the same enforceable model, thinking-level, and tool-mode contract as the extension.
+
 ## Usage
 
 Just ask Pi for a workflow in plain language:
@@ -102,7 +104,7 @@ This declares `agent`, `parallel`, `pipeline`, `loop`, `phase`, `log`, `artifact
 
 | Global | Description |
 | --- | --- |
-| `agent(prompt, opts)` | Spawn an isolated subagent. Returns its final text or, with `opts.schema`, a validated object. |
+| `agent(prompt, opts)` | Spawn a separately configured Pi subagent session. Returns its final text or, with `opts.schema`, a validated object. |
 | `parallel(thunks)` | Run an array of `() => agent(...)` thunks concurrently. Results are returned in input order. |
 | `pipeline(items, ...stages)` | Run each item through sequential stages while items fan out. Each stage receives `(prev, original, index)`. |
 | `loop(spec)` | Run or resume a durable reducer/router loop persisted under `.pdw/loops/<safe-loop-key>/`. |
@@ -115,14 +117,14 @@ This declares `agent`, `parallel`, `pipeline`, `loop`, `phase`, `log`, `artifact
 
 ### Determinism rules
 
-Workflow scripts are evaluated inside a Node `vm` sandbox. The following are intentionally unavailable:
+Workflow scripts run in a restricted Node `vm` context (not an OS/filesystem isolation boundary). The following script APIs are intentionally unavailable:
 
 - `Date.now()`, `new Date()`
 - `Math.random()`
 - `require`, `import`, `fs`, network APIs
 - spreads, computed keys, template interpolation, function calls inside `meta`
 
-This keeps `meta` parseable, runs reproducible, and the surface area small.
+This keeps `meta` parseable, runs reproducible, and the script surface area small. Subagent capabilities remain governed by the selected tool mode; `verify` can run Bash and must not be treated as non-mutating.
 
 ### Structured subagent output
 
@@ -160,11 +162,12 @@ const inventory = await agent('Inspect the repository.', {
 ```
 
 - `key` is a stable identity for artifact paths and cache lookup; it defaults to the label/default label.
-- `mode: 'read' | 'verify' | 'write'` selects a complete Pi session allowlist: read uses `find`, `grep`, `ls`, and `read`; verify also permits `bash`; write permits the standard coding tools. Unlisted startup or dynamic extension tools are excluded. If omitted, direct agents preserve legacy Pi tool/extension discovery behavior.
-- `model` and `thinkingLevel` are resolved and forwarded to the direct Pi session. Explicit model requests require an available authenticated model; a model-reference thinking suffix cannot be combined with `thinkingLevel`.
+- `mode: 'read' | 'verify' | 'write'` selects a complete Pi session allowlist: read uses `find`, `grep`, `ls`, and `read`; verify also permits `bash`; write permits the standard coding tools. Unlisted startup or dynamically registered extension tools are excluded. Internally configured extension tools are admitted only when a versioned catalog classifies them for the selected mode and they are available; required unknown, unavailable, unclassified, mode-denied, or discovery-failed entries fail before launch. Catalog requirement IDs are internal profile/host configuration—not public `agent()` options or arbitrary tool grants. If mode is omitted, direct agents preserve legacy Pi tool/extension discovery behavior except that recursive `workflow` is always denied. Discovered skills remain instructions and cannot activate a denied tool.
+- `executionProfile` is a descriptive command-layer label. When the host supplies an internal profile mapping, each unset model/thinking/mode dimension may inherit from it; the runtime never infers profile semantics from prompt text. `model` and `thinkingLevel` are resolved and forwarded to the direct Pi session. Valid thinking levels are `off`, `minimal`, `low`, `medium`, `high`, and `xhigh`. Explicit model requests require an available authenticated model; a model-reference thinking suffix cannot be combined with `thinkingLevel`.
+- Resolution completes before artifact reservation/start, cache lookup, visible start events, or session creation. Artifacts distinguish the explicit request, selected profile/default/parent values, deterministic policy/tool surface and fingerprint, and the actual session model/thinking/tools. Read-cache identity includes those deterministic selected execution inputs. The environment fingerprint covers tool names, source labels, catalog version, and policy metadata; it does **not** hash extension implementation bytes, so a same-name/same-source implementation change is outside that fingerprint's guarantee.
 - `reuse: 'off' | 'auto' | 'required'` defaults to `off`. Cache reuse is only attempted for `mode: 'read'`; write/verify agents are durable but are not reused. `required` fails the agent on a cache miss.
 
-Read reuse is opt-in and keyed by workflow name, agent key, prompt, label/phase, schema, mode, model identity, generated instructions, args hash, and cwd hash. It does not detect workspace changes, so stale read results are possible. Use it only for repeatable read-only fan-out where that risk is acceptable.
+Read reuse is opt-in and keyed by workflow name, agent key, prompt, label/phase, schema, mode, normalized execution request, effective model/thinking/tool names, tool-policy/environment fingerprint, generated instructions, args hash, and cwd hash. It does not detect workspace changes or same-name/same-source implementation-byte changes, so stale read results are possible. Use it only for repeatable read-only fan-out where that risk is acceptable. Workflow reporting includes bounded duration and status/outcome data; normalized provider usage is omitted unless it is reliably available, and token-budget estimates are not presented as actual usage.
 
 Workflow scripts can inspect their own run artifacts without arbitrary filesystem access:
 
@@ -242,9 +245,10 @@ Loop contracts:
 - `route(state)` and `reduce(state, event)` must be synchronous and JSON-compatible. PDW does not persist callbacks; rerunning the script recreates them.
 - MVP actions are `{ type: 'agent', ... }`, `{ type: 'complete', result }`, `{ type: 'blocked', reason, result? }`, and `{ type: 'failed', reason, result? }`.
 - Agent action `kind` is an opaque user-defined string. PDW does not hardcode iteration kinds.
-- Agent action `mode` chooses tools: `read` is read-only, `verify` adds `bash` for validation, and `write` uses the default coding tools. `verify` is not a hard non-mutating sandbox because shell commands can mutate files.
-- Completed actions are reused when the same action key and action hash are routed again. Reusing the same action key with changed prompt/schema/mode/kind fails loudly.
-- Incomplete `write` actions block automatic continuation because side effects may be unknown.
+- Agent action `mode` chooses tools: `read` is read-only, `verify` adds `bash` for validation, and `write` uses the default coding tools. `verify` is not a hard non-mutating sandbox because shell commands can mutate files. Omission uses the same legacy discovery behavior as direct agents while still denying recursive `workflow`.
+- Completed actions are reused when the same action key and action hash are routed again. The hash includes resolved execution provenance and the tool-policy/environment fingerprint, so changed prompt/schema/mode/kind/model/thinking/profile or effective tool policy fails loudly.
+- Agent actions may set `model`, `thinkingLevel`, and descriptive `executionProfile`; they use the exact direct-agent preflight and actual-session runner. Resolution failure happens before an action-start record is written.
+- Persisted pre-resolution action records remain readable, but they are not silently reused under the new resolved environment: completed records lacking mandatory execution provenance or carrying an incompatible action hash conflict loudly. Historical explicit modes retain their explicit meaning; omitted mode retains legacy discovery semantics. Incomplete `write` actions still block automatic continuation because side effects may be unknown; incomplete non-write actions may be safely retried with a newly persisted resolved identity. Store/manifest version and state-schema compatibility remain strict, while version-1 artifact/cache records tolerate additive non-identity fields.
 
 Durable files live under:
 

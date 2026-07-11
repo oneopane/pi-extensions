@@ -56,10 +56,6 @@ declare global {
     executionProfile?: string;
     /** Pi thinking level supported by the package-resolved SDK and forwarded to the direct subagent session. */
     thinkingLevel?: WorkflowThinkingLevel;
-    /** Requested isolation mode. */
-    isolation?: "worktree";
-    /** Requested subagent role/type. */
-    agentType?: string;
   }
 
   type JsonPrimitive = string | number | boolean | null;
@@ -86,6 +82,46 @@ declare global {
     remaining(): number;
   }
 
+  interface WorkflowToolIdentity {
+    name: string;
+    source: string;
+  }
+
+  interface WorkflowExecutionProvenance {
+    version: 1;
+    requested: {
+      executionProfile?: string;
+      model?: string;
+      thinkingLevel?: WorkflowThinkingLevel;
+      mode?: AgentToolMode;
+    };
+    selected: {
+      executionProfile?: string;
+      model?: string;
+      thinkingLevel?: WorkflowThinkingLevel;
+      mode?: AgentToolMode;
+      /** Internal catalog requirement IDs selected by host/profile configuration; never public tool grants. */
+      requiredTools: string[];
+    };
+    selectionReason: string;
+    toolPolicy: "legacy-discovery-v1" | "explicit-mode-v1";
+    effectiveToolNames?: string[];
+    expectedTools?: WorkflowToolIdentity[];
+    effective: {
+      model?: string;
+      thinkingLevel?: WorkflowThinkingLevel;
+      toolNames: string[];
+      tools: WorkflowToolIdentity[];
+    } | null;
+    failure?: {
+      stage: "resolution" | "session" | "execution";
+      code?: string;
+      message: string;
+    };
+    /** Deterministic names/source/catalog/policy identity; does not hash tool implementation bytes or workspace state. */
+    toolEnvironmentFingerprint: string;
+  }
+
   interface WorkflowArtifactSummaryAgent {
     id: number;
     label: string;
@@ -99,6 +135,7 @@ declare global {
     resultRef?: string;
     errorRef?: string;
     resultPreview?: string;
+    execution?: WorkflowExecutionProvenance;
   }
 
   interface WorkflowArtifactSummary {
@@ -130,7 +167,7 @@ declare global {
 
   type AgentToolMode = "read" | "verify" | "write";
   type AgentReuseMode = "off" | "auto" | "required";
-  /** Pi SDK 0.78.0 vocabulary; `max` is unsupported until the peer dependency is upgraded. */
+  /** Supported workflow/Pi SDK thinking-level vocabulary. */
   type WorkflowThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh";
   type LoopStatus = "running" | "complete" | "blocked" | "failed";
 
@@ -160,11 +197,18 @@ declare global {
     key: string;
     /** Opaque user-defined action kind; PDW does not interpret this string. */
     kind: string;
-    mode: AgentToolMode;
+    /** Omitted preserves legacy Pi discovery while recursive workflow remains excluded. */
+    mode?: AgentToolMode;
     label?: string;
     prompt: string;
     schema?: JsonSchema;
     version?: string;
+    /** Pi/CLI-compatible model reference resolved and forwarded to this durable action session. */
+    model?: string;
+    /** Optional descriptive orchestration label; runtime role inference is intentionally absent. */
+    executionProfile?: string;
+    /** Supported thinking level forwarded to this durable action session. */
+    thinkingLevel?: WorkflowThinkingLevel;
   }
 
   interface CompleteLoopAction<TResult = JsonValue> {
