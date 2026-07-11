@@ -31,6 +31,22 @@ The milestone covers:
 
 The milestone does not expose arbitrary shell strings, interactive diff/merge editors, unrestricted `jj run`, Gerrit upload, or opaque passthrough of unknown mutating subcommands. These remain explicit non-goals unless separately designed.
 
+## Merge incident requirements
+
+The 2026-07-10 `adaptive-workflow-model-orchestration` workspace merge exposed concrete acceptance defects that this plan must close:
+
+1. Merge surveys must resolve the current workspace identity and calculate candidate ranges/commit counts instead of returning `"-"` and zero commits for resolvable workspaces.
+2. Duplicate-then-rebase plans must capture the exact first/last duplicated change IDs and substitute them into every later phase; executable plans must never retain placeholders.
+3. A partially applied merge plan must support inspect, resume, abort, and supersede operations without regenerating the plan or losing its audit history.
+4. Conflict queries must accept a revision/change or plan phase and report conflicts in historical conflicted commits even when the current working copy is clean.
+5. The conflict lifecycle must support beginning a guarded resolution change on the first conflicted commit, using ordinary repository tools or deterministic generators such as `bun install`, checking readiness, and squashing the resolution into the intended commit.
+6. Descendant conflicts automatically resolved or abandoned by Jujutsu after a squash must be detected and recorded truthfully.
+7. Bookmark finalization and creation of a new working change must be blocked while any planned commit remains conflicted or any prior phase is unverified.
+8. The complete non-interactive equivalent of `new <conflict> → resolve/edit/generate → squash → bookmark set → new <bookmark>` must be representable through first-class intents.
+9. Every phase must propagate concrete outputs to later phases and expose recovery guidance after partial failure.
+
+These are release-blocking acceptance requirements, not optional examples.
+
 ## Before starting
 
 Read in order:
@@ -834,20 +850,27 @@ Treat each phase as a state transition with preconditions, captured outputs, res
 3. Store explicit workspace order and candidate ranges.
 4. Capture duplicate output mappings and substitute exact IDs.
 5. Apply rebase steps one at a time with operation checkpoints.
-6. Add base/side/context conflict inspection.
-7. Implement resolution-change begin/readiness/squash without interactive tools.
-8. Finalize bookmark/new-working-change only when explicitly planned.
-9. Add cleanup and handoff summaries.
-10. Test interruption after every phase and resume from a new process.
+6. Add revision- and plan-phase-scoped base/side/context conflict inspection that works when the current working copy is clean.
+7. Implement resolution-change begin/readiness/squash without interactive tools. Beginning resolution must create a guarded working change on the first conflicted commit and permit normal file tools and deterministic generators (including lockfile regeneration) within that working copy.
+8. After resolution squash, re-snapshot the full planned stack, record conflicts Jujutsu resolved or abandoned in descendants, and reject any unexpected graph movement.
+9. Finalize bookmark/new-working-change only when explicitly planned and only after every candidate is conflict-free and every prior phase is verified.
+10. Add explicit inspect, resume, abort, and supersede intents for partial plans; preserve the original audit trail and operation IDs.
+11. Add cleanup and handoff summaries.
+12. Test interruption after every phase and resume from a new process.
+13. Add an end-to-end regression fixture reproducing survey range inference, duplicate ID substitution, a generated `bun.lock` conflict, resolution squash, descendant conflict clearing, guarded bookmark movement, and a clean new working change.
 
 ## Acceptance criteria
 
-- Workspace lifecycle does not require direct CLI for modeled actions.
+- Workspace lifecycle does not require direct CLI for modeled actions, including the complete `new → resolve/edit/generate → squash → bookmark set → new` resolution/finalization sequence.
+- Merge surveys resolve the current workspace, candidate ranges, and commit counts; resolvable values never degrade to `"-"` or zero without a structured diagnostic.
 - Foreign workspace changes are never directly rebased when duplication is required.
-- Duplicate mappings are durable and verified.
-- Merge plans survive Pi restart and reject stale graph state.
-- Conflicts stop automation; resolution squash validates parent, files, and target change.
-- Finalization cannot move a bookmark before all planned phases verify.
+- Duplicate mappings are durable and verified, concrete first/last IDs are propagated into every dependent phase, and no executable command contains unresolved placeholders.
+- Merge plans survive Pi restart, reject stale graph state, and can be inspected, resumed, aborted, or superseded after any completed phase without discarding audit history.
+- Conflict listing can target a revision or plan phase and reports historical conflicts even when `@` is clean.
+- Conflicts stop automation; resolution begin validates the target/parent and establishes the correct working copy, ordinary file tools and deterministic generators can produce the resolution, and readiness/squash validates files and target change.
+- Resolution squash records descendant conflicts automatically resolved or abandoned by Jujutsu and fails on unexpected remaining or newly introduced conflicts.
+- Finalization cannot move a bookmark or create the next working change before all planned phases verify and the entire candidate stack is conflict-free.
+- The generated-lockfile regression fixture completes without direct CLI fallback and ends with the target bookmark at the planned tip and a clean empty working change.
 
 ## Stop conditions
 
@@ -858,9 +881,12 @@ Treat each phase as a state transition with preconditions, captured outputs, res
 ## Validation evidence
 
 - [ ] Package typecheck/tests pass.
-- [ ] Multi-workspace merge fixtures pass.
-- [ ] Conflict/resolution fixtures pass.
-- [ ] Restart/resume matrix passes.
+- [ ] Multi-workspace merge fixtures pass, including current-workspace identity, inferred ranges, and nonzero commit counts.
+- [ ] Duplicate mapping/substitution tests prove no executable placeholder survives a completed duplicate phase.
+- [ ] Revision-scoped conflict inspection works while the current working copy is clean.
+- [ ] Conflict/resolution fixtures pass, including deterministic `bun.lock` regeneration and descendant conflict clearing.
+- [ ] Restart/resume/abort/supersede matrix passes after every merge phase.
+- [ ] Finalization guards reject conflicted or unverified stacks and the successful path creates a clean empty working change.
 - [ ] Independent graph-safety review completed.
 - [ ] Docs and skill updated.
 - [ ] `jj status` inspected.
