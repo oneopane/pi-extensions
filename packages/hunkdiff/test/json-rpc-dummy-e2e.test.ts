@@ -51,7 +51,7 @@ describe("Hunkdiff dummy-model CLI/RPC e2e", () => {
     expect(events.some(event => event.type === "tool_execution_start" && event.toolName === "hunk_session_list")).toBe(true);
     expect(events.some(event => event.type === "tool_execution_end" && event.toolName === "hunk_session_list")).toBe(true);
     expect(events.some(event => event.type === "message_update" && event.assistantMessageEvent?.type === "text_delta" && event.assistantMessageEvent.delta.includes("Hunk session list completed deterministically."))).toBe(true);
-    expect(events.at(-1)).toMatchObject({ type: "agent_end" });
+    expect(events.at(-1)).toMatchObject({ type: "agent_settled" });
   });
 
   test("drives hunk_session_list in RPC mode", async () => {

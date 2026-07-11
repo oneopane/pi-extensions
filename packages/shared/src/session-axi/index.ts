@@ -2,7 +2,7 @@ import { createReadStream } from "node:fs";
 import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, relative, resolve } from "node:path";
-import { createInterface } from "node:readline/promises";
+import { createInterface } from "node:readline";
 import { defaultPiSessionRoot, projectPiSessionRoot, readPiSessionIndexRecord, scanPiSessionRoots, type PiSessionIndexRecord } from "../pi/session-index/index";
 import { clipOneLinePreview, formatAxiRows, formatNextSteps, quoteCell, truncateText } from "../axi/format";
 

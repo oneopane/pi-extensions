@@ -232,7 +232,7 @@ describe("literature-axi shared helpers", () => {
       const archive = await readFile(archivePath);
       const fetcher: LiteratureFetch = async (url) => {
         expect(url).toContain("arxiv.org/e-print/1706.03762");
-        return new Response(archive, { status: 200, headers: { "content-type": "application/gzip" } });
+        return new Response(new Uint8Array(archive), { status: 200, headers: { "content-type": "application/gzip" } });
       };
 
       const result = await downloadLiteratureSource({ id: "1706.03762", idType: "arxiv", tempRoot: join(root, "out"), fetcher });

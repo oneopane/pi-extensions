@@ -91,12 +91,13 @@ function preview(text: string, requested: number | undefined): { preview: string
 function runCommand(command: ClipboardCommand, fallbackStdin: string): Promise<void> {
   return new Promise((resolve, reject) => {
     const child = spawn(command.command, command.args, { stdio: ["pipe", "ignore", "pipe"] });
-    const stderr: Buffer[] = [];
-    child.stderr.on("data", (chunk: Buffer) => stderr.push(chunk));
+    const stderr: string[] = [];
+    child.stderr.setEncoding("utf8");
+    child.stderr.on("data", (chunk: string) => stderr.push(chunk));
     child.on("error", (error) => reject(new Error(`Failed to start ${command.command}: ${error.message}`)));
     child.on("close", (code) => {
       if (code === 0) resolve();
-      else reject(new Error(`${command.command} exited with code ${code}${stderr.length ? `: ${Buffer.concat(stderr).toString("utf8").trim()}` : ""}`));
+      else reject(new Error(`${command.command} exited with code ${code}${stderr.length ? `: ${stderr.join("").trim()}` : ""}`));
     });
     child.stdin.end(command.stdin ?? fallbackStdin, "utf8");
   });
